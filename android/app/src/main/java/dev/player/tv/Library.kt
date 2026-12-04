@@ -19,15 +19,17 @@ data class MainAction(val title: String, val detail: String?, val request: PlayR
 val AppModel.shows: List<Torrent> get() = torrents.filter { it.isShow }
 val AppModel.movies: List<Torrent> get() = torrents.filterNot { it.isShow }
 
-fun AppModel.qualityBadges(torrent: Torrent): List<String> =
-    Release.qualityBadges(listOf(torrent.title) + files(torrent).map { it.name })
+fun AppModel.qualityBadges(torrent: Torrent): List<String> {
+    val files = files(torrent)
+    return memo("badges:${torrent.hash}", files) { Release.qualityBadges(listOf(torrent.title) + files.map { it.name }) }
+}
 
 /** The Continue Watching card for this torrent, if there is one. */
 fun AppModel.upNext(torrent: Torrent): UpNextItem? =
     upNext.firstOrNull { it.group == UpNext.group(MediaSource.TorrentItem(torrent.hash, 0)) }
 
 fun AppModel.watchState(source: MediaSource): WatchState {
-    val r = progressRecords.firstOrNull { it.key == source.key && !it.deleted } ?: return WatchState.Unwatched
+    val r = liveRecord(source) ?: return WatchState.Unwatched
     return when {
         r.isFinished -> WatchState.Watched
         r.isResumable -> WatchState.InProgress(r)
@@ -36,17 +38,25 @@ fun AppModel.watchState(source: MediaSource): WatchState {
 }
 
 /** Video files in watching order: by season and episode, then by name. */
-fun AppModel.orderedVideos(torrent: Torrent): List<TorrentFile> =
-    files(torrent).filter { it.isVideo }.sortedWith { a, b ->
-        val x = Release.episodeNumber(a.name)
-        val y = Release.episodeNumber(b.name)
-        when {
-            x != null && y != null && x != y -> x.compareTo(y)
-            x != null && y == null -> -1
-            x == null && y != null -> 1
-            else -> naturalCompare(a.path, b.path)
-        }
+fun AppModel.orderedVideos(torrent: Torrent): List<TorrentFile> {
+    val files = files(torrent)
+    return memo("videos:${torrent.hash}", files) {
+        // Each name read once, not on every comparison.
+        files.filter { it.isVideo }
+            .map { Triple(it, Release.episodeNumber(it.name), naturalParts(it.path)) }
+            .sortedWith { a, b ->
+                val x = a.second
+                val y = b.second
+                when {
+                    x != null && y != null && x != y -> x.compareTo(y)
+                    x != null && y == null -> -1
+                    x == null && y != null -> 1
+                    else -> compareNaturalParts(a.third, b.third)
+                }
+            }
+            .map { it.first }
     }
+}
 
 /** Resume where the viewer is, start the next episode, or play from the beginning. */
 fun AppModel.mainAction(torrent: Torrent): MainAction? {

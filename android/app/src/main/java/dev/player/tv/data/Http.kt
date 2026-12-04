@@ -19,6 +19,19 @@ internal object Http {
         headers: Map<String, String> = emptyMap(),
         timeoutMs: Int = 15_000,
     ): String = withContext(Dispatchers.IO) {
+        // Web services (TMDB): IPv4 first, see Fetch.
+        if (method == "GET" && body == null && url.startsWith("https://")) {
+            var socket: java.net.Socket? = null
+            val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { runCatching { socket?.close() } }
+            try {
+                val r = Fetch.get(url, headers, readTimeoutMs = timeoutMs, onSocket = { socket = it })
+                val text = String(r.body, Charsets.UTF_8)
+                if (r.code !in 200..299) throw HttpException(r.code, text.take(300))
+                return@withContext text
+            } finally {
+                cancelHandle?.dispose()
+            }
+        }
         val conn = URL(url).openConnection() as HttpURLConnection
         val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { conn.disconnect() }
         try {

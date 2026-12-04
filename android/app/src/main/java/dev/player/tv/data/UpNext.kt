@@ -1,6 +1,6 @@
 package dev.player.tv.data
 
-import dev.player.tv.naturalCompare
+import dev.player.tv.sortedNaturally
 import org.json.JSONObject
 
 /** The file that follows another in the same torrent. */
@@ -15,7 +15,7 @@ data class NextEpisode(val fileIndex: Int, val title: String) {
         /** The video after [file] in [files], in library order. Only for episodes, not films. */
         fun after(file: TorrentFile, files: List<TorrentFile>): NextEpisode? {
             if (TitleInfo.episodeLabel(file.name) == null) return null
-            val videos = files.filter { it.isVideo }.sortedWith { a, b -> naturalCompare(a.path, b.path) }
+            val videos = files.filter { it.isVideo }.sortedNaturally { it.path }
             val i = videos.indexOfFirst { it.id == file.id }
             val next = videos.getOrNull(i + 1)?.takeIf { i >= 0 } ?: return null
             if (TitleInfo.episodeLabel(next.name) == null) return null

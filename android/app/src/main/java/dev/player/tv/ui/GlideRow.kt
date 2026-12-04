@@ -86,11 +86,16 @@ class RowGlider internal constructor(private val scope: CoroutineScope, private 
     /** Glides the card at [index] to the left margin. */
     fun glideTo(index: Int) = go(aligned(index))
 
-    /** The card at [index] has focus: glide only if it isn't wholly on screen. */
+    /**
+     * The card at [index] has focus: glide only if it isn't wholly within the margins, and then
+     * only as far as it takes, so stepping past the last card on screen moves the row by one card.
+     */
     internal fun reveal(index: Int) {
         val l = left(index)
-        if (l >= target && l + width <= target + viewport) return
-        go(aligned(index))
+        when {
+            l < target + start -> go(aligned(index))
+            l + width > target + viewport - endPadding -> go((l + width + endPadding - viewport).coerceIn(0f, end))
+        }
     }
 
     /** Laid out (or re-laid out): a jump asked for before the row had a size can happen now. */

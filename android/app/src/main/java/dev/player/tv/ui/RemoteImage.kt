@@ -72,6 +72,11 @@ object ImageLoader {
     }
 
     private fun download(url: String): ByteArray? = runCatching {
+        // TMDB's pictures: IPv4 first (see Fetch), or a TV whose IPv6 goes nowhere waits ~10 s for each.
+        if (url.startsWith("https://")) {
+            val r = dev.player.tv.data.Fetch.get(url)
+            return@runCatching if (r.code == 200) r.body else null
+        }
         val conn = URL(url).openConnection() as HttpURLConnection
         try {
             conn.connectTimeout = 8_000

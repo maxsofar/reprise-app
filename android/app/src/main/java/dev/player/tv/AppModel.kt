@@ -111,7 +111,39 @@ class AppModel private constructor(context: Context) {
     }
     /** Every saved position: for the tracks chosen earlier in a show. */
     var progressRecords: List<PlaybackProgress> = emptyList()
-        private set
+        private set(value) {
+            field = value
+            val all = HashMap<String, PlaybackProgress>(value.size * 2)
+            val live = HashMap<String, PlaybackProgress>(value.size * 2)
+            for (r in value) {
+                val k = r.key
+                all.putIfAbsent(k, r)
+                if (!r.deleted) live.putIfAbsent(k, r)
+            }
+            recordsByKey = all
+            liveRecordsByKey = live
+        }
+    // Looked up for every episode card on every redraw of a page: a scan of up to 2,000 records
+    // each time held a slow TV up for hundreds of milliseconds.
+    private var recordsByKey: Map<String, PlaybackProgress> = emptyMap()
+    private var liveRecordsByKey: Map<String, PlaybackProgress> = emptyMap()
+
+    /** The saved position of [source] that hasn't been deleted. */
+    fun liveRecord(source: MediaSource): PlaybackProgress? = liveRecordsByKey[source.key]
+
+    private val memos = HashMap<String, Pair<Any, Any?>>()
+
+    /**
+     * [compute]'s answer, worked out again only when [source] is a different object: sorting a
+     * release's files and reading their names is too slow to redo on every redraw of a page.
+     */
+    @Suppress("UNCHECKED_CAST")
+    internal fun <T> memo(key: String, source: Any, compute: () -> T): T {
+        synchronized(memos) { memos[key]?.takeIf { it.first === source }?.let { return it.second as T } }
+        val value = compute()
+        synchronized(memos) { memos[key] = source to value }
+        return value
+    }
 
     val store = ProgressRepository(File(context.filesDir, "progress"))
     var syncAddress by mutableStateOf(prefs.getString("syncAddress", "") ?: "")
@@ -200,6 +232,7 @@ class AppModel private constructor(context: Context) {
             torrents = client.list().sortedByDescending { it.timestamp ?: 0 }
             errorMessage = null
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             errorMessage = "Can't reach TorrServer: ${e.message ?: e.javaClass.simpleName}"
         } finally {
             isRefreshing = false
@@ -211,14 +244,18 @@ class AppModel private constructor(context: Context) {
         val client = client ?: return
         if (hash in loadingDetails) return
         loadingDetails = loadingDetails + hash
-        try {
-            // Stored-only torrents need waking before the server knows their files.
-            details[hash] = client.activate(hash)
-        } catch (e: Exception) {
-            errorMessage = "Couldn't load files: ${e.message}"
-        } finally {
-            loadingDetails = loadingDetails - hash
-        }
+        // Run for the app, not the page that asked: flicking past a card before its files came
+        // cancelled the request and showed that as an error. Now it finishes, ready for next time.
+        scope.launch {
+            try {
+                // Stored-only torrents need waking before the server knows their files.
+                details[hash] = client.activate(hash)
+            } catch (e: Exception) {
+                if (e !is CancellationException) errorMessage = "Couldn't load files: ${e.message}"
+            } finally {
+                loadingDetails = loadingDetails - hash
+            }
+        }.join()
     }
 
     // TMDB: age rating, genres and cast (with the token from local.properties; none, none fetched).
@@ -235,7 +272,7 @@ class AppModel private constructor(context: Context) {
         val id = info.tmdbId ?: return
         if (!tmdbAsked.add(id)) return
         // Left (or failed) before the answer came: ask again next time.
-        try { tmdbExtras[id] = client.extras(id, info.isSeries) } catch (e: Exception) { tmdbAsked.remove(id); if (e is CancellationException) throw e }
+        try { tmdbExtras[id] = client.extras(id, info.isSeries) } catch (e: Exception) { tmdbAsked.remove(id); if (e is CancellationException) throw e; android.util.Log.w("Tmdb", "extras $id failed", e) }
     }
 
     private val tmdbSeasons = mutableStateMapOf<String, Map<Int, TmdbEpisode>>()
@@ -251,11 +288,13 @@ class AppModel private constructor(context: Context) {
         val id = info.tmdbId?.takeIf { info.isSeries } ?: return
         val key = "$id:$season"
         if (!seasonsAsked.add(key)) return
-        try { tmdbSeasons[key] = client.season(id, season) } catch (e: Exception) { seasonsAsked.remove(key); if (e is CancellationException) throw e }
+        try { tmdbSeasons[key] = client.season(id, season) } catch (e: Exception) { seasonsAsked.remove(key); if (e is CancellationException) throw e; android.util.Log.w("Tmdb", "season $key failed", e) }
     }
 
-    fun files(torrent: Torrent): List<TorrentFile> =
-        (details[torrent.hash]?.files ?: torrent.files).sortedWith { a, b -> naturalCompare(a.path, b.path) }
+    fun files(torrent: Torrent): List<TorrentFile> {
+        val source = details[torrent.hash]?.files ?: torrent.files
+        return memo("files:${torrent.hash}", source) { source.sortedNaturally { it.path } }
+    }
 
     /** Artwork and title for a Continue Watching item, from the torrent it belongs to. */
     fun titleInfo(progress: PlaybackProgress): dev.player.tv.data.TitleInfo? =
@@ -340,7 +379,7 @@ class AppModel private constructor(context: Context) {
     fun progress(source: MediaSource): PlaybackProgress? = continueWatching.firstOrNull { it.key == source.key }
 
     /** The saved position of [source], watched to the end or not: it knows the video's length. */
-    fun record(source: MediaSource): PlaybackProgress? = progressRecords.firstOrNull { it.key == source.key }
+    fun record(source: MediaSource): PlaybackProgress? = recordsByKey[source.key]
 
     suspend fun forget(progress: PlaybackProgress) {
         store.remove(progress.key)
@@ -353,9 +392,11 @@ class AppModel private constructor(context: Context) {
         refreshContinueWatching()
     }
 
-    fun playRequest(torrent: Torrent, file: TorrentFile) =
-        PlayRequest(MediaSource.TorrentItem(torrent.hash, file.id), file.name, torrent.info.title,
-            NextEpisode.after(file, files(torrent)))
+    fun playRequest(torrent: Torrent, file: TorrentFile): PlayRequest {
+        val files = files(torrent)
+        val next = memo("next:${torrent.hash}:${file.id}", files) { NextEpisode.after(file, files) }
+        return PlayRequest(MediaSource.TorrentItem(torrent.hash, file.id), file.name, torrent.info.title, next)
+    }
 
     /** The player looks up the episode after a next episode itself, once it's playing. */
     fun playRequest(item: UpNextItem) =
@@ -372,10 +413,18 @@ class AppModel private constructor(context: Context) {
 }
 
 /** "Episode 2" before "Episode 10", like Finder's sort. */
-fun naturalCompare(a: String, b: String): Int {
-    val re = Regex("\\d+|\\D+")
-    val pa = re.findAll(a.lowercase()).map { it.value }.toList()
-    val pb = re.findAll(b.lowercase()).map { it.value }.toList()
+fun naturalCompare(a: String, b: String): Int = compareNaturalParts(naturalParts(a), naturalParts(b))
+
+private val naturalPattern = Regex("\\d+|\\D+")
+
+/** "S01E10.mkv" → "s", "01", "e", "10", ".mkv": what [naturalCompare] compares, worked out once per name. */
+internal fun naturalParts(s: String): List<String> = naturalPattern.findAll(s.lowercase()).map { it.value }.toList()
+
+/** Sorted as [naturalCompare] would, splitting each name once instead of on every comparison. */
+fun <T> List<T>.sortedNaturally(name: (T) -> String): List<T> =
+    map { it to naturalParts(name(it)) }.sortedWith { x, y -> compareNaturalParts(x.second, y.second) }.map { it.first }
+
+internal fun compareNaturalParts(pa: List<String>, pb: List<String>): Int {
     for (i in 0 until minOf(pa.size, pb.size)) {
         val x = pa[i]
         val y = pb[i]

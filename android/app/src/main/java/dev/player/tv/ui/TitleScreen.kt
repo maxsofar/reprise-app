@@ -182,21 +182,29 @@ private fun TitleScreen(
     var heroHasFocus by remember { mutableStateOf(false) }
     // The card arrives as just its artwork; the words and buttons fade in over it after.
     val contentAlpha = remember(hash) { Animatable(if (full) 1f else 0f) }
+    // Built only once the card has come to rest (or you dive in): building the whole page, its
+    // rows and their pictures, and fetching what goes on it, while the cards slide made them judder.
+    var settled by remember(hash) { mutableStateOf(full) }
     LaunchedEffect(hash) {
         if (contentAlpha.value < 1f) {
             delay(700)
+            settled = true
             contentAlpha.animateTo(1f, tween(1400, easing = Glide))
         }
     }
+    LaunchedEffect(inside) { if (inside) settled = true }
+    val ready = settled || inside
 
-    LaunchedEffect(hash) { model.loadDetails(hash) }
-    LaunchedEffect(info.tmdbId) { model.loadExtras(info) }
+    LaunchedEffect(hash, ready) { if (ready) model.loadDetails(hash) }
+    LaunchedEffect(info.tmdbId, ready) { if (ready) model.loadExtras(info) }
     val extras = model.extras(info)
 
     val videos = model.orderedVideos(torrent)
-    val seasons = seasons(videos)
+    val seasons = remember(videos) { seasons(videos) }
     // One row through every season (Extras last); the tabs follow along and jump within it.
-    val episodes = if (seasons.size > 1) videos.sortedBy { seasonOf(it).let { s -> if (s == EXTRAS) Int.MAX_VALUE else s } } else videos
+    val episodes = remember(videos, seasons) {
+        if (seasons.size > 1) videos.sortedBy { seasonOf(it).let { s -> if (s == EXTRAS) Int.MAX_VALUE else s } } else videos
+    }
     val upNextIndex = (model.upNext(torrent)?.source as? MediaSource.TorrentItem)?.fileIndex
     val start = episodes.indexOfFirst { it.id == upNextIndex }.coerceAtLeast(0)
     val row = rememberRowGlider(start)
@@ -211,8 +219,8 @@ private fun TitleScreen(
     }
     // Each season's episode names, pictures and overviews.
     val seasonNumbers = remember(videos) { videos.mapNotNull { Release.episodeNumber(it.name)?.season }.distinct().sorted() }
-    LaunchedEffect(info.tmdbId, seasonNumbers) {
-        seasonNumbers.forEach { model.loadSeason(info, it) }
+    LaunchedEffect(info.tmdbId, seasonNumbers, ready) {
+        if (ready) seasonNumbers.forEach { model.loadSeason(info, it) }
     }
     var currentSeason by remember(hash) { mutableStateOf<Int?>(null) }
     val shownSeason = currentSeason ?: episodes.getOrNull(start)?.let(::seasonOf)?.takeIf { it in seasons } ?: seasons.firstOrNull()
@@ -221,7 +229,9 @@ private fun TitleScreen(
     // A lone film needs no row of one.
     val hasRow = videos.size > 1 || torrent.isShow || videos.isEmpty()
 
-    LaunchedEffect(action != null, inside) {
+    LaunchedEffect(action != null, inside, ready) {
+        // Diving in builds the page: give its buttons a frame to appear.
+        withFrameNanos { }
         withFrameNanos { }
         runCatching { (if (inside) mainFocus else cardFocus).requestFocus() }
     }
@@ -289,6 +299,10 @@ private fun TitleScreen(
                     scaleX = s; scaleY = s
                     shape = RoundedCornerShape(CardCorner * (1f - expansion))
                     clip = true
+                    // While a card, drawn once into a picture of its own that the slide just
+                    // moves: redrawing its artwork, shading and words every frame was more than
+                    // a TV's graphics chip could do in time, and the slides stuttered.
+                    compositingStrategy = if (expansion < 1f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
                 }
                 .background(AppColors.background)
         ) {
@@ -317,7 +331,7 @@ private fun TitleScreen(
                     .graphicsLayer { alpha = titleAlpha * contentAlpha.value; compositingStrategy = CompositingStrategy.ModulateAlpha },
             )
 
-            CompositionLocalProvider(LocalBringIntoViewSpec provides NoScroll) {
+            if (ready) CompositionLocalProvider(LocalBringIntoViewSpec provides NoScroll) {
                 GlidePage(
                     glider,
                     Modifier
@@ -458,6 +472,7 @@ private fun Peek(info: TitleInfo, side: Int, expansion: () -> Float) {
                 translationX = side * (size.width * s + gap)
                 shape = RoundedCornerShape(CardCorner)
                 clip = true
+                compositingStrategy = CompositingStrategy.Offscreen
             }
     ) {
         RemoteImage(info.cardBackdropUrl ?: info.posterUrl, Modifier.matchParentSize())
@@ -530,8 +545,10 @@ private fun EpisodeCards(
     onFocusFile: (TorrentFile) -> Unit,
 ) {
     // An episode's length is known once it's been played; the others get the show's usual length.
-    val usual = files.mapNotNull { f -> model.record(MediaSource.TorrentItem(torrent.hash, f.id))?.duration?.takeIf { it > 0 } }
-        .sorted().let { it.getOrNull(it.size / 2) }
+    val usual = remember(files, model.continueWatching) {
+        files.mapNotNull { f -> model.record(MediaSource.TorrentItem(torrent.hash, f.id))?.duration?.takeIf { it > 0 } }
+            .sorted().let { it.getOrNull(it.size / 2) }
+    }
     GlideRow(
         files, key = { it.id }, itemWidth = EpisodeWidth, spacing = 20.dp,
         padding = PaddingValues(start = Gutter, end = Gutter + 10.dp, top = 10.dp, bottom = 4.dp),
