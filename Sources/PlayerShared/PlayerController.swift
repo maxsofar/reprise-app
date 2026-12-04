@@ -44,7 +44,24 @@ public final class PlayerController {
 
     /// The episode after this one, saved with the progress. Looked up once playing when the
     /// request didn't know it (started from Continue Watching before the file list was loaded).
-    private var next: NextEpisode?
+    public private(set) var next: NextEpisode?
+
+    /// The "Next episode" card near the end of an episode.
+    public enum NextPrompt: Equatable {
+        /// Plays the next episode when this reaches 0. Counts down only while playing.
+        case countdown(Int)
+        /// Shown at the very end after the countdown was dismissed: waits for a press.
+        case waiting
+    }
+    public private(set) var nextPrompt: NextPrompt?
+    /// Set when it's time to switch to the next episode; the player view swaps to it.
+    public private(set) var nextRequest: PlayRequest?
+    private var nextPromptDismissed = false
+    private var countdownTask: Task<Void, Never>?
+    private var endObserver: NSObjectProtocol?
+    private var promptObserver: Any?
+    /// Seconds the countdown runs before the next episode starts.
+    public static let nextCountdown = 10
 
     public init(request: PlayRequest, model: AppModel) {
         self.request = request
@@ -132,7 +149,79 @@ public final class PlayerController {
             MainActor.assumeIsolated { self?.saveProgress(force: false) }
         }
 
+        promptObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 1, preferredTimescale: 600),
+                                                        queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateNextPrompt() }
+        }
+        endObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification,
+                                                             object: item, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.reachedEnd() }
+        }
+
         player.replaceCurrentItem(with: item)
+    }
+
+    // MARK: Next episode
+
+    /// The card shows for the last 2% of an episode: 30 s for a short one, at most a minute.
+    private func updateNextPrompt() {
+        guard next != nil, phase == .playing, let item = player.currentItem else { return }
+        let duration = item.duration.seconds, position = player.currentTime().seconds
+        guard duration.isFinite, duration > 120, position.isFinite else { return }
+        let lead = min(max(duration * 0.02, 30), 60)
+        let remaining = duration - position
+        if remaining <= lead {
+            if nextPrompt == nil, !nextPromptDismissed { startCountdown() }
+        } else if remaining > lead + 5 {
+            // Seeked back out of the credits: start fresh next time.
+            cancelCountdown()
+            nextPrompt = nil
+            nextPromptDismissed = false
+        }
+    }
+
+    private func startCountdown() {
+        nextPrompt = .countdown(Self.nextCountdown)
+        countdownTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard let self, !Task.isCancelled, case let .countdown(n) = self.nextPrompt else { return }
+                guard self.player.timeControlStatus == .playing else { continue }
+                if n <= 1 { self.playNext(); return }
+                self.nextPrompt = .countdown(n - 1)
+            }
+        }
+    }
+
+    private func cancelCountdown() {
+        countdownTask?.cancel()
+        countdownTask = nil
+    }
+
+    private func reachedEnd() {
+        guard next != nil else { return }
+        if nextPromptDismissed {
+            cancelCountdown()
+            nextPrompt = .waiting
+        } else {
+            playNext()
+        }
+    }
+
+    /// "Watch Credits": hides the card; it comes back, without a countdown, when the episode ends.
+    public func dismissNextPrompt() {
+        cancelCountdown()
+        nextPrompt = nil
+        nextPromptDismissed = true
+    }
+
+    public func playNext() {
+        guard let next, case let .torrent(hash, _) = request.source, nextRequest == nil else { return }
+        cancelCountdown()
+        nextPrompt = nil
+        saveProgress(force: true)
+        nextRequest = PlayRequest(source: .torrent(hash: hash, fileIndex: next.fileIndex), fileName: next.title,
+                                  collectionTitle: request.collectionTitle)
     }
 
     /// Call when the player closes.
@@ -145,6 +234,11 @@ public final class PlayerController {
         player.pause()
         if let timeObserver { player.removeTimeObserver(timeObserver) }
         timeObserver = nil
+        if let promptObserver { player.removeTimeObserver(promptObserver) }
+        promptObserver = nil
+        if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
+        endObserver = nil
+        cancelCountdown()
         observations.forEach { $0.invalidate() }
         observations = []
         player.replaceCurrentItem(with: nil)

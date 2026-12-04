@@ -25,7 +25,13 @@ struct PlayerScreen: View {
         .onAppear {
             if controller == nil { controller = PlayerController(request: request, model: model) }
         }
-        .task(id: controller == nil) { await controller?.start() }
+        .task(id: controller.map(ObjectIdentifier.init)) { await controller?.start() }
+        .onChange(of: controller?.nextRequest) { _, next in
+            // Next episode: same screen, new player session.
+            guard let next else { return }
+            controller?.stop()
+            controller = PlayerController(request: next, model: model)
+        }
         .onDisappear { controller?.stop() }
         // iPadOS may end the app while it's in the background without warning.
         .onChange(of: scenePhase) { _, phase in
@@ -84,6 +90,12 @@ private struct PlayerContent: View {
             }
         }
         .animation(.easeInOut, value: controller.showMediaInfo)
+        .overlay(alignment: .bottomTrailing) {
+            NextEpisodeCard(controller: controller)
+                .padding(.trailing, 28)
+                .padding(.bottom, 110)
+        }
+        .animation(.easeInOut, value: controller.nextPrompt == nil)
         .overlay(alignment: .bottom) {
             if let notice = controller.resumeNotice {
                 HStack(spacing: 14) {

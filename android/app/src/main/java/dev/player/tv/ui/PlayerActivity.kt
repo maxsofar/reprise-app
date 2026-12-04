@@ -63,6 +63,7 @@ import dev.player.tv.PlayRequest
 import dev.player.tv.data.MediaSource
 import dev.player.tv.data.NextEpisode
 import dev.player.tv.data.PlaybackProgress
+import dev.player.tv.data.TitleInfo
 import dev.player.tv.data.Torrent
 import dev.player.tv.data.TorrServerClient
 import dev.player.tv.data.formatBytes
@@ -82,6 +83,7 @@ import java.util.Locale
 class PlayerActivity : ComponentActivity() {
     companion object {
         private const val SAVE_INTERVAL_MS = 10_000L
+        private const val NEXT_COUNTDOWN = 10
 
         fun intent(context: Context, request: PlayRequest): Intent =
             Intent(context, PlayerActivity::class.java).apply {
@@ -133,6 +135,12 @@ class PlayerActivity : ComponentActivity() {
     private var next: NextEpisode? = null
     private var statusJob: Job? = null
     private var lastSave = 0L
+
+    /** Seconds left before the next episode plays; the card shows while this is set. */
+    private var nextCountdown by mutableStateOf<Int?>(null)
+    /** At the end, after "Watch Credits": the card waits for OK instead of counting down. */
+    private var nextWaiting by mutableStateOf(false)
+    private var nextDismissed = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -223,15 +231,53 @@ class PlayerActivity : ComponentActivity() {
                 saveProgress(force = false)
             }
         }
+        lifecycleScope.launch {
+            while (isActive) {
+                delay(1_000)
+                tickNextEpisode()
+            }
+        }
+    }
+
+    // Next episode
+
+    /** The card shows for the last 2% of an episode: 30 s for a short one, at most a minute. */
+    private fun tickNextEpisode() {
+        val p = player ?: return
+        if (next == null || phase != Phase.Playing || nextWaiting) return
+        val duration = p.duration.takeIf { it != C.TIME_UNSET }?.div(1000.0) ?: return
+        if (duration <= 120) return
+        val lead = (duration * 0.02).coerceIn(30.0, 60.0)
+        val remaining = duration - p.currentPosition / 1000.0
+        val countdown = nextCountdown
+        when {
+            remaining > lead + 5 -> { nextCountdown = null; nextDismissed = false } // seeked back
+            remaining > lead || nextDismissed -> {}
+            countdown == null -> nextCountdown = NEXT_COUNTDOWN
+            !p.isPlaying -> {}
+            countdown <= 1 -> playNext()
+            else -> nextCountdown = countdown - 1
+        }
+    }
+
+    private fun playNext() {
+        val next = next ?: return
+        val source = request.source as? MediaSource.TorrentItem ?: return
+        saveProgress(force = true)
+        // Free this player's buffer before the next one fills its own: two 4K buffers don't fit.
+        release()
+        startActivity(intent(this, PlayRequest(MediaSource.TorrentItem(source.hash, next.fileIndex), next.title, request.collectionTitle)))
+        finish()
     }
 
     private val listener = object : Player.Listener {
         override fun onPlaybackStateChanged(state: Int) {
             when (state) {
                 Player.STATE_READY -> if (phase == Phase.Connecting) onFirstReady()
-                Player.STATE_ENDED -> {
-                    saveProgress(force = true)
-                    finish()
+                Player.STATE_ENDED -> when {
+                    next == null -> { saveProgress(force = true); finish() }
+                    nextDismissed -> { saveProgress(force = true); nextCountdown = null; nextWaiting = true }
+                    else -> playNext()
                 }
                 else -> {}
             }
@@ -383,6 +429,20 @@ class PlayerActivity : ComponentActivity() {
         val view = playerView
         if (phase != Phase.Playing || view == null) return super.dispatchKeyEvent(event)
 
+        // Next-episode card: OK plays it now; Back keeps watching the credits.
+        if ((nextCountdown != null || nextWaiting) && !view.isControllerFullyVisible) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                    if (event.action == KeyEvent.ACTION_DOWN) playNext()
+                    return true
+                }
+                KeyEvent.KEYCODE_BACK -> if (nextCountdown != null) {
+                    if (event.action == KeyEvent.ACTION_DOWN) { nextCountdown = null; nextDismissed = true }
+                    return true
+                }
+            }
+        }
+
         if (resumeNotice != null && event.keyCode == KeyEvent.KEYCODE_DPAD_UP && !view.isControllerFullyVisible) {
             if (event.action == KeyEvent.ACTION_DOWN) startOver()
             return true
@@ -445,6 +505,25 @@ class PlayerActivity : ComponentActivity() {
             AnimatedVisibility(resumeNotice != null && !controlsVisible, enter = fadeIn(), exit = fadeOut(),
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 56.dp)) {
                 Panel { Text(resumeNotice ?: "", style = MaterialTheme.typography.bodyLarge, color = Color.White) }
+            }
+
+            val nextUp = next
+            AnimatedVisibility((nextCountdown != null || nextWaiting) && nextUp != null && !controlsVisible,
+                enter = fadeIn(), exit = fadeOut(),
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 48.dp)) {
+                Panel(Modifier.widthIn(max = 440.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(nextCountdown?.let { "NEXT EPISODE IN $it" } ?: "NEXT EPISODE",
+                            style = MaterialTheme.typography.labelMedium, color = AppColors.secondaryText)
+                        Text(nextUp?.let { TitleInfo.episodeLabel(it.title) } ?: "Next episode",
+                            style = MaterialTheme.typography.titleLarge, color = Color.White)
+                        Text(nextUp?.title ?: "", style = MaterialTheme.typography.bodySmall, color = AppColors.secondaryText,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(if (nextCountdown != null) "OK  Play now   ·   Back  Watch credits" else "OK  Play now",
+                            style = MaterialTheme.typography.bodyMedium, color = Color.White,
+                            modifier = Modifier.padding(top = 6.dp))
+                    }
+                }
             }
 
             when (val ph = phase) {
