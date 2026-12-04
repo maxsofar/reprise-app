@@ -1,0 +1,74 @@
+package dev.player.tv
+
+import dev.player.tv.data.Release
+import dev.player.tv.data.Torrent
+import dev.player.tv.data.TorrentFile
+import dev.player.tv.data.MediaSource
+import dev.player.tv.data.TitleInfo
+import dev.player.tv.data.UpNext
+import dev.player.tv.data.UpNextItem
+import dev.player.tv.data.WatchState
+import dev.player.tv.data.isShow
+
+/** The one button a title's page and the home banner lead with. */
+data class MainAction(val title: String, val detail: String?, val request: PlayRequest) {
+    /** "Resume S1 · E3 · 32 min left". */
+    val label: String get() = detail?.let { "$title $it" } ?: title
+}
+
+val AppModel.shows: List<Torrent> get() = torrents.filter { it.isShow }
+val AppModel.movies: List<Torrent> get() = torrents.filterNot { it.isShow }
+
+fun AppModel.qualityBadges(torrent: Torrent): List<String> =
+    Release.qualityBadges(listOf(torrent.title) + files(torrent).map { it.name })
+
+/** The Continue Watching card for this torrent, if there is one. */
+fun AppModel.upNext(torrent: Torrent): UpNextItem? =
+    upNext.firstOrNull { it.group == UpNext.group(MediaSource.TorrentItem(torrent.hash, 0)) }
+
+fun AppModel.watchState(source: MediaSource): WatchState {
+    val r = progressRecords.firstOrNull { it.key == source.key && !it.deleted } ?: return WatchState.Unwatched
+    return when {
+        r.isFinished -> WatchState.Watched
+        r.isResumable -> WatchState.InProgress(r)
+        else -> WatchState.Unwatched
+    }
+}
+
+/** Video files in watching order: by season and episode, then by name. */
+fun AppModel.orderedVideos(torrent: Torrent): List<TorrentFile> =
+    files(torrent).filter { it.isVideo }.sortedWith { a, b ->
+        val x = Release.episodeNumber(a.name)
+        val y = Release.episodeNumber(b.name)
+        when {
+            x != null && y != null && x != y -> x.compareTo(y)
+            x != null && y == null -> -1
+            x == null && y != null -> 1
+            else -> naturalCompare(a.path, b.path)
+        }
+    }
+
+/** Resume where the viewer is, start the next episode, or play from the beginning. */
+fun AppModel.mainAction(torrent: Torrent): MainAction? {
+    upNext(torrent)?.let { item ->
+        val episode = TitleInfo.episodeLabel(item.fileName)
+        if (item.isNextEpisode) return MainAction("Play", episode, playRequest(item))
+        val left = Release.timeLeft(item.record.duration - item.record.position)
+        return MainAction("Resume", listOfNotNull(episode, left).joinToString(" · "), playRequest(item))
+    }
+    val first = orderedVideos(torrent).firstOrNull() ?: return null
+    return MainAction("Play", TitleInfo.episodeLabel(first.name), playRequest(torrent, first))
+}
+
+/**
+ * Home's banner carousel: what's being watched first, then the newest arrivals, each with
+ * artwork big enough to fill the screen.
+ */
+val AppModel.carousel: List<Torrent>
+    get() {
+        val watching = upNext.mapNotNull { item ->
+            (item.source as? MediaSource.TorrentItem)?.hash?.let { h -> torrents.firstOrNull { it.hash.equals(h, ignoreCase = true) } }
+        }
+        return (watching + torrents).filter { it.info.backdropUrl != null }.distinctBy { it.hash }.take(7)
+            .ifEmpty { torrents.take(1) }
+    }

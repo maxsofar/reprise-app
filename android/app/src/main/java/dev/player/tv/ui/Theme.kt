@@ -44,12 +44,17 @@ import androidx.tv.material3.Text
 import androidx.tv.material3.darkColorScheme
 
 object AppColors {
-    val background = Color(0xFF0E1116)
+    /** The library's slate, like the TV app's pages once the artwork has scrolled away. */
+    val background = Color(0xFF2B2F38)
     val accent = Color(0xFF0A84FF)
     val secondaryText = Color(0xFFA0A7B4)
     val danger = Color(0xFFFF6B5E)
     val ok = Color(0xFF4CD97B)
-    val field = Color(0xFF1E232B)
+    val field = Color(0xFF3A3F4B)
+    /** Frosted controls over artwork. */
+    val glass = Color(0x3DFFFFFF)
+    /** The menu panel. */
+    val panel = Color(0xF2363B47)
 }
 
 @Composable
@@ -60,13 +65,13 @@ fun PlayerTheme(content: @Composable () -> Unit) {
     )
 }
 
-/** Thin progress bar for partly watched items. */
+/** Thin progress bar for partly watched items; white, so it reads on top of artwork. */
 @Composable
 fun ProgressBar(fraction: Double, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x40FFFFFF))) {
         Box(
             Modifier.fillMaxWidth(fraction.toFloat().coerceIn(0f, 1f)).height(4.dp)
-                .background(AppColors.accent)
+                .background(Color.White)
         )
     }
 }

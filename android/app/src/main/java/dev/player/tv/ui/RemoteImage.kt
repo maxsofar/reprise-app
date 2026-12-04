@@ -11,10 +11,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -35,6 +37,14 @@ object ImageLoader {
 
     fun cached(url: String): Bitmap? = memory.get(url)
 
+    /** Starts fetching artwork that's about to be shown, so it appears without a blank frame. */
+    fun prefetch(context: Context, url: String?) {
+        if (url == null || memory.get(url) != null) return
+        prefetchScope.launch { load(context, url) }
+    }
+
+    private val prefetchScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+
     suspend fun load(context: Context, url: String): Bitmap? {
         memory.get(url)?.let { return it }
         val lock = synchronized(locks) { locks.getOrPut(url) { Mutex() } }
@@ -42,7 +52,9 @@ object ImageLoader {
             memory.get(url) ?: withContext(Dispatchers.IO) {
                 val file = File(File(context.cacheDir, "images").apply { mkdirs() }, sha1(url))
                 val bytes = if (file.exists()) file.readBytes() else download(url)?.also { file.writeBytes(it) }
-                bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+                // Artwork has no transparency: half the memory, which the 32-bit TVs feel.
+                val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
+                bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size, options) }
             }?.also { memory.put(url, it) }
         }
     }
@@ -67,12 +79,13 @@ fun RemoteImage(
     url: String?,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
+    placeholder: Color = AppColors.field,
 ) {
     val context = LocalContext.current
     val bitmap by produceState(url?.let(ImageLoader::cached), url) {
         if (url != null && value == null) value = ImageLoader.load(context, url)
     }
-    Box(modifier.background(AppColors.field)) {
+    Box(modifier.background(placeholder)) {
         bitmap?.let {
             Image(it.asImageBitmap(), contentDescription = null, contentScale = contentScale, modifier = Modifier.matchParentSize())
         }

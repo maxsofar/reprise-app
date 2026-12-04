@@ -8,6 +8,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -46,7 +49,7 @@ private sealed interface Status {
 }
 
 @Composable
-fun SettingsScreen(model: AppModel, onDone: () -> Unit) {
+fun SettingsScreen(model: AppModel, nav: NavSlot) {
     val scope = rememberCoroutineScope()
     var address by remember { mutableStateOf(model.serverAddress) }
     var username by remember { mutableStateOf(model.username) }
@@ -108,13 +111,13 @@ fun SettingsScreen(model: AppModel, onDone: () -> Unit) {
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 58.dp, vertical = 32.dp),
+        contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 40.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Settings", style = MaterialTheme.typography.displaySmall, modifier = Modifier.weight(1f))
-                OutlinedButton(onClick = onDone) { Text("Done") }
+            Column {
+                nav(Modifier.padding(top = 24.dp).offset(x = 34.dp - Gutter))
+                Text("Settings", fontSize = 34.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 18.dp))
             }
         }
 

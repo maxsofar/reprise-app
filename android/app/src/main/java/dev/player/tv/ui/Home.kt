@@ -1,0 +1,357 @@
+package dev.player.tv.ui
+
+import android.os.SystemClock
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.tv.material3.Icon
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import dev.player.tv.AppModel
+import dev.player.tv.PlayRequest
+import dev.player.tv.carousel
+import dev.player.tv.data.Torrent
+import dev.player.tv.data.UpNextItem
+import dev.player.tv.data.cardBackdropUrl
+import dev.player.tv.data.cardLine
+import dev.player.tv.mainAction
+import dev.player.tv.movies
+import dev.player.tv.qualityBadges
+import dev.player.tv.shows
+import dev.player.tv.upNext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * Home, like the TV app's: a full-screen carousel of what you're watching and what's new, with
+ * the first row peeking up from the bottom; below it, rows of artwork on slate. Each row glides
+ * to the top as focus reaches it.
+ */
+@OptIn(ExperimentalFoundationApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
+@Composable
+fun HomePage(
+    model: AppModel,
+    active: Boolean,
+    nav: NavSlot,
+    onOpen: (Torrent) -> Unit,
+    onPlay: (PlayRequest) -> Unit,
+    onTab: (Tab) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val list = rememberLazyListState()
+    val glider = rememberGlider(list)
+    val playFocus = remember { FocusRequester() }
+    var forgetting by remember { mutableStateOf<UpNextItem?>(null) }
+
+    val features = model.carousel
+    var index by rememberSaveable { mutableIntStateOf(0) }
+    val current = features.getOrNull(index.coerceIn(0, maxOf(0, features.size - 1)))
+    fun advance() { if (features.size > 1) index = (index + 1) % features.size }
+
+    val heroHeight = LocalConfiguration.current.screenHeightDp.dp - 116.dp
+    val heroPx = with(density) { heroHeight.toPx() }
+    val rowTop = with(density) { 18.dp.toPx() }
+    val artAlpha by remember {
+        derivedStateOf {
+            if (list.firstVisibleItemIndex > 0) 0f else (1f - list.firstVisibleItemScrollOffset / heroPx).coerceIn(0f, 1f)
+        }
+    }
+
+    // Land on Play as the library loads (the banner can arrive, or its button change, after the
+    // system has focused something else), until the viewer moves; after that only if focus is
+    // lost altogether, giving the page a moment to put it back where it was.
+    var pageHasFocus by remember { mutableStateOf(false) }
+    var viewerMoved by remember { mutableStateOf(false) }
+    var lastKey by remember { mutableLongStateOf(0L) }
+    val hasAction = current?.let { model.mainAction(it) } != null
+    LaunchedEffect(current?.hash, hasAction, model.isConfigured, pageHasFocus, active) {
+        if (!active) return@LaunchedEffect
+        if (viewerMoved) {
+            if (pageHasFocus) return@LaunchedEffect
+            delay(300)
+        }
+        withFrameNanos { }
+        runCatching { playFocus.requestFocus() }
+    }
+
+    // The carousel turns on its own while the banner is in view and the remote is idle.
+    LaunchedEffect(index, features.size, lastKey, active) {
+        if (features.size < 2 || !active) return@LaunchedEffect
+        delay(10_000)
+        if (list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset < 40) advance()
+    }
+    LaunchedEffect(index, features) {
+        if (features.isNotEmpty()) ImageLoader.prefetch(context, features[(index + 1) % features.size].info.backdropUrl)
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .onPreviewKeyEvent {
+                if (it.type == KeyEventType.KeyDown) { viewerMoved = true; lastKey = SystemClock.uptimeMillis() }
+                false
+            }
+    ) {
+        // The artwork stays put behind the page and fades as the rows come up over it.
+        if (current != null) {
+            Crossfade(
+                targetState = current.info.backdropUrl ?: current.info.posterUrl,
+                animationSpec = tween(700),
+                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = artAlpha },
+                label = "banner",
+            ) { url ->
+                Box(Modifier.fillMaxSize()) {
+                    RemoteImage(url, Modifier.matchParentSize(), placeholder = Color.Transparent)
+                    Box(Modifier.matchParentSize().artworkScrim(bottomFrom = 0.5f))
+                }
+            }
+        }
+
+        CompositionLocalProvider(LocalBringIntoViewSpec provides NoScroll) {
+            LazyColumn(
+                state = list,
+                modifier = Modifier.fillMaxSize().onFocusChanged { pageHasFocus = it.hasFocus },
+                contentPadding = PaddingValues(bottom = 40.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item(key = "banner") {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(heroHeight)
+                            // Back up from the rows: land on Play, not whichever button is nearest.
+                            .focusProperties { enter = { if (current != null && hasAction) playFocus else FocusRequester.Default } }
+                            .focusGroup()
+                            .onFocusChanged { if (it.hasFocus) glider.glideTo(0) }
+                    ) {
+                        nav(NavPillPadding.align(Alignment.TopStart))
+                        if (current != null) {
+                            Banner(model, current, playFocus, onOpen, onPlay, onNext = if (features.size > 1) ::advance else null,
+                                modifier = Modifier.align(Alignment.BottomStart))
+                            if (features.size > 1) {
+                                PageDots(features.size, index, Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp))
+                            }
+                        } else {
+                            EmptyHome(model, playFocus, onTab, Modifier.align(Alignment.CenterStart))
+                        }
+                    }
+                }
+
+                model.errorMessage?.let { message ->
+                    item(key = "error") {
+                        Text(message, color = AppColors.danger, modifier = Modifier.padding(horizontal = Gutter))
+                    }
+                }
+
+                fun row(key: String, content: @Composable () -> Unit) {
+                    item(key = key) {
+                        Box(Modifier.onFocusChanged { f ->
+                            if (f.hasFocus) {
+                                list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }?.index?.let { glider.glideTo(it, rowTop) }
+                            }
+                        }) { content() }
+                    }
+                }
+
+                if (model.upNext.isNotEmpty()) {
+                    row("continue") {
+                        Shelf("Continue Watching") {
+                            items(model.upNext, key = { it.group }) { item ->
+                                ContinueCard(
+                                    model = model,
+                                    item = item,
+                                    isForgetting = forgetting?.group == item.group,
+                                    onClick = {
+                                        if (forgetting?.group == item.group) {
+                                            forgetting = null
+                                            scope.launch { model.forget(item) }
+                                        } else {
+                                            forgetting = null
+                                            onPlay(model.playRequest(item))
+                                        }
+                                    },
+                                    onLongClick = { forgetting = if (forgetting?.group == item.group) null else item },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                fun posters(title: String, torrents: List<Torrent>) {
+                    if (torrents.isEmpty()) return
+                    row(title) {
+                        Shelf(title) {
+                            items(torrents, key = { it.hash }) { torrent ->
+                                PosterTile(torrent.info, posterLabel(model, torrent), onClick = { onOpen(torrent) })
+                            }
+                        }
+                    }
+                }
+                posters("Recently Added", model.torrents.take(20))
+                posters("Shows", model.shows)
+                posters("Movies", model.movies)
+            }
+        }
+    }
+}
+
+/** "2021 · 4K" over a poster's foot. */
+fun posterLabel(model: AppModel, torrent: Torrent): String =
+    listOfNotNull(torrent.info.year?.toString(), model.qualityBadges(torrent).firstOrNull()).joinToString(" · ")
+
+/** The featured title's words and buttons, bottom left over its artwork. */
+@Composable
+private fun Banner(
+    model: AppModel,
+    torrent: Torrent,
+    playFocus: FocusRequester,
+    onOpen: (Torrent) -> Unit,
+    onPlay: (PlayRequest) -> Unit,
+    onNext: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val info = torrent.info
+    val action = model.mainAction(torrent)
+    val watching = model.upNext(torrent) != null
+
+    Column(
+        modifier.padding(start = Gutter, bottom = 34.dp).widthIn(max = 470.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Chip(if (watching) "Continue Watching" else "Just Added")
+        Text(info.title, fontSize = 38.sp, lineHeight = 42.sp, fontWeight = FontWeight.Bold, maxLines = 2,
+            overflow = TextOverflow.Ellipsis)
+        MetaLine(info, model.qualityBadges(torrent))
+        action?.detail?.let {
+            Text(it, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Color.White)
+        }
+        info.overview?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = Color(0xCCFFFFFF), maxLines = 3,
+                overflow = TextOverflow.Ellipsis)
+        }
+        Row(
+            Modifier.padding(top = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (action != null) {
+                PillButton(action.title, { onPlay(action.request) }, Modifier.focusRequester(playFocus), primary = true,
+                    icon = Icons.Filled.PlayArrow)
+                CircleButton(Icons.Filled.Info, "Details", { onOpen(torrent) })
+            } else {
+                PillButton("Open", { onOpen(torrent) }, Modifier.focusRequester(playFocus), primary = true)
+            }
+            onNext?.let { CircleButton(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next", it) }
+        }
+    }
+}
+
+/** Before there's anything to show: say why, and offer the way forward. */
+@Composable
+private fun EmptyHome(model: AppModel, focus: FocusRequester, onTab: (Tab) -> Unit, modifier: Modifier) {
+    Column(modifier.padding(start = Gutter, end = Gutter), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text("Player", fontSize = 38.sp, fontWeight = FontWeight.Bold)
+        Hint(
+            when {
+                !model.isConfigured -> "Connect to your TorrServer and your library shows up here."
+                model.isRefreshing -> "Loading your library…"
+                else -> "Nothing on the server yet. Add something from Lampa or TorrServer's web page."
+            }
+        )
+        PillButton(if (model.isConfigured) "Settings" else "Set Up TorrServer", { onTab(Tab.Settings) },
+            Modifier.focusRequester(focus), primary = true)
+    }
+}
+
+/** A Continue Watching card: the show's artwork with its name and progress over the foot. OK plays; hold OK to remove. */
+@Composable
+private fun ContinueCard(
+    model: AppModel,
+    item: UpNextItem,
+    isForgetting: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    val info = model.titleInfo(item.record)
+    ArtworkCard(onClick = onClick, onLongClick = onLongClick, modifier = Modifier.width(232.dp).aspectRatio(16f / 9f)) {
+        Box(Modifier.fillMaxSize()) {
+            RemoteImage(info?.cardBackdropUrl ?: info?.posterUrl, Modifier.matchParentSize())
+            Box(Modifier.matchParentSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to Color(0xD9000000))))
+            if (isForgetting) {
+                Box(Modifier.matchParentSize().background(Color(0xD9000000)).padding(14.dp), contentAlignment = Alignment.Center) {
+                    Text("Press OK to remove from Continue Watching", style = MaterialTheme.typography.titleSmall)
+                }
+            } else {
+                Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 11.dp, vertical = 9.dp)) {
+                    Text(info?.title ?: item.record.collectionTitle ?: item.fileName, style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(4.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(13.dp), tint = Color.White)
+                        if (!item.isNextEpisode) ProgressBar(item.fraction, Modifier.width(44.dp))
+                        Text(item.cardLine, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xE6FFFFFF), maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+}
