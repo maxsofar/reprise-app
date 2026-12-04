@@ -1,6 +1,10 @@
 package dev.player.tv.ui
 
 import android.os.Build
+import kotlinx.coroutines.delay
+import androidx.compose.foundation.focusable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.CubicBezierEasing
@@ -98,15 +102,16 @@ private val Glide = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)
 private fun cardScale(expansion: Float) = CardScale + (1f - CardScale) * expansion
 
 /**
- * Title pages side by side, like the TV app: the page opens as a card with its neighbours (the
- * rest of the row it came from) showing at the edges; Left and Right past the buttons slide to
- * them.
+ * Title pages side by side, like the TV app: opened from a row, the page is a card with its
+ * neighbours showing at the edges, and Left and Right slide between them; Down dives into the
+ * card, which grows to the whole screen. Opened [full], it starts there.
  */
 @Composable
 fun TitlePages(
     model: AppModel,
     hash: String,
     siblings: List<String>,
+    full: Boolean,
     onSwitch: (String) -> Unit,
     onPlay: (PlayRequest) -> Unit,
     onClose: () -> Unit,
@@ -129,7 +134,7 @@ fun TitlePages(
             val prev = if (i > 0) siblings[i - 1] else null
             val next = if (i >= 0) siblings.getOrNull(i + 1) else null
             TitleScreen(
-                model, h, prev, next,
+                model, h, prev, next, full,
                 onStep = { dir ->
                     val to = if (dir < 0) prev else next
                     if (to != null) { forward = dir > 0; onSwitch(to) }
@@ -153,6 +158,8 @@ private fun TitleScreen(
     hash: String,
     prev: String?,
     next: String?,
+    /** Opened on its own: straight to the full page, with no card to go back up to. */
+    full: Boolean,
     onStep: (Int) -> Unit,
     onPlay: (PlayRequest) -> Unit,
     onClose: () -> Unit,
@@ -163,7 +170,20 @@ private fun TitleScreen(
     val density = LocalDensity.current
     val glider = rememberGlider()
     val mainFocus = remember { FocusRequester() }
+    val cardFocus = remember { FocusRequester() }
     var showInfo by remember { mutableStateOf(false) }
+    // A card among its neighbours (nothing on it focused: Left and Right go to them), until Down
+    // or OK dives in, and the page grows to the whole screen with Play focused.
+    var inside by remember(hash) { mutableStateOf(full) }
+    var heroHasFocus by remember { mutableStateOf(false) }
+    // The card arrives as just its artwork; the words and buttons fade in over it after.
+    val contentAlpha = remember(hash) { Animatable(if (full) 1f else 0f) }
+    LaunchedEffect(hash) {
+        if (contentAlpha.value < 1f) {
+            delay(260)
+            contentAlpha.animateTo(1f, tween(380))
+        }
+    }
 
     LaunchedEffect(hash) { model.loadDetails(hash) }
 
@@ -190,9 +210,9 @@ private fun TitleScreen(
     // A lone film needs no row of one.
     val hasRow = videos.size > 1 || torrent.isShow || videos.isEmpty()
 
-    LaunchedEffect(action != null) {
+    LaunchedEffect(action != null, inside) {
         withFrameNanos { }
-        runCatching { mainFocus.requestFocus() }
+        runCatching { (if (inside) mainFocus else cardFocus).requestFocus() }
     }
 
     val heroHeight = LocalConfiguration.current.screenHeightDp.dp - 92.dp
@@ -206,8 +226,9 @@ private fun TitleScreen(
     val progress by remember {
         derivedStateOf { (glider.offset / minOf(travel, glider.end).coerceAtLeast(1f)).coerceIn(0f, 1f) }
     }
-    // 0 while a card among its neighbours; 1 once going down has made it the whole screen.
-    val expansion by remember { derivedStateOf { (glider.offset / expandOver).coerceIn(0f, 1f) } }
+    // 0 while a card among its neighbours; 1 once diving in has made it the whole screen.
+    val dive by animateFloatAsState(if (inside) 1f else 0f, tween(460, easing = Glide), label = "dive")
+    val expansion by remember { derivedStateOf { maxOf(dive, (glider.offset / expandOver).coerceIn(0f, 1f)) } }
     // Further down than that, the sections pass under the centred title, so it gets out of the way.
     val titleAlpha by remember {
         derivedStateOf {
@@ -216,7 +237,29 @@ private fun TitleScreen(
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .onPreviewKeyEvent { e ->
+                if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                if (!inside) {
+                    when (e.key) {
+                        Key.DirectionLeft -> onStep(-1)
+                        Key.DirectionRight -> onStep(1)
+                        Key.DirectionDown, Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> inside = true
+                        Key.DirectionUp -> {}
+                        else -> return@onPreviewKeyEvent false
+                    }
+                    true
+                } else if (e.key == Key.DirectionUp && heroHasFocus && !full) {
+                    // Up from the buttons: back out to the card among its neighbours.
+                    inside = false
+                    true
+                } else false
+            }
+            .focusRequester(cardFocus)
+            .focusable()
+    ) {
         prev?.let(model::torrent)?.let { Peek(it.info, -1) { expansion } }
         next?.let(model::torrent)?.let { Peek(it.info, 1) { expansion } }
 
@@ -254,17 +297,25 @@ private fun TitleScreen(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 30.dp, start = Gutter, end = Gutter)
-                    .graphicsLayer { alpha = titleAlpha; compositingStrategy = CompositingStrategy.ModulateAlpha },
+                    .graphicsLayer { alpha = titleAlpha * contentAlpha.value; compositingStrategy = CompositingStrategy.ModulateAlpha },
             )
 
             CompositionLocalProvider(LocalBringIntoViewSpec provides NoScroll) {
-                GlidePage(glider, Modifier.fillMaxSize()) {
+                GlidePage(
+                    glider,
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = contentAlpha.value }
+                        // Nothing on a card takes focus until you dive in.
+                        .focusProperties { canFocus = inside; enter = { if (inside) FocusRequester.Default else FocusRequester.Cancel } }
+                        .focusGroup(),
+                ) {
                     Box(
                         Modifier.fillMaxWidth().height(heroHeight)
                             .then(glider.section("hero"))
                             .focusProperties { enter = { mainFocus } }
                             .focusGroup()
-                            .onFocusChanged { if (it.hasFocus) glider.glideTo("hero") }
+                            .onFocusChanged { heroHasFocus = it.hasFocus; if (it.hasFocus) glider.glideTo("hero") }
                     ) {
                         Column(
                             Modifier.align(Alignment.BottomStart).padding(start = Gutter, bottom = 24.dp).widthIn(max = 500.dp)
@@ -282,7 +333,8 @@ private fun TitleScreen(
                                     overflow = TextOverflow.Ellipsis)
                             }
                             // Left past the first button, or right past the last, goes to the neighbour.
-                            ButtonRow(onStep, Modifier.padding(top = 6.dp)) {
+                            // Inside the page, Left and Right stay among its buttons.
+                            ButtonRow({}, Modifier.padding(top = 6.dp)) {
                                 if (action != null) {
                                     PillButton(action.title, { onPlay(action.request) }, Modifier.focusRequester(mainFocus),
                                         primary = true, icon = Icons.Filled.PlayArrow)

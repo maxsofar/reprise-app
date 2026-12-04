@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.runtime.Composable
@@ -107,21 +108,33 @@ fun HomePage(
     val current = features.getOrNull(index.coerceIn(0, maxOf(0, features.size - 1)))
     fun advance() { if (features.size > 1) index = (index + 1) % features.size }
     fun back() { if (features.size > 1) index = (index - 1 + features.size) % features.size }
-    // Turning the carousel by hand lands on the new slide's first button (its buttons differ).
+    // Turning the carousel by hand keeps focus on the button at that edge: the first going back,
+    // the arrow going on (a new slide's buttons can differ, so it's put back by hand).
+    val nextFocus = remember { FocusRequester() }
     var stepped by remember { mutableIntStateOf(0) }
     LaunchedEffect(stepped) {
         if (stepped == 0) return@LaunchedEffect
         withFrameNanos { }
-        runCatching { playFocus.requestFocus() }
+        runCatching { (if (stepped < 0) playFocus else nextFocus).requestFocus() }
+    }
+    fun step(dir: Int) {
+        if (features.size < 2) return
+        if (dir < 0) back() else advance()
+        // A new value each time, so the effect runs again; the sign says which edge.
+        stepped = if (dir < 0) minOf(stepped, 0) - 1 else maxOf(stepped, 0) + 1
     }
     val focusManager = LocalFocusManager.current
 
     val heroHeight = LocalConfiguration.current.screenHeightDp.dp - 116.dp
     val heroPx = with(density) { heroHeight.toPx() }
     val rowTop = with(density) { 18.dp.toPx() }
+    // The first row, coming down from the banner, stops a third of the way down, under the
+    // banner's buttons, like the TV app; the rows after it go to the top.
+    val firstRowTop = LocalConfiguration.current.screenHeightDp * 0.38f * density.density
     val artAlpha by remember {
         derivedStateOf {
-            (1f - glider.offset / heroPx).coerceIn(0f, 1f)
+            // Whole while the first row sits under the banner; fading as the page goes on past it.
+            ((heroPx - glider.offset) / (heroPx * 0.5f)).coerceIn(0f, 1f)
         }
     }
 
@@ -193,8 +206,9 @@ fun HomePage(
                 ) {
                     nav(NavPillPadding.align(Alignment.TopStart))
                     if (current != null) {
-                        Banner(model, current, playFocus, { onOpen(it, features) }, onPlay,
-                            onStep = { if (features.size > 1) { if (it < 0) back() else advance(); stepped++ } },
+                        // Opened from here, a title goes straight to its full page (no neighbours).
+                        Banner(model, current, playFocus, nextFocus.takeIf { features.size > 1 }, { onOpen(it, emptyList()) }, onPlay,
+                            onStep = ::step,
                             modifier = Modifier.align(Alignment.BottomStart))
                         if (features.size > 1) {
                             PageDots(features.size, index, Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp))
@@ -208,9 +222,11 @@ fun HomePage(
                     Text(message, color = AppColors.danger, modifier = Modifier.padding(horizontal = Gutter))
                 }
 
+                val firstRow = if (model.upNext.isNotEmpty()) "continue" else "Recently Added"
                 @Composable
                 fun HomeRow(key: String, content: @Composable () -> Unit) {
-                    Box(glider.section(key).onFocusChanged { if (it.hasFocus) glider.glideTo(key, rowTop) }) { content() }
+                    val top = if (key == firstRow) firstRowTop else rowTop
+                    Box(glider.section(key).onFocusChanged { if (it.hasFocus) glider.glideTo(key, top) }) { content() }
                 }
 
                 if (model.upNext.isNotEmpty()) {
@@ -267,6 +283,8 @@ private fun Banner(
     model: AppModel,
     torrent: Torrent,
     playFocus: FocusRequester,
+    /** The arrow to the next slide, when there is more than one. */
+    nextFocus: FocusRequester?,
     onOpen: (Torrent) -> Unit,
     onPlay: (PlayRequest) -> Unit,
     onStep: (Int) -> Unit,
@@ -291,7 +309,7 @@ private fun Banner(
             Text(it, style = MaterialTheme.typography.bodySmall, color = Color(0xCCFFFFFF), maxLines = 3,
                 overflow = TextOverflow.Ellipsis)
         }
-        // Left past the first button, or right past the last, turns the carousel.
+        // Left past the first button, or right past the arrow, turns the carousel; so does the arrow.
         ButtonRow(onStep, Modifier.padding(top = 6.dp)) {
             if (action != null) {
                 PillButton(action.title, { onPlay(action.request) }, Modifier.focusRequester(playFocus), primary = true,
@@ -299,6 +317,9 @@ private fun Banner(
                 CircleButton(Icons.Filled.Info, "Details", { onOpen(torrent) })
             } else {
                 PillButton("Open", { onOpen(torrent) }, Modifier.focusRequester(playFocus), primary = true)
+            }
+            nextFocus?.let {
+                CircleButton(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next", { onStep(1) }, Modifier.focusRequester(it))
             }
         }
     }
@@ -331,13 +352,13 @@ private fun ContinueCard(
     onLongClick: () -> Unit,
 ) {
     val info = model.titleInfo(item.record)
-    ArtworkCard(onClick = onClick, onLongClick = onLongClick, modifier = Modifier.width(232.dp).aspectRatio(16f / 9f)) {
+    ArtworkCard(onClick = onClick, onLongClick = onLongClick, modifier = Modifier.width(176.dp).aspectRatio(16f / 9f)) {
         Box(Modifier.fillMaxSize()) {
             RemoteImage(info?.cardBackdropUrl ?: info?.posterUrl, Modifier.matchParentSize())
             Box(Modifier.matchParentSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to Color(0xD9000000))))
             if (isForgetting) {
                 Box(Modifier.matchParentSize().background(Color(0xD9000000)).padding(14.dp), contentAlignment = Alignment.Center) {
-                    Text("Press OK to remove from Continue Watching", style = MaterialTheme.typography.titleSmall)
+                    Text("Press OK to remove", style = MaterialTheme.typography.titleSmall)
                 }
             } else {
                 Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 11.dp, vertical = 9.dp)) {

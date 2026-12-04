@@ -104,6 +104,10 @@ enum class Tab(val label: String, val icon: ImageVector) {
 }
 
 /** Opens a title's page; Left and Right on it step through [among] (the row or grid it was in). */
+/**
+ * Opens a title's page. Among the titles of a row, it opens as a card beside them; on its own
+ * ([among] empty, as from the home banner) it opens straight to the full page.
+ */
 typealias OpenTitle = (torrent: Torrent, among: List<Torrent>) -> Unit
 
 /** Puts a page's "‹ ⌂ Home" pill where the page wants it. */
@@ -173,7 +177,7 @@ fun App(model: AppModel, onPlay: (PlayRequest) -> Unit) {
             exit = fadeOut(tween(220)),
         ) {
             lastTitle?.let { hash ->
-                TitlePages(model, hash, siblings, onSwitch = { title = it }, onPlay = onPlay, onClose = { title = null })
+                TitlePages(model, hash, siblings, full = siblings.isEmpty(), onSwitch = { title = it }, onPlay = onPlay, onClose = { title = null })
             }
         }
     }

@@ -82,8 +82,8 @@ val Gutter = 52.dp
 private val pill = RoundedCornerShape(50)
 
 /**
- * The main action: white with black text, like the TV app's Play button, with an optional icon
- * in front. Secondary pills are frosted until focused.
+ * A pill button, like the TV app's Play: frosted, white with black text while focused, with an
+ * optional icon in front. ([primary] marks the main action; it looks the same.)
  */
 @Composable
 fun PillButton(
@@ -98,8 +98,9 @@ fun PillButton(
         modifier = modifier.returnsFocus(),
         shape = ButtonDefaults.shape(shape = pill),
         colors = ButtonDefaults.colors(
-            containerColor = if (primary) Color(0xF2FFFFFF) else AppColors.glass,
-            contentColor = if (primary) Color.Black else Color.White,
+            // Like the TV app's, even Play is frosted until focused: one white button, the focused one.
+            containerColor = AppColors.glass,
+            contentColor = Color.White,
             focusedContainerColor = Color.White,
             focusedContentColor = Color.Black,
         ),
