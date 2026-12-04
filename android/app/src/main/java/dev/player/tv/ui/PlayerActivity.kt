@@ -2,6 +2,7 @@ package dev.player.tv.ui
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.View
@@ -64,6 +65,7 @@ import androidx.tv.material3.Text
 import dev.player.tv.AppModel
 import dev.player.tv.PlayRequest
 import dev.player.tv.data.MediaSource
+import dev.player.tv.data.TorrServerLink
 import dev.player.tv.data.NextEpisode
 import dev.player.tv.data.PlaybackProgress
 import dev.player.tv.data.TitleInfo
@@ -106,13 +108,59 @@ class PlayerActivity : ComponentActivity() {
                 }
             }
 
-        private fun requestFrom(intent: Intent): PlayRequest? {
-            val source = intent.getStringExtra("hash")?.let { MediaSource.TorrentItem(it, intent.getIntExtra("index", 1)) }
-                ?: intent.getStringExtra("url")?.let { MediaSource.Url(it) }
-                ?: return null
-            val next = intent.getStringExtra("nextTitle")?.let { NextEpisode(intent.getIntExtra("nextIndex", 0), it) }
-            return PlayRequest(source, intent.getStringExtra("fileName") ?: "", intent.getStringExtra("collectionTitle"), next)
+    }
+
+    private fun requestFrom(intent: Intent): PlayRequest? {
+        if (intent.action == Intent.ACTION_VIEW) return intent.dataString?.let { externalRequest(it, intent) }
+        val source = intent.getStringExtra("hash")?.let { MediaSource.TorrentItem(it, intent.getIntExtra("index", 1)) }
+            ?: intent.getStringExtra("url")?.let { MediaSource.Url(it) }
+            ?: return null
+        val next = intent.getStringExtra("nextTitle")?.let { NextEpisode(intent.getIntExtra("nextIndex", 0), it) }
+        return PlayRequest(source, intent.getStringExtra("fileName") ?: "", intent.getStringExtra("collectionTitle"), next)
+    }
+
+    /**
+     * A video another app (Lampa) asked us to play. A stream from our own TorrServer plays as that
+     * torrent's file, so its progress syncs and it shows up in Continue Watching like any other;
+     * anything else just plays.
+     */
+    private fun externalRequest(url: String, intent: Intent): PlayRequest {
+        externalLaunch = true
+        externalStartMs = intent.extras?.get("position")?.let { (it as? Number)?.toLong() } ?: 0L
+        val title = intent.getStringExtra("title")?.takeIf { it.isNotBlank() }
+        val link = TorrServerLink.parse(url)
+        val ours = model.config?.baseUrl
+        val torrent = link?.let { l -> model.torrents.firstOrNull { it.hash.equals(l.hash, ignoreCase = true) } }
+        // Our server, or another one (a TorrServer on the TV itself) with a torrent our library has too.
+        if (link != null && ours != null && (link.isOn(ours) || torrent != null)) {
+            return PlayRequest(
+                MediaSource.TorrentItem(link.hash, link.fileIndex),
+                link.fileName.ifEmpty { title ?: "" },
+                torrent?.info?.title ?: title,
+            )
         }
+        val name = title ?: link?.fileName?.takeIf { it.isNotEmpty() } ?: Uri.parse(url).lastPathSegment ?: "Video"
+        return PlayRequest(MediaSource.Url(url), name)
+    }
+
+    /** Opened by another app: it gets the position back when we close, the way other players report it. */
+    private var externalLaunch = false
+    /** Where the other app asked to start (ms), used when we have no saved progress of our own. */
+    private var externalStartMs = 0L
+
+    private fun reportResult(completed: Boolean = false) {
+        if (!externalLaunch) return
+        val p = player ?: return
+        val duration = p.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: return
+        setResult(RESULT_OK, Intent()
+            .putExtra("position", (if (completed) duration else p.currentPosition).toInt())
+            .putExtra("duration", duration.toInt())
+            .putExtra("end_by", if (completed) "playback_completion" else "user"))
+    }
+
+    override fun finish() {
+        reportResult(completed = player?.playbackState == Player.STATE_ENDED)
+        super.finish()
     }
 
     private sealed interface Phase {
@@ -163,6 +211,7 @@ class PlayerActivity : ComponentActivity() {
         super.onStop()
         // Leaving the player (Home button, another app) ends the session; position is kept.
         saveProgress(force = true)
+        reportResult(completed = player?.playbackState == Player.STATE_ENDED)
         release()
         if (!isFinishing) finish()
     }
@@ -170,6 +219,17 @@ class PlayerActivity : ComponentActivity() {
     // Playback
 
     private suspend fun start() {
+        // From another app, with a link to a TorrServer we don't use: if the torrent is in our
+        // library too, play it from there so it counts as that title. (Lampa may have started us
+        // cold, before the library was loaded.)
+        val external = request.source as? MediaSource.Url
+        if (externalLaunch && external != null) {
+            TorrServerLink.parse(external.url)?.let { link ->
+                if (model.torrents.isEmpty()) model.refresh()
+                if (isFinishing) return
+                externalRequest(external.url, intent).takeIf { it.source is MediaSource.TorrentItem }?.let { request = it }
+            }
+        }
         val url: String
         var headers: Map<String, String> = emptyMap()
         when (val source = request.source) {
@@ -240,7 +300,7 @@ class PlayerActivity : ComponentActivity() {
                 MediaMetadata.Builder().setTitle(request.fileName).setSubtitle(request.collectionTitle).build()
             )
             .build()
-        val startMs = pendingResume?.let { (it.resumePosition * 1000).toLong() } ?: 0L
+        val startMs = pendingResume?.let { (it.resumePosition * 1000).toLong() } ?: externalStartMs
         p.setMediaItem(item, startMs)
         p.prepare()
         p.playWhenReady = true
