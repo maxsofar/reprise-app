@@ -164,15 +164,15 @@ internal fun longDate(iso: String): String? = runCatching {
 }.getOrNull()
 
 /** 62 → "1 hr 2 mins". */
-private fun runTime(minutes: Int): String {
+internal fun runTime(minutes: Int): String {
     val h = minutes / 60
     val m = minutes % 60
     return listOfNotNull(h.takeIf { it > 0 }?.let { "$it hr" }, m.takeIf { it > 0 }?.let { if (it == 1) "1 min" else "$it mins" })
         .joinToString(" ")
 }
 
-private fun countryName(code: String): String? =
+internal fun countryName(code: String): String? =
     Locale("", code).getDisplayCountry(Locale.US).takeIf { it.isNotBlank() && it != code }
 
-private fun languageName(code: String): String? =
+internal fun languageName(code: String): String? =
     Locale(code).getDisplayLanguage(Locale.US).takeIf { it.isNotBlank() && it != code }

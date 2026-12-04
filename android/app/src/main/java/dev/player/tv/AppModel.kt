@@ -74,6 +74,39 @@ class AppModel private constructor(context: Context) {
     var subtitleLanguage by mutableStateOf(prefs.getString("subtitleLanguage", null))
         private set
 
+    /**
+     * The audio and subtitle languages found in a release's files, by torrent hash ("English",
+     * "Russian"): only the player can see a file's tracks, so a release shows them once played.
+     */
+    private val releaseLanguages = mutableStateMapOf<String, ReleaseLanguages>().apply {
+        prefs.all.forEach { (k, v) ->
+            if (k.startsWith("langs:") && v is String) runCatching {
+                val o = JSONObject(v)
+                fun list(key: String) = o.optJSONArray(key)?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
+                put(k.removePrefix("langs:"), ReleaseLanguages(list("audio"), list("subtitles")))
+            }
+        }
+    }
+
+    fun languages(hash: String): ReleaseLanguages? = releaseLanguages[hash.lowercase()]
+
+    /** What the player found in one of the release's files, added to what the others had. */
+    fun noteLanguages(hash: String, audio: List<String>, subtitles: List<String>) {
+        val key = hash.lowercase()
+        val old = releaseLanguages[key]
+        val merged = ReleaseLanguages(
+            (old?.audio.orEmpty() + audio).distinct(),
+            (old?.subtitles.orEmpty() + subtitles).distinct(),
+        )
+        if (merged == old || (merged.audio.isEmpty() && merged.subtitles.isEmpty())) return
+        releaseLanguages[key] = merged
+        val json = JSONObject().put("audio", org.json.JSONArray(merged.audio)).put("subtitles", org.json.JSONArray(merged.subtitles))
+        prefs.edit().putString("langs:$key", json.toString()).apply()
+    }
+
+    /** The library's copy of a TMDB title, if there is one. */
+    fun torrentFor(tmdbId: Int, isSeries: Boolean): Torrent? = torrents.firstOrNull { it.info.tmdbId == tmdbId && it.info.isSeries == isSeries }
+
     fun updateAudioLanguage(code: String?) {
         audioLanguage = code
         prefs.edit().putString("audioLanguage", code).apply()
@@ -274,7 +307,7 @@ class AppModel private constructor(context: Context) {
 
     // TMDB's answers, kept a week: a title's logo, rating and genres are there at once, not a
     // second or two after it comes on screen. (Versioned: a change to what's asked starts afresh.)
-    private val tmdbDir by lazy { File(context.cacheDir, "tmdb-v2").apply { mkdirs() } }
+    private val tmdbDir by lazy { File(context.cacheDir, "tmdb-v3").apply { mkdirs() } }
 
     /**
      * Fetches [info]'s age rating, genres, cast, logo and trailers, once a run (a failure is tried
@@ -468,3 +501,5 @@ internal fun compareNaturalParts(pa: List<String>, pb: List<String>): Int {
     }
     return pa.size.compareTo(pb.size)
 }
+
+data class ReleaseLanguages(val audio: List<String>, val subtitles: List<String>)

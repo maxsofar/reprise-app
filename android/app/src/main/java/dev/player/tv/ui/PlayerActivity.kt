@@ -323,6 +323,20 @@ class PlayerActivity : ComponentActivity() {
 
     // Audio and subtitle tracks
 
+    /** The release's audio and subtitle languages, for its page's Languages column. */
+    private fun noteLanguages(tracks: Tracks) {
+        val src = request.source as? MediaSource.TorrentItem ?: return
+        fun names(type: Int) = tracks.groups.filter { it.type == type }
+            .flatMap { g -> (0 until g.length).map { g.getTrackFormat(it).language } }
+            .mapNotNull { code ->
+                code?.takeIf { it.isNotBlank() && it != "und" }
+                    ?.let { Locale(it.substringBefore('-')).getDisplayLanguage(Locale.US) }
+                    ?.takeIf { it.isNotBlank() && it.length > 3 }
+            }
+            .distinct()
+        model.noteLanguages(src.hash, names(C.TRACK_TYPE_AUDIO), names(C.TRACK_TYPE_TEXT))
+    }
+
     /** The show's remembered tracks, by name then language; the language setting covers the rest. */
     private fun applyPicks(tracks: Tracks) {
         val p = player ?: return
@@ -404,6 +418,7 @@ class PlayerActivity : ComponentActivity() {
         }
 
         override fun onTracksChanged(tracks: Tracks) {
+            noteLanguages(tracks)
             if (!picksApplied && !tracks.groups.isEmpty()) {
                 picksApplied = true
                 applyPicks(tracks)

@@ -72,4 +72,29 @@ class TmdbTest {
         assertNull(TmdbClient.ageRating(mapOf("LT" to "S")))
         assertNull(TmdbClient.ageRating(emptyMap()))
     }
+    @Test fun relatedStudiosCreatorsLanguages() {
+        val json = JSONObject("""{
+            "networks":[{"name":"HBO"}],
+            "created_by":[{"name":"Mike White"}],
+            "spoken_languages":[{"english_name":"English"},{"english_name":"Italian"}],
+            "recommendations":{"results":[
+                {"id":7,"media_type":"tv","name":"Лучше звоните Солу","first_air_date":"2015-02-08","overview":"О","backdrop_path":"/b.jpg","poster_path":"/p.jpg"},
+                {"id":8,"media_type":"movie","title":"Фильм","release_date":"2020-01-01","overview":"","backdrop_path":null,"poster_path":null}]}}""")
+        val e = TmdbClient.parse(json, isSeries = true)
+        assertEquals(listOf("HBO"), e.studios)
+        assertEquals(listOf("Mike White"), e.creators)
+        assertEquals(listOf("English", "Italian"), e.spokenLanguages)
+        assertEquals(listOf(7), e.related.map { it.id }) // one with no picture is left out
+        assertEquals("Лучше звоните Солу", e.related[0].title)
+        assertEquals(true, e.related[0].isSeries)
+        assertEquals(2015, e.related[0].year)
+    }
+
+    @Test fun movieDirectors() {
+        val json = JSONObject("""{"production_companies":[{"name":"A"},{"name":"B"}],
+            "credits":{"crew":[{"name":"Writer","job":"Writer"},{"name":"Denis Villeneuve","job":"Director"}]}}""")
+        val e = TmdbClient.parse(json, isSeries = false)
+        assertEquals(listOf("A", "B"), e.studios)
+        assertEquals(listOf("Denis Villeneuve"), e.creators)
+    }
 }

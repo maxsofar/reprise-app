@@ -85,6 +85,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import dev.player.tv.AppModel
+import dev.player.tv.data.TmdbTitle
 import dev.player.tv.PlayRequest
 import dev.player.tv.data.MediaSource
 import dev.player.tv.data.Release
@@ -122,6 +123,7 @@ fun TitlePages(
     full: Boolean,
     onSwitch: (String) -> Unit,
     onPlay: (PlayRequest) -> Unit,
+    onOpenTitle: (String) -> Unit,
     onClose: () -> Unit,
 ) {
     var forward by remember { mutableStateOf(true) }
@@ -148,6 +150,7 @@ fun TitlePages(
                     if (to != null) { forward = dir > 0; onSwitch(to) }
                 },
                 onPlay = onPlay,
+                onOpenTitle = onOpenTitle,
                 onClose = onClose,
             )
         }
@@ -170,6 +173,7 @@ private fun TitleScreen(
     full: Boolean,
     onStep: (Int) -> Unit,
     onPlay: (PlayRequest) -> Unit,
+    onOpenTitle: (String) -> Unit,
     onClose: () -> Unit,
 ) {
     val torrent = model.torrent(hash) ?: return
@@ -180,6 +184,7 @@ private fun TitleScreen(
     val mainFocus = remember { FocusRequester() }
     val cardFocus = remember { FocusRequester() }
     var showInfo by remember { mutableStateOf(false) }
+    var showRelated by remember { mutableStateOf<TmdbTitle?>(null) }
     // A card among its neighbours (nothing on it focused: Left and Right go to them), until Down
     // or OK dives in, and the page grows to the whole screen with Play focused.
     var inside by remember(hash) { mutableStateOf(full) }
@@ -431,11 +436,41 @@ private fun TitleScreen(
                             ) { CastCard(it) }
                         }
                     }
+
+                    extras?.related?.takeIf { it.isNotEmpty() }?.let { related ->
+                        Column(glider.section("related").onFocusChanged { if (it.hasFocus) glider.glideTo("related", sectionTopPx) }) {
+                            Text("More Like This", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White,
+                                modifier = Modifier.padding(start = Gutter, top = 6.dp))
+                            GlideRow(
+                                related, key = { (if (it.isSeries) "tv" else "movie") + it.id }, itemWidth = RelatedWidth, spacing = 20.dp,
+                                padding = PaddingValues(start = Gutter, end = Gutter + 10.dp, top = 12.dp, bottom = 28.dp),
+                            ) { t ->
+                                val owned = model.torrentFor(t.id, t.isSeries)
+                                RelatedCard(t, owned != null) { if (owned != null) onOpenTitle(owned.hash) else showRelated = t }
+                            }
+                        }
+                    }
+
+                    Column(
+                        glider.section("about").onFocusChanged { if (it.hasFocus) glider.glideTo("about", sectionTopPx) }
+                            .padding(bottom = 60.dp),
+                        verticalArrangement = Arrangement.spacedBy(28.dp),
+                    ) {
+                        Column {
+                            Text("About", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White,
+                                modifier = Modifier.padding(start = Gutter, top = 6.dp))
+                            Box(Modifier.padding(start = Gutter, top = 12.dp)) {
+                                AboutCard(info, extras, isShow = info.isSeries) { showInfo = true }
+                            }
+                        }
+                        InfoColumns(model, torrent, extras)
+                    }
                 }
             }
         }
     }
 
+    showRelated?.let { RelatedSheet(it) { showRelated = null } }
     if (showInfo) InfoSheet(model, torrent, onDismiss = { showInfo = false }, onRemoved = { showInfo = false; onClose() })
 }
 

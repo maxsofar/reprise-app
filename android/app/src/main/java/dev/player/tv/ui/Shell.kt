@@ -177,7 +177,8 @@ fun App(model: AppModel, onPlay: (PlayRequest) -> Unit) {
             exit = fadeOut(tween(220)),
         ) {
             lastTitle?.let { hash ->
-                TitlePages(model, hash, siblings, full = siblings.isEmpty(), onSwitch = { title = it }, onPlay = onPlay, onClose = { title = null })
+                TitlePages(model, hash, siblings, full = siblings.isEmpty(), onSwitch = { title = it }, onPlay = onPlay,
+                    onOpenTitle = { siblings = ArrayList(); title = it }, onClose = { title = null })
             }
         }
     }
