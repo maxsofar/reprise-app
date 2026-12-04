@@ -124,7 +124,8 @@ fun TitlePages(
     onSwitch: (String) -> Unit,
     onPlay: (PlayRequest) -> Unit,
     onOpenTitle: (String) -> Unit,
-    onClose: () -> Unit,
+    /** Close the page for the title given (once it's been left, a second call for it is ignored). */
+    onClose: (String) -> Unit,
 ) {
     var forward by remember { mutableStateOf(true) }
     val gap = with(LocalDensity.current) { CardGap.toPx() }
@@ -151,7 +152,7 @@ fun TitlePages(
                 },
                 onPlay = onPlay,
                 onOpenTitle = onOpenTitle,
-                onClose = onClose,
+                onClose = { onClose(h) },
             )
         }
     }

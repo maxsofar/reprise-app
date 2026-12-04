@@ -124,6 +124,18 @@ fun App(model: AppModel, onPlay: (PlayRequest) -> Unit) {
     var title by rememberSaveable { mutableStateOf<String?>(null) }
     // The titles it was opened among (a row, the carousel, a grid): Left and Right step through them.
     var siblings by rememberSaveable { mutableStateOf(ArrayList<String>()) }
+    // The titles passed through on the way here (one opened from another's More Like This):
+    // Back returns to each in turn, then to the library.
+    var trail by rememberSaveable { mutableStateOf(ArrayList<String>()) }
+    // One press of Back can reach both the system's back handling and the page's own; [from]
+    // makes the second a no-op instead of a second step back.
+    fun closeTitle(from: String? = title) {
+        if (from == null || from != title) return
+        val back = trail.lastOrNull { model.torrent(it) != null }
+        trail = ArrayList(if (back == null) emptyList() else trail.subList(0, trail.lastIndexOf(back)))
+        siblings = ArrayList()
+        title = back
+    }
     // The page fades in over the library, which is only hidden once the page covers it.
     val titleShown = remember { MutableTransitionState(title != null) }
     titleShown.targetState = title != null
@@ -136,7 +148,7 @@ fun App(model: AppModel, onPlay: (PlayRequest) -> Unit) {
     var shellHasFocus by remember { mutableStateOf(false) }
     val returnFocus = remember { ReturnFocus() }
 
-    BackHandler(enabled = title != null) { title = null }
+    BackHandler(enabled = title != null) { closeTitle() }
     LaunchedEffect(title) {
         if (title == null) {
             withFrameNanos { }
@@ -167,7 +179,7 @@ fun App(model: AppModel, onPlay: (PlayRequest) -> Unit) {
                 tab = tab,
                 active = title == null,
                 onTab = { tab = it; scope.launch { model.refresh() } },
-                onOpen = { hash, among -> siblings = ArrayList(among); title = hash },
+                onOpen = { hash, among -> trail = ArrayList(); siblings = ArrayList(among); title = hash },
                 onPlay = onPlay,
             ) }
         }
@@ -178,7 +190,8 @@ fun App(model: AppModel, onPlay: (PlayRequest) -> Unit) {
         ) {
             lastTitle?.let { hash ->
                 TitlePages(model, hash, siblings, full = siblings.isEmpty(), onSwitch = { title = it }, onPlay = onPlay,
-                    onOpenTitle = { siblings = ArrayList(); title = it }, onClose = { title = null })
+                    onOpenTitle = { h -> trail = ArrayList(trail + listOfNotNull(title)); siblings = ArrayList(); title = h },
+                    onClose = { closeTitle(it) })
             }
         }
     }
