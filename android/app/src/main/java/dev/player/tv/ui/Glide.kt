@@ -111,9 +111,9 @@ class Glider internal constructor(private val saved: MutableFloatState, private 
 
     private companion object {
         /** How quickly the chased point catches the target (per second): lower starts softer. */
-        const val Ease = 11f
+        const val Ease = 18f
         /** The spring's natural frequency (rad/s): lower settles longer. */
-        const val Spring = 10f
+        const val Spring = 14f
     }
 }
 

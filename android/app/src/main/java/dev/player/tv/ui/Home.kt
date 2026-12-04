@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.runtime.Composable
@@ -41,6 +40,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -88,7 +91,7 @@ fun HomePage(
     model: AppModel,
     active: Boolean,
     nav: NavSlot,
-    onOpen: (Torrent) -> Unit,
+    onOpen: OpenTitle,
     onPlay: (PlayRequest) -> Unit,
     onTab: (Tab) -> Unit,
 ) {
@@ -103,6 +106,15 @@ fun HomePage(
     var index by rememberSaveable { mutableIntStateOf(0) }
     val current = features.getOrNull(index.coerceIn(0, maxOf(0, features.size - 1)))
     fun advance() { if (features.size > 1) index = (index + 1) % features.size }
+    fun back() { if (features.size > 1) index = (index - 1 + features.size) % features.size }
+    // Turning the carousel by hand lands on the new slide's first button (its buttons differ).
+    var stepped by remember { mutableIntStateOf(0) }
+    LaunchedEffect(stepped) {
+        if (stepped == 0) return@LaunchedEffect
+        withFrameNanos { }
+        runCatching { playFocus.requestFocus() }
+    }
+    val focusManager = LocalFocusManager.current
 
     val heroHeight = LocalConfiguration.current.screenHeightDp.dp - 116.dp
     val heroPx = with(density) { heroHeight.toPx() }
@@ -181,7 +193,8 @@ fun HomePage(
                 ) {
                     nav(NavPillPadding.align(Alignment.TopStart))
                     if (current != null) {
-                        Banner(model, current, playFocus, onOpen, onPlay, onNext = if (features.size > 1) ::advance else null,
+                        Banner(model, current, playFocus, { onOpen(it, features) }, onPlay,
+                            onStep = { if (features.size > 1) { if (it < 0) back() else advance(); stepped++ } },
                             modifier = Modifier.align(Alignment.BottomStart))
                         if (features.size > 1) {
                             PageDots(features.size, index, Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp))
@@ -230,7 +243,7 @@ fun HomePage(
                     HomeRow(title) {
                         Shelf(title) {
                             items(torrents, key = { it.hash }) { torrent ->
-                                PosterTile(torrent.info, posterLabel(model, torrent), onClick = { onOpen(torrent) })
+                                PosterTile(torrent.info, posterLabel(model, torrent), onClick = { onOpen(torrent, torrents) })
                             }
                         }
                     }
@@ -256,7 +269,7 @@ private fun Banner(
     playFocus: FocusRequester,
     onOpen: (Torrent) -> Unit,
     onPlay: (PlayRequest) -> Unit,
-    onNext: (() -> Unit)?,
+    onStep: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val info = torrent.info
@@ -278,11 +291,8 @@ private fun Banner(
             Text(it, style = MaterialTheme.typography.bodySmall, color = Color(0xCCFFFFFF), maxLines = 3,
                 overflow = TextOverflow.Ellipsis)
         }
-        Row(
-            Modifier.padding(top = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        // Left past the first button, or right past the last, turns the carousel.
+        ButtonRow(onStep, Modifier.padding(top = 6.dp)) {
             if (action != null) {
                 PillButton(action.title, { onPlay(action.request) }, Modifier.focusRequester(playFocus), primary = true,
                     icon = Icons.Filled.PlayArrow)
@@ -290,7 +300,6 @@ private fun Banner(
             } else {
                 PillButton("Open", { onOpen(torrent) }, Modifier.focusRequester(playFocus), primary = true)
             }
-            onNext?.let { CircleButton(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next", it) }
         }
     }
 }

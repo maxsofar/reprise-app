@@ -291,6 +291,9 @@ class AppModel private constructor(context: Context) {
 
     fun progress(source: MediaSource): PlaybackProgress? = continueWatching.firstOrNull { it.key == source.key }
 
+    /** The saved position of [source], watched to the end or not: it knows the video's length. */
+    fun record(source: MediaSource): PlaybackProgress? = progressRecords.firstOrNull { it.key == source.key }
+
     suspend fun forget(progress: PlaybackProgress) {
         store.remove(progress.key)
         refreshContinueWatching()

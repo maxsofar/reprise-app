@@ -64,7 +64,7 @@ import dev.player.tv.data.Torrent
 
 /** Every show or every movie, as a wall of posters. */
 @Composable
-fun LibraryGrid(title: String, torrents: List<Torrent>, model: AppModel, nav: NavSlot, onOpen: (Torrent) -> Unit, empty: String) {
+fun LibraryGrid(title: String, torrents: List<Torrent>, model: AppModel, nav: NavSlot, onOpen: OpenTitle, empty: String) {
     PosterGrid(torrents, model, onOpen) {
         Column {
             nav(Modifier.padding(top = 24.dp).offset(x = 34.dp - Gutter))
@@ -76,7 +76,7 @@ fun LibraryGrid(title: String, torrents: List<Torrent>, model: AppModel, nav: Na
 
 /** Search as you type, with the TV's own keyboard; the library's newest titles until then. */
 @Composable
-fun SearchPage(model: AppModel, nav: NavSlot, onOpen: (Torrent) -> Unit) {
+fun SearchPage(model: AppModel, nav: NavSlot, onOpen: OpenTitle) {
     var query by rememberSaveable { mutableStateOf("") }
     val words = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
     val results = if (words.isEmpty()) model.torrents else model.torrents.filter { t ->
@@ -105,7 +105,7 @@ fun SearchPage(model: AppModel, nav: NavSlot, onOpen: (Torrent) -> Unit) {
 
 /** Posters in a grid under a header that scrolls with them. */
 @Composable
-private fun PosterGrid(torrents: List<Torrent>, model: AppModel, onOpen: (Torrent) -> Unit, header: @Composable () -> Unit) {
+private fun PosterGrid(torrents: List<Torrent>, model: AppModel, onOpen: OpenTitle, header: @Composable () -> Unit) {
     CalmScrolling(lead = 40.dp) {
         LazyVerticalGrid(
             columns = GridCells.Adaptive(120.dp),
@@ -116,7 +116,7 @@ private fun PosterGrid(torrents: List<Torrent>, model: AppModel, onOpen: (Torren
         ) {
             item(span = { GridItemSpan(maxLineSpan) }, key = "header") { header() }
             items(torrents, key = { it.hash }) { torrent ->
-                PosterTile(torrent.info, posterLabel(model, torrent), onClick = { onOpen(torrent) }, width = null)
+                PosterTile(torrent.info, posterLabel(model, torrent), onClick = { onOpen(torrent, torrents) }, width = null)
             }
         }
     }

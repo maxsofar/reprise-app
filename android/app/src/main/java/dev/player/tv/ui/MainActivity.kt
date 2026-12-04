@@ -36,7 +36,8 @@ class MainActivity : ComponentActivity() {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     shape = RectangleShape,
-                    colors = SurfaceDefaults.colors(containerColor = Color.Transparent),
+                    // White text everywhere: a transparent surface leaves the default to the device (black on some).
+                    colors = SurfaceDefaults.colors(containerColor = Color.Transparent, contentColor = Color.White),
                 ) {
                     App(model, onPlay = ::play)
                 }

@@ -20,6 +20,17 @@ data class TitleInfo(
     val backdropUrl: String? = null,
     val isSeries: Boolean = false,
     val seasons: Int? = null,
+    /** "2021-07-11": first air date for a show, release date for a film. */
+    val releaseDate: String? = null,
+    val episodes: Int? = null,
+    /** Minutes, for a film. */
+    val runtime: Int? = null,
+    /** ISO country codes ("US"). */
+    val countries: List<String> = emptyList(),
+    /** ISO language code ("en"). */
+    val originalLanguage: String? = null,
+    /** TMDB's status: "Ended", "Returning Series", "Released"… */
+    val status: String? = null,
 ) {
     /** "2021 · The White Lotus", or whichever parts exist. */
     val subtitle: String get() = listOfNotNull(year?.toString(), originalTitle).joinToString(" · ")
@@ -51,7 +62,22 @@ data class TitleInfo(
                 backdropUrl = tmdbImage(text("backdrop_path"), "w1280"),
                 isSeries = isSeries,
                 seasons = if (m.has("number_of_seasons")) m.optInt("number_of_seasons") else null,
+                releaseDate = date,
+                episodes = m.optInt("number_of_episodes", 0).takeIf { it > 0 },
+                runtime = m.optInt("runtime", 0).takeIf { it > 0 },
+                countries = countries(m),
+                originalLanguage = text("original_language"),
+                status = text("status"),
             )
+        }
+
+        /** "origin_country": ["US"] for shows, "production_countries": [{"iso_3166_1": "US"}] for films. */
+        private fun countries(m: JSONObject): List<String> {
+            m.optJSONArray("origin_country")?.let { a -> return (0 until a.length()).mapNotNull { a.optString(it).takeIf(String::isNotBlank) } }
+            m.optJSONArray("production_countries")?.let { a ->
+                return (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString("iso_3166_1")?.takeIf(String::isNotBlank) }
+            }
+            return emptyList()
         }
 
         private fun tmdbImage(path: String?, size: String): String? =

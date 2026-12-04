@@ -1,6 +1,13 @@
 package dev.player.tv.ui
 
 import android.os.Build
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
@@ -18,21 +25,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -43,17 +46,23 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -67,11 +76,11 @@ import dev.player.tv.AppModel
 import dev.player.tv.PlayRequest
 import dev.player.tv.data.MediaSource
 import dev.player.tv.data.Release
+import dev.player.tv.data.TitleInfo
 import dev.player.tv.data.Torrent
 import dev.player.tv.data.TorrentFile
 import dev.player.tv.data.WatchState
 import dev.player.tv.data.cardBackdropUrl
-import dev.player.tv.data.formatBytes
 import dev.player.tv.data.isShow
 import dev.player.tv.mainAction
 import dev.player.tv.orderedVideos
@@ -80,30 +89,102 @@ import dev.player.tv.upNext
 import dev.player.tv.watchState
 import kotlinx.coroutines.launch
 
+/** How small a title's page is while it's a card among its neighbours (before going down). */
+private const val CardScale = 0.88f
+private val CardGap = 22.dp
+private val CardCorner = 26.dp
+private val Glide = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)
+
+private fun cardScale(expansion: Float) = CardScale + (1f - CardScale) * expansion
+
 /**
- * A title's page, like the TV app's: the artwork full screen with the one button to press; below
- * it, season tabs over a row of episode cards on a softened copy of the artwork, with the title
- * centred above; then the release itself.
+ * Title pages side by side, like the TV app: the page opens as a card with its neighbours (the
+ * rest of the row it came from) showing at the edges; Left and Right past the buttons slide to
+ * them.
+ */
+@Composable
+fun TitlePages(
+    model: AppModel,
+    hash: String,
+    siblings: List<String>,
+    onSwitch: (String) -> Unit,
+    onPlay: (PlayRequest) -> Unit,
+    onClose: () -> Unit,
+) {
+    var forward by remember { mutableStateOf(true) }
+    val gap = with(LocalDensity.current) { CardGap.toPx() }
+    Box(Modifier.fillMaxSize().background(Color(0xFF111216))) {
+        AnimatedContent(
+            targetState = hash,
+            transitionSpec = {
+                val d = if (forward) 1 else -1
+                val step = { width: Int -> (width * CardScale + gap).toInt() }
+                (slideInHorizontally(tween(480, easing = Glide)) { d * step(it) } togetherWith
+                    slideOutHorizontally(tween(480, easing = Glide)) { -d * step(it) })
+                    .using(SizeTransform(clip = false))
+            },
+            label = "title",
+        ) { h ->
+            val i = siblings.indexOf(h)
+            val prev = if (i > 0) siblings[i - 1] else null
+            val next = if (i >= 0) siblings.getOrNull(i + 1) else null
+            TitleScreen(
+                model, h, prev, next,
+                onStep = { dir ->
+                    val to = if (dir < 0) prev else next
+                    if (to != null) { forward = dir > 0; onSwitch(to) }
+                },
+                onPlay = onPlay,
+                onClose = onClose,
+            )
+        }
+    }
+}
+
+/**
+ * A title's page, like the TV app's: the artwork with the one button to press, as a card until
+ * you go down; below it, season tabs over one row of every episode on a softened copy of the
+ * artwork, with the title centred above.
  */
 @OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
 @Composable
-fun TitleScreen(model: AppModel, hash: String, onPlay: (PlayRequest) -> Unit, onClose: () -> Unit) {
+private fun TitleScreen(
+    model: AppModel,
+    hash: String,
+    prev: String?,
+    next: String?,
+    onStep: (Int) -> Unit,
+    onPlay: (PlayRequest) -> Unit,
+    onClose: () -> Unit,
+) {
     val torrent = model.torrent(hash) ?: return
     val info = torrent.info
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val glider = rememberGlider()
     val mainFocus = remember { FocusRequester() }
+    var showInfo by remember { mutableStateOf(false) }
 
     LaunchedEffect(hash) { model.loadDetails(hash) }
 
     val videos = model.orderedVideos(torrent)
     val seasons = seasons(videos)
+    // One row through every season (Extras last); the tabs follow along and jump within it.
+    val episodes = if (seasons.size > 1) videos.sortedBy { seasonOf(it).let { s -> if (s == EXTRAS) Int.MAX_VALUE else s } } else videos
     val upNextIndex = (model.upNext(torrent)?.source as? MediaSource.TorrentItem)?.fileIndex
-    val upNextSeason = videos.firstOrNull { it.id == upNextIndex }?.let(::seasonOf)
-    var season by remember(hash) { mutableStateOf<Int?>(null) }
-    val shownSeason = season ?: upNextSeason?.takeIf { it in seasons } ?: seasons.firstOrNull()
-    val shown = if (seasons.size > 1) videos.filter { seasonOf(it) == shownSeason } else videos
+    val start = episodes.indexOfFirst { it.id == upNextIndex }.coerceAtLeast(0)
+    val row = rememberRowState(start)
+    // The episodes (and where you are in them) can arrive after the page opens: once they have,
+    // start the row at the one up next.
+    var placed by remember(hash) { mutableStateOf(false) }
+    val detailsReady = episodes.isNotEmpty() && hash !in model.loadingDetails
+    LaunchedEffect(detailsReady, start) {
+        if (placed || !detailsReady) return@LaunchedEffect
+        placed = true
+        if (row.firstVisibleItemIndex != start) row.scrollToItem(start)
+    }
+    var currentSeason by remember(hash) { mutableStateOf<Int?>(null) }
+    val shownSeason = currentSeason ?: episodes.getOrNull(start)?.let(::seasonOf)?.takeIf { it in seasons } ?: seasons.firstOrNull()
     val action = model.mainAction(torrent)
     val loading = hash in model.loadingDetails
     // A lone film needs no row of one.
@@ -119,11 +200,14 @@ fun TitleScreen(model: AppModel, hash: String, onPlay: (PlayRequest) -> Unit, on
     val sectionTop = 96.dp
     val sectionTopPx = with(density) { sectionTop.toPx() }
     val travel = with(density) { (heroHeight - sectionTop).toPx() }
+    val expandOver = with(density) { 150.dp.toPx() }
     val scrolled by remember { derivedStateOf { glider.offset } }
     // 0 on the artwork, 1 once the sections are up. A short page (a film, no episodes) gets there sooner.
     val progress by remember {
         derivedStateOf { (glider.offset / minOf(travel, glider.end).coerceAtLeast(1f)).coerceIn(0f, 1f) }
     }
+    // 0 while a card among its neighbours; 1 once going down has made it the whole screen.
+    val expansion by remember { derivedStateOf { (glider.offset / expandOver).coerceIn(0f, 1f) } }
     // Further down than that, the sections pass under the centred title, so it gets out of the way.
     val titleAlpha by remember {
         derivedStateOf {
@@ -132,104 +216,139 @@ fun TitleScreen(model: AppModel, hash: String, onPlay: (PlayRequest) -> Unit, on
         }
     }
 
-    Box(Modifier.fillMaxSize().background(AppColors.background)) {
-        // The artwork, sharp behind the top of the page…
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - progress; compositingStrategy = CompositingStrategy.ModulateAlpha }) {
-            RemoteImage(info.backdropUrl ?: info.posterUrl, Modifier.matchParentSize(), placeholder = Color.Transparent)
-            Box(Modifier.matchParentSize().artworkScrim(bottomFrom = 0.6f))
-        }
-        // …and softened behind the episodes: a small copy stretched (and blurred where the TV can).
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = progress; compositingStrategy = CompositingStrategy.ModulateAlpha }) {
-            RemoteImage(
-                info.backdropUrl?.replace("/w1280/", "/w300/") ?: info.posterUrl,
-                Modifier.matchParentSize().then(if (Build.VERSION.SDK_INT >= 31) Modifier.blur(36.dp) else Modifier),
-                placeholder = Color.Transparent,
+    Box(Modifier.fillMaxSize()) {
+        prev?.let(model::torrent)?.let { Peek(it.info, -1) { expansion } }
+        next?.let(model::torrent)?.let { Peek(it.info, 1) { expansion } }
+
+        // The page itself, drawn as a card until it fills the screen.
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val s = cardScale(expansion)
+                    scaleX = s; scaleY = s
+                    shape = RoundedCornerShape(CardCorner * (1f - expansion))
+                    clip = true
+                }
+                .background(AppColors.background)
+        ) {
+            // The artwork, sharp behind the top of the page…
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - progress; compositingStrategy = CompositingStrategy.ModulateAlpha }) {
+                RemoteImage(info.backdropUrl ?: info.posterUrl, Modifier.matchParentSize(), placeholder = Color.Transparent)
+                Box(Modifier.matchParentSize().artworkScrim(bottomFrom = 0.6f))
+            }
+            // …and softened behind the episodes: a small copy stretched (and blurred where the TV can).
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = progress; compositingStrategy = CompositingStrategy.ModulateAlpha }) {
+                RemoteImage(
+                    info.backdropUrl?.replace("/w1280/", "/w300/") ?: info.posterUrl,
+                    Modifier.matchParentSize().then(if (Build.VERSION.SDK_INT >= 31) Modifier.blur(36.dp) else Modifier),
+                    placeholder = Color.Transparent,
+                )
+                Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color(0x8C1C1F26), 1f to Color(0xD91C1F26))))
+            }
+            Text(
+                info.title,
+                fontSize = 30.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 30.dp, start = Gutter, end = Gutter)
+                    .graphicsLayer { alpha = titleAlpha; compositingStrategy = CompositingStrategy.ModulateAlpha },
             )
-            Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color(0x8C1C1F26), 1f to Color(0xD91C1F26))))
-        }
-        Text(
-            info.title,
-            fontSize = 30.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.align(Alignment.TopCenter).padding(top = 30.dp, start = Gutter, end = Gutter)
-                .graphicsLayer { alpha = titleAlpha; compositingStrategy = CompositingStrategy.ModulateAlpha },
-        )
 
-        CompositionLocalProvider(LocalBringIntoViewSpec provides NoScroll) {
-            GlidePage(glider, Modifier.fillMaxSize()) {
-                Box(
-                    Modifier.fillMaxWidth().height(heroHeight)
-                        .then(glider.section("hero"))
-                        .focusProperties { enter = { mainFocus } }
-                        .focusGroup()
-                        .onFocusChanged { if (it.hasFocus) glider.glideTo("hero") }
-                ) {
-                    Column(
-                        Modifier.align(Alignment.BottomStart).padding(start = Gutter, bottom = 24.dp).widthIn(max = 500.dp)
-                            .graphicsLayer { alpha = (1f - progress / 0.6f).coerceIn(0f, 1f); compositingStrategy = CompositingStrategy.ModulateAlpha },
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+            CompositionLocalProvider(LocalBringIntoViewSpec provides NoScroll) {
+                GlidePage(glider, Modifier.fillMaxSize()) {
+                    Box(
+                        Modifier.fillMaxWidth().height(heroHeight)
+                            .then(glider.section("hero"))
+                            .focusProperties { enter = { mainFocus } }
+                            .focusGroup()
+                            .onFocusChanged { if (it.hasFocus) glider.glideTo("hero") }
                     ) {
-                        Text(info.title, fontSize = 38.sp, lineHeight = 42.sp, fontWeight = FontWeight.Bold, maxLines = 2,
-                            overflow = TextOverflow.Ellipsis)
-                        MetaLine(info, model.qualityBadges(torrent))
-                        action?.detail?.let {
-                            Text(it, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                        }
-                        info.overview?.let {
-                            Text(it, style = MaterialTheme.typography.bodySmall, color = Color(0xCCFFFFFF), maxLines = 3,
-                                overflow = TextOverflow.Ellipsis)
-                        }
-                        Row(
-                            Modifier.padding(top = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                        Column(
+                            Modifier.align(Alignment.BottomStart).padding(start = Gutter, bottom = 24.dp).widthIn(max = 500.dp)
+                                .graphicsLayer { alpha = (1f - progress / 0.6f).coerceIn(0f, 1f); compositingStrategy = CompositingStrategy.ModulateAlpha },
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            if (action != null) {
-                                PillButton(action.title, { onPlay(action.request) }, Modifier.focusRequester(mainFocus),
-                                    primary = true, icon = Icons.Filled.PlayArrow)
+                            Text(info.title, fontSize = 38.sp, lineHeight = 42.sp, fontWeight = FontWeight.Bold, color = Color.White,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            MetaLine(info, model.qualityBadges(torrent))
+                            action?.detail?.let {
+                                Text(it, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Color.White)
                             }
-                            CircleButton(
-                                Icons.Filled.Info, "About this release",
-                                { glider.glideTo("release", sectionTopPx) },
-                                if (action == null) Modifier.focusRequester(mainFocus) else Modifier,
-                            )
+                            info.overview?.let {
+                                Text(it, style = MaterialTheme.typography.bodySmall, color = Color(0xCCFFFFFF), maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis)
+                            }
+                            // Left past the first button, or right past the last, goes to the neighbour.
+                            ButtonRow(onStep, Modifier.padding(top = 6.dp)) {
+                                if (action != null) {
+                                    PillButton(action.title, { onPlay(action.request) }, Modifier.focusRequester(mainFocus),
+                                        primary = true, icon = Icons.Filled.PlayArrow)
+                                }
+                                CircleButton(
+                                    Glyphs.More, "More about this title", { showInfo = true },
+                                    if (action == null) Modifier.focusRequester(mainFocus) else Modifier,
+                                )
+                            }
                         }
                     }
-                }
 
-                if (hasRow) {
-                    Column(
-                        glider.section("episodes").onFocusChanged { if (it.hasFocus) glider.glideTo("episodes", sectionTopPx) },
-                    ) {
-                        when {
-                            videos.isEmpty() -> Hint(
-                                if (loading || model.files(torrent).isEmpty()) "Getting the file list from peers…" else "No video files in this torrent.",
-                                Modifier.padding(start = Gutter, top = 8.dp),
-                            )
-                            seasons.size > 1 -> SeasonTabs(seasons, shownSeason) { season = it }
-                            else -> Text(
-                                if (torrent.isShow) "Episodes" else "Videos",
-                                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(start = Gutter, top = 6.dp, bottom = 2.dp),
-                            )
-                        }
-                        if (shown.isNotEmpty()) {
-                            // A fresh row per season, starting at what's up next.
-                            key(shownSeason) { EpisodeCards(model, torrent, shown, upNextIndex, onPlay) }
+                    if (hasRow) {
+                        Column(
+                            glider.section("episodes").onFocusChanged { if (it.hasFocus) glider.glideTo("episodes", sectionTopPx) },
+                        ) {
+                            when {
+                                videos.isEmpty() -> Hint(
+                                    if (loading || model.files(torrent).isEmpty()) "Getting the file list from peers…" else "No video files in this torrent.",
+                                    Modifier.padding(start = Gutter, top = 8.dp),
+                                )
+                                seasons.size > 1 -> SeasonTabs(seasons, shownSeason) { s ->
+                                    if (s == shownSeason) return@SeasonTabs
+                                    currentSeason = s
+                                    val first = episodes.indexOfFirst { seasonOf(it) == s }
+                                    if (first >= 0) scope.launch { row.animateScrollToItem(first) }
+                                }
+                                else -> Text(
+                                    if (torrent.isShow) "Episodes" else "Videos",
+                                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White,
+                                    modifier = Modifier.padding(start = Gutter, top = 6.dp, bottom = 2.dp),
+                                )
+                            }
+                            if (episodes.isNotEmpty()) {
+                                EpisodeCards(model, torrent, episodes, row, upNextIndex, onPlay,
+                                    onFocusFile = { f -> if (seasons.size > 1) currentSeason = seasonOf(f) })
+                            }
+                            Box(Modifier.height(28.dp))
                         }
                     }
-                }
-
-                // The page ends here: it comes up from the bottom edge, never past it.
-                Box(glider.section("release").onFocusChanged { f ->
-                    if (f.hasFocus) glider.glideTo("release", sectionTopPx)
-                }) {
-                    ReleaseFooter(model, torrent, onRemoved = onClose)
                 }
             }
         }
+    }
+
+    if (showInfo) InfoSheet(model, torrent, onDismiss = { showInfo = false }, onRemoved = { showInfo = false; onClose() })
+}
+
+/** A neighbouring title's card, peeking in at the edge while this page is a card too. */
+@Composable
+private fun Peek(info: TitleInfo, side: Int, expansion: () -> Float) {
+    val gap = with(LocalDensity.current) { CardGap.toPx() }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                val s = cardScale(expansion())
+                scaleX = s; scaleY = s
+                // Just past this card's edge; as it grows to the full screen, they slide off.
+                translationX = side * (size.width * s + gap)
+                shape = RoundedCornerShape(CardCorner)
+                clip = true
+            }
+    ) {
+        RemoteImage(info.cardBackdropUrl ?: info.posterUrl, Modifier.matchParentSize())
+        Box(Modifier.matchParentSize().background(Color(0x59000000)))
     }
 }
 
@@ -251,7 +370,7 @@ private fun seasonName(s: Int) = when (s) {
     else -> "Season $s"
 }
 
-/** Season tabs: moving onto one shows its episodes, like the TV app. */
+/** Season tabs: moving onto one takes the row to its first episode, like the TV app. */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun SeasonTabs(seasons: List<Int>, selected: Int?, select: (Int) -> Unit) {
@@ -284,32 +403,34 @@ private fun SeasonTabs(seasons: List<Int>, selected: Int?, select: (Int) -> Unit
     }
 }
 
-/** A season's episodes (or a release's videos) as a row of cards, starting at what's up next. */
+/** Every episode (or a release's videos) as one row of cards, opening at what's up next. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun EpisodeCards(
     model: AppModel,
     torrent: Torrent,
     files: List<TorrentFile>,
+    row: LazyListState,
     upNextIndex: Int?,
     onPlay: (PlayRequest) -> Unit,
+    onFocusFile: (TorrentFile) -> Unit,
 ) {
-    val start = files.indexOfFirst { it.id == upNextIndex }.coerceAtLeast(0)
-    val row = rememberLazyListState(initialFirstVisibleItemIndex = start)
-    val first = remember { FocusRequester() }
     val lead = with(LocalDensity.current) { Gutter.toPx() }
+    // An episode's length is known once it's been played; the others get the show's usual length.
+    val usual = files.mapNotNull { f -> model.record(MediaSource.TorrentItem(torrent.hash, f.id))?.duration?.takeIf { it > 0 } }
+        .sorted().let { it.getOrNull(it.size / 2) }
     CompositionLocalProvider(LocalBringIntoViewSpec provides CalmScroll(lead)) {
         LazyRow(
             state = row,
-            modifier = Modifier.focusRestorer(first),
-            contentPadding = PaddingValues(start = Gutter, end = Gutter, top = 10.dp, bottom = 4.dp),
+            contentPadding = PaddingValues(start = Gutter, end = Gutter + 10.dp, top = 10.dp, bottom = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            itemsIndexed(files, key = { _, f -> f.id }) { i, file ->
+            items(files, key = { it.id }) { file ->
                 EpisodeCard(
                     model, torrent, file,
+                    length = model.record(MediaSource.TorrentItem(torrent.hash, file.id))?.duration?.takeIf { it > 0 } ?: usual,
                     isUpNext = file.id == upNextIndex,
-                    modifier = if (i == start) Modifier.focusRequester(first) else Modifier,
+                    modifier = Modifier.onFocusChanged { if (it.hasFocus) onFocusFile(file) },
                     onPlay = onPlay,
                 )
             }
@@ -319,13 +440,15 @@ private fun EpisodeCards(
 
 /**
  * One episode: the show's artwork with the episode number and where you are in it; under it, its
- * name and file, frosted while focused. OK plays it.
+ * name, frosted while focused. OK plays it.
  */
 @Composable
 private fun EpisodeCard(
     model: AppModel,
     torrent: Torrent,
     file: TorrentFile,
+    /** Seconds, when known. */
+    length: Double?,
     isUpNext: Boolean,
     modifier: Modifier,
     onPlay: (PlayRequest) -> Unit,
@@ -357,46 +480,44 @@ private fun EpisodeCard(
                             Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(13.dp), tint = Color.White)
                             ProgressBar(state.record.fraction, Modifier.width(52.dp))
                             Text(Release.timeLeft(state.record.duration - state.record.position), fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold)
+                                fontWeight = FontWeight.SemiBold, color = Color.White)
                         }
+                        // Watched: OK starts it over.
                         WatchState.Watched -> {
-                            Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(14.dp), tint = Color.White)
-                            Text("Watched", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Icon(Glyphs.Replay, contentDescription = "Start over", modifier = Modifier.size(14.dp), tint = Color.White)
+                            length?.let { Text(lengthText(it), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.White) }
                         }
-                        WatchState.Unwatched -> Text(formatBytes(file.length), fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-                            color = Color(0xD9FFFFFF))
+                        WatchState.Unwatched -> length?.let {
+                            Text(lengthText(it), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xD9FFFFFF))
+                        }
                     }
                 }
             }
         }
-        Column(
+        Row(
             Modifier
                 .padding(top = 8.dp)
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
                 .background(if (focused) Color(0x2EFFFFFF) else Color.Transparent)
                 .padding(horizontal = 10.dp, vertical = 7.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    when {
-                        number != null -> "EPISODE ${number.episode}"
-                        torrent.isShow -> "EXTRA"
-                        else -> "VIDEO"
-                    },
-                    fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp, color = Color(0xB3FFFFFF),
-                )
-                if (isUpNext && state == WatchState.Unwatched) UpNextTag()
-            }
             Text(
                 number?.let { "Episode ${it.episode}" } ?: file.name.substringBeforeLast('.').replace('.', ' ').replace('_', ' '),
-                style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Color.White,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
             )
-            Text(file.name, style = MaterialTheme.typography.bodySmall, color = Color(0x99FFFFFF), maxLines = 2,
-                overflow = TextOverflow.Ellipsis)
+            if (isUpNext && state == WatchState.Unwatched) UpNextTag()
         }
     }
+}
+
+/** 1340 s → "22 min", 3720 s → "1 hr 2 min". */
+private fun lengthText(seconds: Double): String {
+    val minutes = (seconds / 60).toInt().coerceAtLeast(1)
+    return if (minutes < 60) "$minutes min" else if (minutes % 60 == 0) "${minutes / 60} hr" else "${minutes / 60} hr ${minutes % 60} min"
 }
 
 @Composable
@@ -406,46 +527,4 @@ private fun UpNextTag() {
             .clip(RoundedCornerShape(50))
             .background(Color(0xE6FFFFFF))
             .padding(horizontal = 6.dp, vertical = 1.dp))
-}
-
-/** The release itself: name, size, every file, and removing it from the server. */
-@Composable
-private fun ReleaseFooter(model: AppModel, torrent: Torrent, onRemoved: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    var showAll by remember { mutableStateOf(false) }
-    var confirming by remember { mutableStateOf(false) }
-    val files = model.files(torrent)
-
-    Column(Modifier.padding(start = Gutter, end = Gutter, top = 30.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("About This Release", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Text(torrent.title, style = MaterialTheme.typography.bodyMedium, color = Color(0xE6FFFFFF))
-        Text(
-            listOfNotNull(
-                torrent.torrentSize?.takeIf { it > 0 }?.let(::formatBytes),
-                files.size.takeIf { it > 0 }?.let { if (it == 1) "1 file" else "$it files" },
-            ).joinToString(" · "),
-            style = MaterialTheme.typography.bodySmall, color = AppColors.secondaryText,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.padding(top = 8.dp)) {
-            PillButton(if (showAll) "Hide Files" else "Show All Files", { showAll = !showAll })
-            // Two presses to remove: the first asks, moving away cancels.
-            PillButton(
-                if (confirming) "Press Again to Remove" else "Remove from TorrServer",
-                {
-                    if (confirming) scope.launch { model.remove(torrent); onRemoved() } else confirming = true
-                },
-                Modifier.onFocusChanged { if (!it.isFocused) confirming = false },
-            )
-        }
-        if (showAll) {
-            files.forEach { f ->
-                Row(Modifier.fillMaxWidth()) {
-                    Text(f.path, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f))
-                    Text(formatBytes(f.length), style = MaterialTheme.typography.bodySmall, color = AppColors.secondaryText,
-                        modifier = Modifier.padding(start = 16.dp))
-                }
-            }
-        }
-    }
 }

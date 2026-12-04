@@ -5,6 +5,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
@@ -28,6 +30,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -69,6 +72,7 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import dev.player.tv.AppModel
 import dev.player.tv.PlayRequest
+import dev.player.tv.data.Torrent
 import dev.player.tv.movies
 import dev.player.tv.shows
 import kotlinx.coroutines.delay
@@ -79,6 +83,12 @@ import java.util.Date
 object Glyphs {
     val Tv = glyph("Tv", "M21,3H3c-1.1,0 -2,0.9 -2,2v12c0,1.1 0.9,2 2,2h5v2h8v-2h5c1.1,0 1.99,-0.9 1.99,-2L23,5c0,-1.1 -0.9,-2 -2,-2zM21,17H3V5h18v12z")
     val Movie = glyph("Movie", "M18,4l2,4h-3l-2,-4h-2l2,4h-3l-2,-4H8l2,4H7L5,4H4c-1.1,0 -1.99,0.9 -1.99,2L2,18c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V4h-4z")
+
+    /** Material's Replay: start over. */
+    val Replay = glyph("Replay", "M12,5V1L7,6l5,5V7c3.31,0 6,2.69 6,6s-2.69,6 -6,6 -6,-2.69 -6,-6H4c0,4.42 3.58,8 8,8s8,-3.58 8,-8 -3.58,-8 -8,-8z")
+
+    /** Three dots: more about this title. */
+    val More = glyph("More", "M6,10.25a1.75,1.75 0,1 0,0 3.5a1.75,1.75 0,1 0,0 -3.5zM12,10.25a1.75,1.75 0,1 0,0 3.5a1.75,1.75 0,1 0,0 -3.5zM18,10.25a1.75,1.75 0,1 0,0 3.5a1.75,1.75 0,1 0,0 -3.5z")
 
     private fun glyph(name: String, path: String) =
         ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).addPath(addPathNodes(path), fill = SolidColor(Color.Black)).build()
@@ -93,6 +103,9 @@ enum class Tab(val label: String, val icon: ImageVector) {
     Settings("Settings", Icons.Filled.Settings),
 }
 
+/** Opens a title's page; Left and Right on it step through [among] (the row or grid it was in). */
+typealias OpenTitle = (torrent: Torrent, among: List<Torrent>) -> Unit
+
 /** Puts a page's "‹ ⌂ Home" pill where the page wants it. */
 typealias NavSlot = @Composable (Modifier) -> Unit
 
@@ -105,10 +118,19 @@ typealias NavSlot = @Composable (Modifier) -> Unit
 fun App(model: AppModel, onPlay: (PlayRequest) -> Unit) {
     var tab by rememberSaveable { mutableStateOf(if (model.isConfigured) Tab.Home else Tab.Settings) }
     var title by rememberSaveable { mutableStateOf<String?>(null) }
+    // The titles it was opened among (a row, the carousel, a grid): Left and Right step through them.
+    var siblings by rememberSaveable { mutableStateOf(ArrayList<String>()) }
+    // The page fades in over the library, which is only hidden once the page covers it.
+    val titleShown = remember { MutableTransitionState(title != null) }
+    titleShown.targetState = title != null
+    var lastTitle by remember { mutableStateOf(title) }
+    if (title != null) lastTitle = title
+    val libraryHidden = titleShown.currentState && titleShown.isIdle
     val scope = rememberCoroutineScope()
     val shellFocus = remember { FocusRequester() }
     val view = LocalView.current
     var shellHasFocus by remember { mutableStateOf(false) }
+    val returnFocus = remember { ReturnFocus() }
 
     BackHandler(enabled = title != null) { title = null }
     LaunchedEffect(title) {
@@ -117,8 +139,11 @@ fun App(model: AppModel, onPlay: (PlayRequest) -> Unit) {
             // Removing the page took Android's focus off the whole view too; without taking it back
             // the next press would only do that, and seem lost.
             if (!view.hasFocus()) view.requestFocus()
-            // Usually focus is already back where it was; asking again would send it on a detour.
-            if (!shellHasFocus) runCatching { shellFocus.requestFocus() }
+            // Back to the card or button the page was opened from; failing that, into the library.
+            if (!shellHasFocus) {
+                val back = runCatching { returnFocus.target?.requestFocus() == true }.getOrDefault(false)
+                if (!back) runCatching { shellFocus.requestFocus() }
+            }
         }
     }
 
@@ -126,23 +151,31 @@ fun App(model: AppModel, onPlay: (PlayRequest) -> Unit) {
         Box(
             Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = if (title == null) 1f else 0f }
+                .graphicsLayer { alpha = if (libraryHidden) 0f else 1f }
                 .focusRequester(shellFocus)
                 .onFocusChanged { shellHasFocus = it.hasFocus }
                 // Hidden under a title's page: the remote mustn't wander into it.
                 .focusProperties { enter = { if (title != null) FocusRequester.Cancel else FocusRequester.Default } }
                 .focusRestorer()
         ) {
-            TabShell(
+            CompositionLocalProvider(LocalReturnFocus provides returnFocus) { TabShell(
                 model = model,
                 tab = tab,
                 active = title == null,
                 onTab = { tab = it; scope.launch { model.refresh() } },
-                onOpen = { title = it },
+                onOpen = { hash, among -> siblings = ArrayList(among); title = hash },
                 onPlay = onPlay,
-            )
+            ) }
         }
-        title?.let { hash -> TitleScreen(model, hash, onPlay = onPlay, onClose = { title = null }) }
+        AnimatedVisibility(
+            visibleState = titleShown,
+            enter = fadeIn(tween(320)) + scaleIn(tween(380), initialScale = 0.94f),
+            exit = fadeOut(tween(220)),
+        ) {
+            lastTitle?.let { hash ->
+                TitlePages(model, hash, siblings, onSwitch = { title = it }, onPlay = onPlay, onClose = { title = null })
+            }
+        }
     }
 }
 
@@ -153,7 +186,7 @@ private fun TabShell(
     tab: Tab,
     active: Boolean,
     onTab: (Tab) -> Unit,
-    onOpen: (String) -> Unit,
+    onOpen: (String, List<String>) -> Unit,
     onPlay: (PlayRequest) -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
@@ -170,7 +203,7 @@ private fun TabShell(
     }
 
     val nav: NavSlot = { modifier -> NavPill(tab.label, tab.icon, { menuOpen = true }, modifier) }
-    val open: (String) -> Unit = onOpen
+    val open: OpenTitle = { torrent, among -> onOpen(torrent.hash, among.map { it.hash }) }
 
     Box(Modifier.fillMaxSize()) {
         Box(
@@ -182,10 +215,10 @@ private fun TabShell(
         ) {
             pages.SaveableStateProvider(tab.name) {
                 when (tab) {
-                    Tab.Home -> HomePage(model, active && !menuOpen, nav, { open(it.hash) }, onPlay, onTab)
-                    Tab.Shows -> LibraryGrid("Shows", model.shows, model, nav, { open(it.hash) }, "Shows from TorrServer appear here.")
-                    Tab.Movies -> LibraryGrid("Movies", model.movies, model, nav, { open(it.hash) }, "Movies from TorrServer appear here.")
-                    Tab.Search -> SearchPage(model, nav, { open(it.hash) })
+                    Tab.Home -> HomePage(model, active && !menuOpen, nav, open, onPlay, onTab)
+                    Tab.Shows -> LibraryGrid("Shows", model.shows, model, nav, open, "Shows from TorrServer appear here.")
+                    Tab.Movies -> LibraryGrid("Movies", model.movies, model, nav, open, "Movies from TorrServer appear here.")
+                    Tab.Search -> SearchPage(model, nav, open)
                     Tab.Settings -> SettingsScreen(model, nav)
                 }
             }

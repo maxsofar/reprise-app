@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -31,6 +33,23 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -76,7 +95,7 @@ fun PillButton(
 ) {
     Button(
         onClick = onClick,
-        modifier = modifier,
+        modifier = modifier.returnsFocus(),
         shape = ButtonDefaults.shape(shape = pill),
         colors = ButtonDefaults.colors(
             containerColor = if (primary) Color(0xF2FFFFFF) else AppColors.glass,
@@ -100,7 +119,7 @@ fun PillButton(
 fun CircleButton(icon: ImageVector, description: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     IconButton(
         onClick = onClick,
-        modifier = modifier.size(42.dp),
+        modifier = modifier.returnsFocus().size(42.dp),
         shape = IconButtonDefaults.shape(shape = CircleShape),
         colors = IconButtonDefaults.colors(
             containerColor = AppColors.glass,
@@ -134,7 +153,7 @@ fun NavPill(label: String, icon: ImageVector, onOpenMenu: () -> Unit, modifier: 
     ) {
         Row(Modifier.padding(start = 6.dp, end = 16.dp, top = 5.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = null, modifier = Modifier.size(18.dp))
-            Box(Modifier.size(26.dp).clip(CircleShape).background(Color(0x33808080)), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(26.dp).clip(CircleShape).background(Color(0x59000000)), contentAlignment = Alignment.Center) {
                 Icon(icon, contentDescription = null, modifier = Modifier.size(17.dp))
             }
             Spacer(Modifier.width(8.dp))
@@ -216,7 +235,16 @@ fun Modifier.artworkScrim(bottomFrom: Float = 0.55f): Modifier = this
  * Along a row: a critically damped spring, so a quick run of presses keeps its speed from card to
  * card instead of stopping and restarting at each one.
  */
-val GlideSpec: AnimationSpec<Float> = spring(dampingRatio = 1f, stiffness = 110f)
+val GlideSpec: AnimationSpec<Float> = spring(dampingRatio = 1f, stiffness = 190f)
+
+/**
+ * A row that keeps a few cards laid out past the screen's edge, so gliding along it shows cards
+ * already built rather than building one mid-glide (which a TV feels as a hitch).
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun rememberRowState(initialIndex: Int = 0): LazyListState =
+    rememberLazyListState(LazyLayoutCacheWindow(ahead = 520.dp, behind = 260.dp), initialIndex)
 
 /** For pages that place each section themselves ([glideTo]): focus moves never scroll them. */
 @OptIn(ExperimentalFoundationApi::class)
@@ -259,7 +287,9 @@ fun Shelf(title: String, spacing: Dp = 18.dp, content: LazyListScope.() -> Unit)
             modifier = Modifier.padding(start = Gutter, bottom = 2.dp))
         CompositionLocalProvider(LocalBringIntoViewSpec provides CalmScroll(lead)) {
             LazyRow(
-                contentPadding = PaddingValues(horizontal = Gutter, vertical = 12.dp),
+                state = rememberRowState(),
+                // The end gets a little more: the focused card grows, and would eat into the margin.
+                contentPadding = PaddingValues(start = Gutter, end = Gutter + 10.dp, top = 12.dp, bottom = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(spacing),
                 content = content,
             )
@@ -280,7 +310,7 @@ fun ArtworkCard(
     Card(
         onClick = onClick,
         onLongClick = onLongClick,
-        modifier = modifier.onFocusChanged { onFocus(it.isFocused) },
+        modifier = modifier.returnsFocus().onFocusChanged { onFocus(it.isFocused) },
         shape = CardDefaults.shape(shape = shape),
         scale = CardDefaults.scale(focusedScale = 1.08f),
         border = CardDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Color(0xE6FFFFFF)), shape = shape)),
@@ -338,4 +368,63 @@ fun PageDots(count: Int, current: Int, modifier: Modifier = Modifier) {
 @Composable
 fun Hint(text: String, modifier: Modifier = Modifier) {
     Text(text, style = MaterialTheme.typography.bodyLarge, color = AppColors.secondaryText, modifier = modifier)
+}
+
+/**
+ * A row of buttons whose ends lead somewhere: Left off the first one calls [onStep] with -1, Right
+ * off the last with 1 (the next slide, the next title), and focus stays in the row.
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+fun ButtonRow(onStep: (Int) -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val focusManager = LocalFocusManager.current
+    var hasFocus by remember { mutableStateOf(false) }
+    var stepped by remember { mutableStateOf(false) }
+    Row(
+        modifier
+            .onFocusChanged { hasFocus = it.hasFocus }
+            // Something beside the row (the corner pill): don't go there, step.
+            .focusProperties {
+                exit = { dir ->
+                    when (dir) {
+                        FocusDirection.Left -> { stepped = true; onStep(-1); FocusRequester.Cancel }
+                        FocusDirection.Right -> { stepped = true; onStep(1); FocusRequester.Cancel }
+                        else -> FocusRequester.Default
+                    }
+                }
+            }
+            // Nothing beside the row at all: the focus system just stays put, so step here.
+            .onPreviewKeyEvent { e ->
+                if (!hasFocus || e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                val dir = when (e.key) {
+                    Key.DirectionLeft -> FocusDirection.Left
+                    Key.DirectionRight -> FocusDirection.Right
+                    else -> return@onPreviewKeyEvent false
+                }
+                stepped = false
+                val moved = focusManager.moveFocus(dir)
+                if (!moved && !stepped) onStep(if (dir == FocusDirection.Left) -1 else 1)
+                true
+            }
+            .focusGroup(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) { content() }
+}
+
+/**
+ * Where focus goes back to when a title's page closes: the last button or card focused in the
+ * library. (The page takes focus out of the library, and Compose's own restoring only gets as far
+ * as the page, then lands on its first button.) Only the library provides one ([App]).
+ */
+class ReturnFocus { var target: FocusRequester? = null }
+
+val LocalReturnFocus = staticCompositionLocalOf<ReturnFocus?> { null }
+
+/** Marks a focusable as the place to come back to (see [ReturnFocus]) while it has focus. */
+@Composable
+fun Modifier.returnsFocus(): Modifier {
+    val home = LocalReturnFocus.current ?: return this
+    val me = remember { FocusRequester() }
+    return focusRequester(me).onFocusChanged { if (it.isFocused) home.target = me }
 }
