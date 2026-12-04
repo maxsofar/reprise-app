@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.player.tv.data.DiscoveredServer
 import dev.player.tv.data.MediaSource
+import dev.player.tv.data.NextEpisode
 import dev.player.tv.data.PlaybackProgress
 import dev.player.tv.data.ProgressRepository
 import dev.player.tv.data.ServerDiscovery
@@ -17,6 +18,8 @@ import dev.player.tv.data.SyncServerConfig
 import dev.player.tv.data.SyncState
 import dev.player.tv.data.Torrent
 import dev.player.tv.data.TorrServerClient
+import dev.player.tv.data.UpNext
+import dev.player.tv.data.UpNextItem
 import dev.player.tv.data.TorrServerConfig
 import dev.player.tv.data.TorrentFile
 import kotlinx.coroutines.MainScope
@@ -26,7 +29,13 @@ import java.io.File
 import java.util.UUID
 
 /** What to play, passed from the library to the player. */
-data class PlayRequest(val source: MediaSource, val fileName: String, val collectionTitle: String? = null)
+data class PlayRequest(
+    val source: MediaSource,
+    val fileName: String,
+    val collectionTitle: String? = null,
+    /** The episode after this one, saved with the progress so Continue Watching can offer it. */
+    val next: NextEpisode? = null,
+)
 
 /**
  * App-wide state, shared by every screen (the Android counterpart of PlayerShared's AppModel).
@@ -62,7 +71,10 @@ class AppModel private constructor(context: Context) {
     var errorMessage by mutableStateOf<String?>(null)
     var serverVersion by mutableStateOf<String?>(null)
         private set
+    /** Every file in progress, for the progress shown next to files on a torrent's page. */
     var continueWatching by mutableStateOf<List<PlaybackProgress>>(emptyList())
+    /** Continue Watching cards: one per show or film, moving on to the next episode. */
+    var upNext by mutableStateOf<List<UpNextItem>>(emptyList())
         private set
 
     val store = ProgressRepository(File(context.filesDir, "progress"))
@@ -234,7 +246,9 @@ class AppModel private constructor(context: Context) {
     }
 
     suspend fun refreshContinueWatching() {
-        continueWatching = store.recent(30).filter { it.isResumable }
+        val records = store.recent(2000)
+        continueWatching = records.filter { it.isResumable }
+        upNext = UpNext.items(records)
     }
 
     fun progress(source: MediaSource): PlaybackProgress? = continueWatching.firstOrNull { it.key == source.key }
@@ -244,11 +258,28 @@ class AppModel private constructor(context: Context) {
         refreshContinueWatching()
     }
 
-    fun playRequest(torrent: Torrent, file: TorrentFile) =
-        PlayRequest(MediaSource.TorrentItem(torrent.hash, file.id), file.name, torrent.title)
+    /** Removes a whole show (every episode's progress) from Continue Watching. */
+    suspend fun forget(item: UpNextItem) {
+        item.keys.forEach { store.remove(it) }
+        refreshContinueWatching()
+    }
 
-    fun playRequest(progress: PlaybackProgress) =
-        PlayRequest(progress.source, progress.title, progress.collectionTitle)
+    fun playRequest(torrent: Torrent, file: TorrentFile) =
+        PlayRequest(MediaSource.TorrentItem(torrent.hash, file.id), file.name, torrent.info.title,
+            NextEpisode.after(file, files(torrent)))
+
+    /** The player looks up the episode after a next episode itself, once it's playing. */
+    fun playRequest(item: UpNextItem) =
+        PlayRequest(item.source, item.fileName, titleInfo(item.record)?.title ?: item.record.collectionTitle,
+            if (item.isNextEpisode) null else item.record.next)
+
+    /** The episode after `fileIndex`, fetching the torrent's files if needed. */
+    suspend fun nextEpisode(hash: String, fileIndex: Int): NextEpisode? {
+        if (details[hash] == null) loadDetails(hash)
+        val torrent = details[hash] ?: return null
+        val files = files(torrent)
+        return files.firstOrNull { it.id == fileIndex }?.let { NextEpisode.after(it, files) }
+    }
 }
 
 /** "Episode 2" before "Episode 10", like Finder's sort. */

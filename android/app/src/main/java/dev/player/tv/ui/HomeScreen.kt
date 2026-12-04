@@ -35,7 +35,7 @@ import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
 import dev.player.tv.AppModel
 import dev.player.tv.PlayRequest
-import dev.player.tv.data.PlaybackProgress
+import dev.player.tv.data.UpNextItem
 import dev.player.tv.data.TitleInfo
 import dev.player.tv.data.Torrent
 import dev.player.tv.data.formatTime
@@ -50,8 +50,8 @@ fun HomeScreen(
 ) {
     val scope = rememberCoroutineScope()
     val firstFocus = remember { FocusRequester() }
-    var forgetting by remember { mutableStateOf<PlaybackProgress?>(null) }
-    val hasContinue = model.continueWatching.isNotEmpty()
+    var forgetting by remember { mutableStateOf<UpNextItem?>(null) }
+    val hasContinue = model.upNext.isNotEmpty()
 
     // Land on the first thing worth pressing once something has loaded.
     LaunchedEffect(hasContinue, model.torrents.isNotEmpty()) {
@@ -85,14 +85,14 @@ fun HomeScreen(
             item { SectionTitle("Continue Watching") }
             item {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(20.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
-                    itemsIndexed(model.continueWatching, key = { _, p -> p.key }) { index, p ->
+                    itemsIndexed(model.upNext, key = { _, p -> p.group }) { index, p ->
                         ContinueCard(
-                            progress = p,
-                            info = model.titleInfo(p),
-                            isForgetting = forgetting?.key == p.key,
+                            item = p,
+                            info = model.titleInfo(p.record),
+                            isForgetting = forgetting?.group == p.group,
                             modifier = if (index == 0) Modifier.focusRequester(firstFocus) else Modifier,
                             onClick = {
-                                if (forgetting?.key == p.key) {
+                                if (forgetting?.group == p.group) {
                                     forgetting = null
                                     scope.launch { model.forget(p) }
                                 } else {
@@ -100,7 +100,7 @@ fun HomeScreen(
                                     onPlay(model.playRequest(p))
                                 }
                             },
-                            onLongClick = { forgetting = if (forgetting?.key == p.key) null else p },
+                            onLongClick = { forgetting = if (forgetting?.group == p.group) null else p },
                         )
                     }
                 }
@@ -159,7 +159,7 @@ private fun SectionTitle(text: String) {
 
 @Composable
 private fun ContinueCard(
-    progress: PlaybackProgress,
+    item: UpNextItem,
     info: TitleInfo?,
     isForgetting: Boolean,
     modifier: Modifier,
@@ -176,19 +176,21 @@ private fun ContinueCard(
                     style = MaterialTheme.typography.bodySmall)
             } else {
                 Column {
-                    Text(info?.title ?: progress.collectionTitle ?: progress.title, style = MaterialTheme.typography.titleMedium,
+                    Text(info?.title ?: item.record.collectionTitle ?: item.fileName, style = MaterialTheme.typography.titleMedium,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(listOfNotNull(TitleInfo.episodeLabel(progress.title), progress.title).joinToString(" · "),
+                    Text(listOfNotNull(TitleInfo.episodeLabel(item.fileName), item.fileName).joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall, color = AppColors.secondaryText,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 Column {
+                    val r = item.record
                     Text(
-                        "${formatTime(progress.duration - progress.position)} left · ${progress.deviceName}",
+                        if (item.isNextEpisode) "Up next · finished ${TitleInfo.episodeLabel(r.title) ?: "the last one"} on ${r.deviceName}"
+                        else "${formatTime(r.duration - r.position)} left · ${r.deviceName}",
                         style = MaterialTheme.typography.bodySmall, color = AppColors.secondaryText, maxLines = 1,
                     )
                     Spacer(Modifier.height(8.dp))
-                    ProgressBar(progress.fraction)
+                    ProgressBar(item.fraction)
                 }
             }
         }

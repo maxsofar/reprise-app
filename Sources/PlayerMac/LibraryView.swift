@@ -139,7 +139,7 @@ private struct TorrentDetail: View {
                 }
                 ForEach(files) { file in
                     FileRow(file: file, progress: model.progress(for: source(file))) {
-                        play(PlayRequest(source: source(file), fileName: file.name, collectionTitle: torrent.info.title))
+                        play(model.playRequest(torrent: torrent, file: file))
                     }
                 }
             } header: {
@@ -207,27 +207,27 @@ private struct ContinueWatchingView: View {
 
     var body: some View {
         Group {
-            if model.continueWatching.isEmpty {
+            if model.upNext.isEmpty {
                 ContentUnavailableView("Nothing in progress",
                                        systemImage: "play.circle",
                                        description: Text("Videos you stop partway through show up here."))
             } else {
-                List(model.continueWatching) { item in
+                List(model.upNext) { item in
                     let info = model.titleInfo(for: item)
                     HStack(spacing: 12) {
                         PosterImage(url: info?.posterURL, cornerRadius: 4).frame(width: 44)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(info?.title ?? item.collectionTitle ?? item.title).font(.headline).lineLimit(1)
-                            Text([Torrent.episodeLabel(item.title), item.title].compactMap { $0 }.joined(separator: " · "))
+                            Text(info?.title ?? item.record.collectionTitle ?? item.fileName).font(.headline).lineLimit(1)
+                            Text(item.episodeLine)
                                 .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                             ProgressView(value: item.fraction).controlSize(.mini)
-                            Text("\(formatTime(item.position)) of \(formatTime(item.duration)) · \(item.deviceName) · \(item.updatedAt.formatted(.relative(presentation: .named)))")
+                            Text(item.statusLine)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Button("Resume") {
-                            play(PlayRequest(source: item.source, fileName: item.title, collectionTitle: item.collectionTitle))
+                        Button(item.isNextEpisode ? "Play" : "Resume") {
+                            play(model.playRequest(for: item))
                         }
                     }
                     .padding(.vertical, 3)

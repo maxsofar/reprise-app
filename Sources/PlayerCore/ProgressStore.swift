@@ -17,10 +17,13 @@ public struct PlaybackProgress: Codable, Hashable, Identifiable, Sendable {
     public var deviceName: String
     /// Removed from Continue Watching. Kept (as a tombstone) so the removal reaches every device.
     public var deleted: Bool
+    /// The episode after this one in the same torrent, so any device can offer it once this one is
+    /// finished without first fetching the torrent's file list.
+    public var next: NextEpisode?
 
     public init(source: MediaSource, title: String, collectionTitle: String? = nil,
                 position: Double, duration: Double, updatedAt: Date = Date(),
-                deviceID: String, deviceName: String, deleted: Bool = false) {
+                deviceID: String, deviceName: String, deleted: Bool = false, next: NextEpisode? = nil) {
         self.key = source.key
         self.source = source
         self.title = title
@@ -31,10 +34,11 @@ public struct PlaybackProgress: Codable, Hashable, Identifiable, Sendable {
         self.deviceID = deviceID
         self.deviceName = deviceName
         self.deleted = deleted
+        self.next = next
     }
 
     enum CodingKeys: String, CodingKey {
-        case key, source, title, collectionTitle, position, duration, updatedAt, deviceID, deviceName, deleted
+        case key, source, title, collectionTitle, position, duration, updatedAt, deviceID, deviceName, deleted, next
     }
 
     public init(from decoder: Decoder) throws {
@@ -49,6 +53,7 @@ public struct PlaybackProgress: Codable, Hashable, Identifiable, Sendable {
         deviceID = try c.decode(String.self, forKey: .deviceID)
         deviceName = try c.decode(String.self, forKey: .deviceName)
         deleted = try c.decodeIfPresent(Bool.self, forKey: .deleted) ?? false
+        next = try c.decodeIfPresent(NextEpisode.self, forKey: .next)
     }
 
     public var fraction: Double { duration > 0 ? min(max(position / duration, 0), 1) : 0 }

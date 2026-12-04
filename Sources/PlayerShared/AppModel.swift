@@ -10,11 +10,14 @@ public struct PlayRequest: Codable, Hashable, Sendable {
     public var source: MediaSource
     public var fileName: String
     public var collectionTitle: String?
+    /// The episode after this one, saved with the progress so Continue Watching can offer it.
+    public var next: NextEpisode?
 
-    public init(source: MediaSource, fileName: String, collectionTitle: String? = nil) {
+    public init(source: MediaSource, fileName: String, collectionTitle: String? = nil, next: NextEpisode? = nil) {
         self.source = source
         self.fileName = fileName
         self.collectionTitle = collectionTitle
+        self.next = next
     }
 }
 
@@ -34,7 +37,10 @@ public final class AppModel {
     public var isRefreshing = false
     public var errorMessage: String?
     public var serverVersion: String?
+    /// Every file in progress, for the progress shown next to files on a torrent's page.
     public var continueWatching: [PlaybackProgress] = []
+    /// Continue Watching cards: one per show or film, moving on to the next episode.
+    public var upNext: [UpNextItem] = []
 
     public let store: SyncingProgressStore
     public private(set) var syncAddress: String
@@ -206,7 +212,23 @@ public final class AppModel {
     }
 
     public func refreshContinueWatching() async {
-        continueWatching = ((try? await store.recent(limit: 30)) ?? []).filter(\.isResumable)
+        let records = (try? await store.recent(limit: 2000)) ?? []
+        continueWatching = records.filter(\.isResumable)
+        upNext = UpNext.items(from: records)
+    }
+
+    /// What to play for a torrent file, with the episode after it.
+    public func playRequest(torrent: Torrent, file: TorrentFile) -> PlayRequest {
+        PlayRequest(source: .torrent(hash: torrent.hash, fileIndex: file.id), fileName: file.name,
+                    collectionTitle: torrent.info.title, next: NextEpisode.after(file, in: files(for: torrent)))
+    }
+
+    /// What to play for a Continue Watching card. The player looks up the episode after a next
+    /// episode itself, once it's playing.
+    public func playRequest(for item: UpNextItem) -> PlayRequest {
+        PlayRequest(source: item.source, fileName: item.fileName,
+                    collectionTitle: titleInfo(for: item.record)?.title ?? item.record.collectionTitle,
+                    next: item.isNextEpisode ? nil : item.record.next)
     }
 
     public func loadDetails(for hash: String) async {
@@ -253,6 +275,12 @@ public final class AppModel {
 
     public func forget(_ progress: PlaybackProgress) async {
         try? await store.remove(key: progress.key)
+        await refreshContinueWatching()
+    }
+
+    /// Removes a whole show (every episode's progress) from Continue Watching.
+    public func forget(_ item: UpNextItem) async {
+        for key in item.keys { try? await store.remove(key: key) }
         await refreshContinueWatching()
     }
 }

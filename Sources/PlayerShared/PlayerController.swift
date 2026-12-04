@@ -42,9 +42,24 @@ public final class PlayerController {
     /// How often progress is written while playing. Pauses and closing always write.
     private let saveInterval: TimeInterval = 10
 
+    /// The episode after this one, saved with the progress. Looked up once playing when the
+    /// request didn't know it (started from Continue Watching before the file list was loaded).
+    private var next: NextEpisode?
+
     public init(request: PlayRequest, model: AppModel) {
         self.request = request
         self.model = model
+        self.next = request.next
+    }
+
+    private func findNextEpisode(hash: String, fileIndex: Int) {
+        Task { [weak self, model] in
+            if model.details[hash] == nil { await model.loadDetails(for: hash) }
+            guard let torrent = model.details[hash] else { return }
+            let files = model.files(for: torrent)
+            guard let file = files.first(where: { $0.id == fileIndex }) else { return }
+            self?.next = NextEpisode.after(file, in: files)
+        }
     }
 
     public func start() async {
@@ -62,6 +77,7 @@ public final class PlayerController {
             url = client.streamURL(hash: hash, file: TorrentFile(id: fileIndex, path: request.fileName, length: 0))
             headers = client.streamHeaders
             pollServerStatus(client: client, hash: hash)
+            if next == nil { findNextEpisode(hash: hash, fileIndex: fileIndex) }
         case let .url(string):
             guard let parsed = URL(string: string) else {
                 phase = .failed("Invalid URL: \(string)")
@@ -194,7 +210,8 @@ public final class PlayerController {
         let progress = PlaybackProgress(source: request.source, title: request.fileName,
                                         collectionTitle: request.collectionTitle,
                                         position: position, duration: duration,
-                                        deviceID: model.deviceID, deviceName: model.deviceName)
+                                        deviceID: model.deviceID, deviceName: model.deviceName,
+                                        next: next)
         let store = model.store
         Task {
             try? await store.save(progress)

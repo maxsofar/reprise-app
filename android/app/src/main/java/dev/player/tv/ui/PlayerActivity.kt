@@ -61,6 +61,7 @@ import androidx.tv.material3.Text
 import dev.player.tv.AppModel
 import dev.player.tv.PlayRequest
 import dev.player.tv.data.MediaSource
+import dev.player.tv.data.NextEpisode
 import dev.player.tv.data.PlaybackProgress
 import dev.player.tv.data.Torrent
 import dev.player.tv.data.TorrServerClient
@@ -93,13 +94,18 @@ class PlayerActivity : ComponentActivity() {
                 }
                 putExtra("fileName", request.fileName)
                 putExtra("collectionTitle", request.collectionTitle)
+                request.next?.let {
+                    putExtra("nextIndex", it.fileIndex)
+                    putExtra("nextTitle", it.title)
+                }
             }
 
         private fun requestFrom(intent: Intent): PlayRequest? {
             val source = intent.getStringExtra("hash")?.let { MediaSource.TorrentItem(it, intent.getIntExtra("index", 1)) }
                 ?: intent.getStringExtra("url")?.let { MediaSource.Url(it) }
                 ?: return null
-            return PlayRequest(source, intent.getStringExtra("fileName") ?: "", intent.getStringExtra("collectionTitle"))
+            val next = intent.getStringExtra("nextTitle")?.let { NextEpisode(intent.getIntExtra("nextIndex", 0), it) }
+            return PlayRequest(source, intent.getStringExtra("fileName") ?: "", intent.getStringExtra("collectionTitle"), next)
         }
     }
 
@@ -123,6 +129,8 @@ class PlayerActivity : ComponentActivity() {
     private var streamUrl: String? = null
 
     private var pendingResume: PlaybackProgress? = null
+    /** The episode after this one, saved with the progress. Looked up once playing if the request didn't know it. */
+    private var next: NextEpisode? = null
     private var statusJob: Job? = null
     private var lastSave = 0L
 
@@ -156,6 +164,8 @@ class PlayerActivity : ComponentActivity() {
                 url = client.streamUrl(source.hash, source.fileIndex, request.fileName)
                 headers = client.streamHeaders
                 pollServerStatus(client, source.hash)
+                next = request.next
+                if (next == null) lifecycleScope.launch { next = model.nextEpisode(source.hash, source.fileIndex) }
             }
             is MediaSource.Url -> url = source.url
         }
@@ -289,7 +299,7 @@ class PlayerActivity : ComponentActivity() {
             PlaybackProgress(
                 source = request.source, title = request.fileName, collectionTitle = request.collectionTitle,
                 position = position, duration = duration,
-                deviceID = model.deviceID, deviceName = model.deviceName,
+                deviceID = model.deviceID, deviceName = model.deviceName, next = next,
             )
         )
     }

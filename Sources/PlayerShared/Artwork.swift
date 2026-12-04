@@ -128,6 +128,25 @@ extension AppModel {
         guard case let .torrent(hash, _) = progress.source else { return nil }
         return torrents.first { $0.hash == hash }?.info
     }
+
+    public func titleInfo(for item: UpNextItem) -> TitleInfo? { titleInfo(for: item.record) }
+}
+
+extension UpNextItem {
+    /// "S1 · E3 · file name", or just the file name for a film.
+    public var episodeLine: String {
+        [Torrent.episodeLabel(fileName), fileName].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// "Up next · finished S1 · E2 on iPad, yesterday" or "12:04 of 58:31 · iPad · 2 hours ago".
+    public var statusLine: String {
+        let when = record.updatedAt.formatted(.relative(presentation: .named))
+        if isNextEpisode {
+            let finished = Torrent.episodeLabel(record.title).map { "finished \($0)" } ?? "finished the last one"
+            return "Up next · \(finished) on \(record.deviceName), \(when)"
+        }
+        return "\(formatTime(record.position)) of \(formatTime(record.duration)) · \(record.deviceName) · \(when)"
+    }
 }
 
 /// Every torrent as a poster; picking one opens its page.

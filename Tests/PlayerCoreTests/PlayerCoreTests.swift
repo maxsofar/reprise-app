@@ -224,3 +224,68 @@ struct TitleInfoTests {
         #expect(Torrent.episodeLabel("Movie.2160p.x265.mkv") == nil)
     }
 }
+
+// MARK: - Up Next
+
+struct UpNextTests {
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+
+    func ep(_ hash: String, _ index: Int, at minutes: Double, position: Double, next: Int? = nil) -> PlaybackProgress {
+        PlaybackProgress(source: .torrent(hash: hash, fileIndex: index), title: "Show.S01E0\(index).mkv",
+                         position: position, duration: 3000, updatedAt: start.addingTimeInterval(minutes * 60),
+                         deviceID: "mac", deviceName: "Mac",
+                         next: next.map { NextEpisode(fileIndex: $0, title: "Show.S01E0\($0).mkv") })
+    }
+
+    @Test func nextEpisodeFollowsLibraryOrder() {
+        let files = [
+            TorrentFile(id: 3, path: "Show/Show.S01E10.mkv", length: 1),
+            TorrentFile(id: 1, path: "Show/Show.S01E02.mkv", length: 1),
+            TorrentFile(id: 4, path: "Show/Show.S01E02.srt", length: 1),
+            TorrentFile(id: 2, path: "Show/Show.S01E09.mkv", length: 1),
+        ]
+        #expect(NextEpisode.after(files[1], in: files) == NextEpisode(fileIndex: 2, title: "Show.S01E09.mkv"))
+        #expect(NextEpisode.after(files[3], in: files)?.fileIndex == 3)
+        #expect(NextEpisode.after(files[0], in: files) == nil)  // last episode
+        let film = TorrentFile(id: 0, path: "RoboCop.1987.mkv", length: 1)
+        #expect(NextEpisode.after(film, in: [film, files[1]]) == nil)
+    }
+
+    @Test func oneCardPerShowNewestFirst() {
+        let items = UpNext.items(from: [
+            ep("a", 1, at: 0, position: 1000),
+            ep("a", 2, at: 10, position: 1500),
+            ep("b", 1, at: 5, position: 600),
+        ])
+        #expect(items.map(\.record.key) == ["torrent:a:2", "torrent:b:1"])
+        #expect(items[0].keys.count == 2)
+        #expect(!items[0].isNextEpisode)
+    }
+
+    @Test func finishedEpisodeOffersTheNext() {
+        let items = UpNext.items(from: [ep("a", 1, at: 0, position: 2990, next: 2)])
+        #expect(items.count == 1)
+        #expect(items[0].isNextEpisode)
+        #expect(items[0].source == .torrent(hash: "a", fileIndex: 2))
+        #expect(items[0].fileName == "Show.S01E02.mkv")
+        #expect(items[0].fraction == 0)
+    }
+
+    @Test func finishedShowsAndGlancesAreLeftOut() {
+        // Last episode finished: no next, so the show drops off.
+        #expect(UpNext.items(from: [ep("a", 6, at: 0, position: 2990)]).isEmpty)
+        // A few seconds of a later episode doesn't hide the half-watched one.
+        let items = UpNext.items(from: [ep("a", 1, at: 0, position: 1200), ep("a", 2, at: 5, position: 8)])
+        #expect(items.map(\.record.key) == ["torrent:a:1"])
+        // Removed cards stay removed.
+        var gone = ep("b", 1, at: 0, position: 1200)
+        gone.deleted = true
+        #expect(UpNext.items(from: [gone]).isEmpty)
+    }
+
+    @Test func nextEpisodeSurvivesTheServerRoundTrip() throws {
+        let r = ep("a", 1, at: 0, position: 2990, next: 2)
+        let back = try ProgressCoding.decoder.decode(PlaybackProgress.self, from: ProgressCoding.encoder.encode(r))
+        #expect(back.next == r.next)
+    }
+}

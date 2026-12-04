@@ -155,7 +155,7 @@ private struct TorrentDetail: View {
                 ForEach(files) { file in
                     let source = MediaSource.torrent(hash: torrent.hash, fileIndex: file.id)
                     FileRow(file: file, progress: model.progress(for: source)) {
-                        play(PlayRequest(source: source, fileName: file.name, collectionTitle: torrent.info.title))
+                        play(model.playRequest(torrent: torrent, file: file))
                     }
                 }
             } header: {
@@ -222,24 +222,24 @@ private struct ContinueWatchingView: View {
 
     var body: some View {
         Group {
-            if model.continueWatching.isEmpty {
+            if model.upNext.isEmpty {
                 ContentUnavailableView("Nothing in progress",
                                        systemImage: "play.circle",
                                        description: Text("Videos you stop partway through, on any device, show up here."))
             } else {
-                List(model.continueWatching) { item in
+                List(model.upNext) { item in
                     Button {
-                        play(PlayRequest(source: item.source, fileName: item.title, collectionTitle: item.collectionTitle))
+                        play(model.playRequest(for: item))
                     } label: {
                         let info = model.titleInfo(for: item)
                         HStack(spacing: 14) {
                             PosterImage(url: info?.posterURL, cornerRadius: 6).frame(width: 60)
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(info?.title ?? item.collectionTitle ?? item.title).font(.headline).lineLimit(1)
-                                Text([Torrent.episodeLabel(item.title), item.title].compactMap { $0 }.joined(separator: " · "))
+                                Text(info?.title ?? item.record.collectionTitle ?? item.fileName).font(.headline).lineLimit(1)
+                                Text(item.episodeLine)
                                     .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                                 ProgressView(value: item.fraction)
-                                Text("\(formatTime(item.position)) of \(formatTime(item.duration)) · \(item.deviceName) · \(item.updatedAt.formatted(.relative(presentation: .named)))")
+                                Text(item.statusLine)
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }

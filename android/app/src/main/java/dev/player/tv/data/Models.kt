@@ -123,6 +123,8 @@ data class PlaybackProgress(
     val deviceName: String,
     /** Removed from Continue Watching; kept as a tombstone so the removal reaches every device. */
     val deleted: Boolean = false,
+    /** The episode after this one, so any device can offer it once this one is finished. */
+    val next: NextEpisode? = null,
 ) {
     val key: String get() = source.key
 
@@ -148,6 +150,7 @@ data class PlaybackProgress(
         .put("deviceID", deviceID)
         .put("deviceName", deviceName)
         .put("deleted", deleted)
+        .apply { next?.let { put("next", it.toJson()) } }
 
     companion object {
         fun fromJson(o: JSONObject): PlaybackProgress? = runCatching {
@@ -162,6 +165,7 @@ data class PlaybackProgress(
                 deviceID = o.getString("deviceID"),
                 deviceName = o.getString("deviceName"),
                 deleted = o.optBoolean("deleted", false),
+                next = o.optJSONObject("next")?.let(NextEpisode::fromJson),
             )
         }.getOrNull()
 
