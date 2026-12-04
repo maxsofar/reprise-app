@@ -173,17 +173,22 @@ fun HomePage(
                 false
             }
     ) {
-        // The artwork stays put behind the page and fades as the rows come up over it.
+        // The artwork belongs to the banner: it goes up with the page, as in the TV app, leaving
+        // the rows on the plain page colour below its edge (it fades too, once mostly gone).
         if (current != null) {
             Crossfade(
                 targetState = current.info.backdropUrl ?: current.info.posterUrl,
                 animationSpec = tween(700),
-                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = artAlpha; compositingStrategy = CompositingStrategy.ModulateAlpha },
+                modifier = Modifier.fillMaxWidth().height(heroHeight).graphicsLayer {
+                    translationY = -glider.offset.coerceIn(0f, glider.end)
+                    alpha = artAlpha
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
+                },
                 label = "banner",
             ) { url ->
                 Box(Modifier.fillMaxSize()) {
                     RemoteImage(url, Modifier.matchParentSize(), placeholder = Color.Transparent)
-                    Box(Modifier.matchParentSize().artworkScrim(bottomFrom = 0.5f))
+                    Box(Modifier.matchParentSize().artworkScrim(bottomFrom = 0.82f))
                 }
             }
         }
@@ -231,8 +236,7 @@ fun HomePage(
 
                 if (model.upNext.isNotEmpty()) {
                     HomeRow("continue") {
-                        Shelf("Continue Watching") {
-                            items(model.upNext, key = { it.group }) { item ->
+                        Shelf("Continue Watching", model.upNext, key = { it.group }, itemWidth = ContinueWidth) { item ->
                                 ContinueCard(
                                     model = model,
                                     item = item,
@@ -248,7 +252,6 @@ fun HomePage(
                                     },
                                     onLongClick = { forgetting = if (forgetting?.group == item.group) null else item },
                                 )
-                            }
                         }
                     }
                 }
@@ -257,10 +260,8 @@ fun HomePage(
                 fun Posters(title: String, torrents: List<Torrent>) {
                     if (torrents.isEmpty()) return
                     HomeRow(title) {
-                        Shelf(title) {
-                            items(torrents, key = { it.hash }) { torrent ->
-                                PosterTile(torrent.info, posterLabel(model, torrent), onClick = { onOpen(torrent, torrents) })
-                            }
+                        Shelf(title, torrents, key = { it.hash }, itemWidth = PosterWidth) { torrent ->
+                            PosterTile(torrent.info, posterLabel(model, torrent), onClick = { onOpen(torrent, torrents) })
                         }
                     }
                 }
@@ -294,6 +295,16 @@ private fun Banner(
     val action = model.mainAction(torrent)
     val watching = model.upNext(torrent) != null
 
+    // The carousel turning on its own can take away the focused button (a slide with no Play has
+    // no ⓘ either): then focus goes to the new slide's first button, not off into the page.
+    var rowFocused by remember { mutableStateOf(false) }
+    val hadFocus = remember(torrent.hash) { rowFocused }
+    LaunchedEffect(torrent.hash) {
+        if (!hadFocus) return@LaunchedEffect
+        withFrameNanos { }
+        if (!rowFocused) runCatching { playFocus.requestFocus() }
+    }
+
     Column(
         modifier.padding(start = Gutter, bottom = 34.dp).widthIn(max = 470.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -310,7 +321,7 @@ private fun Banner(
                 overflow = TextOverflow.Ellipsis)
         }
         // Left past the first button, or right past the arrow, turns the carousel; so does the arrow.
-        ButtonRow(onStep, Modifier.padding(top = 6.dp)) {
+        ButtonRow(onStep, Modifier.padding(top = 6.dp).onFocusChanged { rowFocused = it.hasFocus }) {
             if (action != null) {
                 PillButton(action.title, { onPlay(action.request) }, Modifier.focusRequester(playFocus), primary = true,
                     icon = Icons.Filled.PlayArrow)
@@ -342,6 +353,8 @@ private fun EmptyHome(model: AppModel, focus: FocusRequester, onTab: (Tab) -> Un
     }
 }
 
+private val ContinueWidth = 176.dp
+
 /** A Continue Watching card: the show's artwork with its name and progress over the foot. OK plays; hold OK to remove. */
 @Composable
 private fun ContinueCard(
@@ -352,7 +365,7 @@ private fun ContinueCard(
     onLongClick: () -> Unit,
 ) {
     val info = model.titleInfo(item.record)
-    ArtworkCard(onClick = onClick, onLongClick = onLongClick, modifier = Modifier.width(176.dp).aspectRatio(16f / 9f)) {
+    ArtworkCard(onClick = onClick, onLongClick = onLongClick, modifier = Modifier.width(ContinueWidth).aspectRatio(16f / 9f)) {
         Box(Modifier.fillMaxSize()) {
             RemoteImage(info?.cardBackdropUrl ?: info?.posterUrl, Modifier.matchParentSize())
             Box(Modifier.matchParentSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to Color(0xD9000000))))

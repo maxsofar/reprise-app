@@ -277,26 +277,30 @@ fun CalmScrolling(lead: Dp = 64.dp, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalBringIntoViewSpec provides CalmScroll(px), content = content)
 }
 
-/** A titled, horizontally scrolling row; left/right glides along it, up/down between rows. */
-@OptIn(ExperimentalFoundationApi::class)
+/** A titled row of same-width cards; left/right glides along it, up/down between rows. */
 @Composable
-fun Shelf(title: String, spacing: Dp = 18.dp, content: LazyListScope.() -> Unit) {
-    // Along a row, the focused card lines up with the left margin, like the TV app.
-    val lead = with(LocalDensity.current) { Gutter.toPx() }
+fun <T> Shelf(
+    title: String,
+    items: List<T>,
+    key: (T) -> Any,
+    itemWidth: Dp,
+    spacing: Dp = 18.dp,
+    item: @Composable (T) -> Unit,
+) {
     Column {
         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(start = Gutter, bottom = 2.dp))
-        CompositionLocalProvider(LocalBringIntoViewSpec provides CalmScroll(lead)) {
-            LazyRow(
-                state = rememberRowState(),
-                // The end gets a little more: the focused card grows, and would eat into the margin.
-                contentPadding = PaddingValues(start = Gutter, end = Gutter + 10.dp, top = 12.dp, bottom = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(spacing),
-                content = content,
-            )
-        }
+        GlideRow(
+            items, key, itemWidth, spacing,
+            // The end gets a little more: the focused card grows, and would eat into the margin.
+            padding = PaddingValues(start = Gutter, end = Gutter + 10.dp, top = 12.dp, bottom = 12.dp),
+            item = item,
+        )
     }
 }
+
+/** A poster's width in the rows. */
+val PosterWidth = 132.dp
 
 /** Artwork card: lifts and gains a bright edge when focused. */
 @Composable
@@ -321,7 +325,7 @@ fun ArtworkCard(
 
 /** A poster, with a small label over its foot (year · quality), like the TV app's genre line. */
 @Composable
-fun PosterTile(info: TitleInfo, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, width: Dp? = 132.dp) {
+fun PosterTile(info: TitleInfo, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, width: Dp? = PosterWidth) {
     ArtworkCard(onClick = onClick, modifier = modifier.then(if (width != null) Modifier.width(width) else Modifier.fillMaxWidth()).aspectRatio(2f / 3f)) {
         Box(Modifier.fillMaxSize()) {
             RemoteImage(info.posterUrl, Modifier.matchParentSize())

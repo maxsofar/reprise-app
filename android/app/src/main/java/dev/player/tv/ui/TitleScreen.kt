@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -180,8 +179,8 @@ private fun TitleScreen(
     val contentAlpha = remember(hash) { Animatable(if (full) 1f else 0f) }
     LaunchedEffect(hash) {
         if (contentAlpha.value < 1f) {
-            delay(260)
-            contentAlpha.animateTo(1f, tween(380))
+            delay(420)
+            contentAlpha.animateTo(1f, tween(700, easing = Glide))
         }
     }
 
@@ -193,7 +192,7 @@ private fun TitleScreen(
     val episodes = if (seasons.size > 1) videos.sortedBy { seasonOf(it).let { s -> if (s == EXTRAS) Int.MAX_VALUE else s } } else videos
     val upNextIndex = (model.upNext(torrent)?.source as? MediaSource.TorrentItem)?.fileIndex
     val start = episodes.indexOfFirst { it.id == upNextIndex }.coerceAtLeast(0)
-    val row = rememberRowState(start)
+    val row = rememberRowGlider(start)
     // The episodes (and where you are in them) can arrive after the page opens: once they have,
     // start the row at the one up next.
     var placed by remember(hash) { mutableStateOf(false) }
@@ -201,7 +200,7 @@ private fun TitleScreen(
     LaunchedEffect(detailsReady, start) {
         if (placed || !detailsReady) return@LaunchedEffect
         placed = true
-        if (row.firstVisibleItemIndex != start) row.scrollToItem(start)
+        row.scrollTo(start)
     }
     var currentSeason by remember(hash) { mutableStateOf<Int?>(null) }
     val shownSeason = currentSeason ?: episodes.getOrNull(start)?.let(::seasonOf)?.takeIf { it in seasons } ?: seasons.firstOrNull()
@@ -241,6 +240,12 @@ private fun TitleScreen(
         Modifier
             .fillMaxSize()
             .onPreviewKeyEvent { e ->
+                // Back closes the page on the first press, whatever is focused on it (left to
+                // the system, a press could go astray on some TVs while focus was settling).
+                if (e.key == Key.Back) {
+                    if (e.type == KeyEventType.KeyUp) onClose()
+                    return@onPreviewKeyEvent true
+                }
                 if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 if (!inside) {
                     when (e.key) {
@@ -360,7 +365,7 @@ private fun TitleScreen(
                                     if (s == shownSeason) return@SeasonTabs
                                     currentSeason = s
                                     val first = episodes.indexOfFirst { seasonOf(it) == s }
-                                    if (first >= 0) scope.launch { row.animateScrollToItem(first) }
+                                    if (first >= 0) row.glideTo(first)
                                 }
                                 else -> Text(
                                     if (torrent.isShow) "Episodes" else "Videos",
@@ -462,33 +467,30 @@ private fun EpisodeCards(
     model: AppModel,
     torrent: Torrent,
     files: List<TorrentFile>,
-    row: LazyListState,
+    row: RowGlider,
     upNextIndex: Int?,
     onPlay: (PlayRequest) -> Unit,
     onFocusFile: (TorrentFile) -> Unit,
 ) {
-    val lead = with(LocalDensity.current) { Gutter.toPx() }
     // An episode's length is known once it's been played; the others get the show's usual length.
     val usual = files.mapNotNull { f -> model.record(MediaSource.TorrentItem(torrent.hash, f.id))?.duration?.takeIf { it > 0 } }
         .sorted().let { it.getOrNull(it.size / 2) }
-    CompositionLocalProvider(LocalBringIntoViewSpec provides CalmScroll(lead)) {
-        LazyRow(
-            state = row,
-            contentPadding = PaddingValues(start = Gutter, end = Gutter + 10.dp, top = 10.dp, bottom = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            items(files, key = { it.id }) { file ->
-                EpisodeCard(
-                    model, torrent, file,
-                    length = model.record(MediaSource.TorrentItem(torrent.hash, file.id))?.duration?.takeIf { it > 0 } ?: usual,
-                    isUpNext = file.id == upNextIndex,
-                    modifier = Modifier.onFocusChanged { if (it.hasFocus) onFocusFile(file) },
-                    onPlay = onPlay,
-                )
-            }
-        }
+    GlideRow(
+        files, key = { it.id }, itemWidth = EpisodeWidth, spacing = 16.dp,
+        padding = PaddingValues(start = Gutter, end = Gutter + 10.dp, top = 10.dp, bottom = 4.dp),
+        state = row,
+    ) { file ->
+        EpisodeCard(
+            model, torrent, file,
+            length = model.record(MediaSource.TorrentItem(torrent.hash, file.id))?.duration?.takeIf { it > 0 } ?: usual,
+            isUpNext = file.id == upNextIndex,
+            modifier = Modifier.onFocusChanged { if (it.hasFocus) onFocusFile(file) },
+            onPlay = onPlay,
+        )
     }
 }
+
+private val EpisodeWidth = 216.dp
 
 /**
  * One episode: the show's artwork with the episode number and where you are in it; under it, its
@@ -508,7 +510,7 @@ private fun EpisodeCard(
     val state = model.watchState(MediaSource.TorrentItem(torrent.hash, file.id))
     val number = Release.episodeNumber(file.name)
     var focused by remember { mutableStateOf(false) }
-    Column(modifier.width(216.dp)) {
+    Column(modifier.width(EpisodeWidth)) {
         ArtworkCard(
             onClick = { onPlay(model.playRequest(torrent, file)) },
             modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),

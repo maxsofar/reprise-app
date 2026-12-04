@@ -3,6 +3,7 @@ package dev.player.tv
 import android.content.Context
 import android.os.Build
 import android.provider.Settings
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -91,9 +92,18 @@ class AppModel private constructor(context: Context) {
         private set
     /** Every file in progress, for the progress shown next to files on a torrent's page. */
     var continueWatching by mutableStateOf<List<PlaybackProgress>>(emptyList())
-    /** Continue Watching cards: one per show or film, moving on to the next episode. */
-    var upNext by mutableStateOf<List<UpNextItem>>(emptyList())
-        private set
+    private var allUpNext by mutableStateOf<List<UpNextItem>>(emptyList())
+    /**
+     * Continue Watching cards: one per show or film, moving on to the next episode. A torrent no
+     * longer on the server (removed here, from Lampa or from TorrServer's page) has no card; its
+     * progress is kept, so adding it back brings the card back.
+     */
+    val upNext: List<UpNextItem> by derivedStateOf {
+        val all = allUpNext
+        if (torrents.isEmpty()) return@derivedStateOf all // not loaded yet (or none): nothing to judge by
+        val onServer = torrents.mapTo(HashSet()) { it.hash.lowercase() }
+        all.filter { item -> (item.source as? MediaSource.TorrentItem)?.let { it.hash.lowercase() in onServer } ?: true }
+    }
     /** Every saved position: for the tracks chosen earlier in a show. */
     var progressRecords: List<PlaybackProgress> = emptyList()
         private set
@@ -286,7 +296,7 @@ class AppModel private constructor(context: Context) {
         val records = store.recent(2000)
         progressRecords = records
         continueWatching = records.filter { it.isResumable }
-        upNext = UpNext.items(records)
+        allUpNext = UpNext.items(records)
     }
 
     fun progress(source: MediaSource): PlaybackProgress? = continueWatching.firstOrNull { it.key == source.key }
