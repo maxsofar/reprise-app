@@ -34,7 +34,7 @@ public struct TitleView: View {
                                 .font(.title2.weight(.bold))
                         }
                         LazyVStack(spacing: 2) {
-                            ForEach(videos.filter { seasons.count <= 1 || Torrent.episodeNumber($0.name)?.season == shownSeason }) { file in
+                            ForEach(videos.filter { seasons.count <= 1 || Self.season(of: $0) == shownSeason }) { file in
                                 EpisodeRow(torrent: torrent, file: file, isUpNext: isUpNext(file))
                             }
                         }
@@ -95,17 +95,32 @@ public struct TitleView: View {
 
     /// The season of what's up next, else the first.
     private func defaultSeason(videos: [TorrentFile], seasons: [Int]) -> Int? {
-        if let item = model.upNext(for: torrent), let s = Torrent.episodeNumber(item.fileName)?.season, seasons.contains(s) {
+        if let item = model.upNext(for: torrent), case let s = Torrent.episodeNumber(item.fileName)?.season ?? Self.extras,
+           seasons.contains(s) {
             return s
         }
         return seasons.first
     }
 
+    /// The tab for videos without a season number (shorts, featurettes), after the seasons.
+    static let extras = -1
+
+    static func season(of file: TorrentFile) -> Int { Torrent.episodeNumber(file.name)?.season ?? extras }
+
+    /// Tabs to split a release into: only with two or more seasons; anything unnumbered goes last
+    /// under Extras.
     static func seasons(_ videos: [TorrentFile]) -> [Int] {
-        let numbers = videos.map { Torrent.episodeNumber($0.name)?.season }
-        // Only split into seasons when every video has one; otherwise list them together.
-        guard !numbers.contains(nil) else { return [] }
-        return Array(Set(numbers.compactMap { $0 })).sorted()
+        let numbered = Set(videos.compactMap { Torrent.episodeNumber($0.name)?.season }).sorted()
+        guard numbered.count > 1 else { return [] }
+        return videos.contains { Torrent.episodeNumber($0.name) == nil } ? numbered + [extras] : numbered
+    }
+
+    static func seasonName(_ s: Int) -> String {
+        switch s {
+        case extras: "Extras"
+        case 0: "Specials"
+        default: "Season \(s)"
+        }
     }
 }
 
@@ -183,7 +198,7 @@ private struct SeasonPicker: View {
                 ForEach(seasons, id: \.self) { s in
                     let on = s == selection
                     Button { select(s) } label: {
-                        Text("Season \(s)")
+                        Text(TitleView.seasonName(s))
                             .font(.headline)
                             .foregroundStyle(on ? .black : .white)
                             .padding(.horizontal, 16).padding(.vertical, 8)
