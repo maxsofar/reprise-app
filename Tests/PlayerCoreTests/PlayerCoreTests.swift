@@ -339,3 +339,22 @@ struct TrackPickTests {
         #expect(try ProgressCoding.decoder.decode(PlaybackProgress.self, from: Data(old.utf8)).audio == nil)
     }
 }
+
+// MARK: - Release names
+
+struct ReleaseTests {
+    @Test func qualityBadges() {
+        #expect(Torrent.qualityBadges(in: ["[LAMPA] Белый лотос / 4K, HEVC, HDR10, Dolby Vision / Hybrid (2160p)"])
+                == ["4K", "Dolby Vision", "HDR"])
+        #expect(Torrent.qualityBadges(in: ["RoboCop.1987.BDREMUX.2160p.HDR.DVP8.mkv"]) == ["4K", "Dolby Vision", "HDR"])
+        #expect(Torrent.qualityBadges(in: ["Movie.2160p.DV.HDR10+.Atmos.mkv"]) == ["4K", "Dolby Vision", "HDR10+", "Atmos"])
+        #expect(Torrent.qualityBadges(in: ["Gravity.Falls.S01E08.WEB-DL.1080p.mkv"]) == ["HD"])
+        #expect(Torrent.qualityBadges(in: ["Old.Movie.DVDRip.avi"]) == [])  // "DVD" isn't Dolby Vision
+    }
+
+    @Test func episodeNumbersSort() {
+        let names = ["Show.S02E01.mkv", "Show.S01E10.mkv", "Show.S01E02.mkv"]
+        #expect(names.compactMap(Torrent.episodeNumber).sorted().map(\.episode) == [2, 10, 1])
+        #expect(Torrent.episodeLabel("Show.1x05.mkv") == "S1 · E5")
+    }
+}

@@ -27,6 +27,7 @@ struct PlayerMacApp: App {
                 .frame(minWidth: 820, minHeight: 500)
         }
         .commands {
+            SidebarCommands()
             CommandGroup(after: .newItem) {
                 OpenURLCommand()
             }

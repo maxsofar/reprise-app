@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "Player",
-    platforms: [.macOS(.v14), .iOS(.v17)],
+    platforms: [.macOS(.v15), .iOS(.v18)],
     products: [
         .library(name: "PlayerCore", targets: ["PlayerCore"]),
         .library(name: "RemuxEngine", targets: ["RemuxEngine"]),

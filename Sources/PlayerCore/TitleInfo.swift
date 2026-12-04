@@ -121,8 +121,16 @@ public struct TitleInfo: Hashable, Sendable {
 }
 
 extension Torrent {
-    /// Season and episode from a file name: "The.White.Lotus.S01E02..." → "S1 · E2".
-    public static func episodeLabel(_ fileName: String) -> String? {
+    /// Season and episode, for sorting and grouping.
+    public struct EpisodeNumber: Hashable, Comparable, Sendable {
+        public let season: Int
+        public let episode: Int
+
+        public static func < (a: Self, b: Self) -> Bool { (a.season, a.episode) < (b.season, b.episode) }
+    }
+
+    /// "The.White.Lotus.S01E02..." → season 1, episode 2. Also "1x02".
+    public static func episodeNumber(_ fileName: String) -> EpisodeNumber? {
         let patterns = [#"[Ss](\d{1,2})[ ._-]?[Ee](\d{1,3})"#, #"(?<!\d)(\d{1,2})x(\d{2,3})(?!\d)"#]
         for p in patterns {
             guard let regex = try? NSRegularExpression(pattern: p),
@@ -130,8 +138,31 @@ extension Torrent {
                   let s = Range(m.range(at: 1), in: fileName), let e = Range(m.range(at: 2), in: fileName),
                   let season = Int(fileName[s]), let episode = Int(fileName[e])
             else { continue }
-            return "S\(season) · E\(episode)"
+            return EpisodeNumber(season: season, episode: episode)
         }
         return nil
+    }
+
+    /// "S1 · E2".
+    public static func episodeLabel(_ fileName: String) -> String? {
+        episodeNumber(fileName).map { "S\($0.season) · E\($0.episode)" }
+    }
+
+    /// What the release is, from its name and file names: "4K", "Dolby Vision", "HDR10", "Atmos".
+    public var qualityBadges: [String] { Self.qualityBadges(in: [title] + files.map(\.name)) }
+
+    public static func qualityBadges(in names: [String]) -> [String] {
+        let text = names.joined(separator: " ")
+        func has(_ pattern: String) -> Bool {
+            text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
+        }
+        var badges: [String] = []
+        if has(#"2160p|\b4K\b|\bUHD\b"#) { badges.append("4K") }
+        else if has(#"1080[pi]"#) { badges.append("HD") }
+        if has(#"dolby[ ._-]?vision|(?<![a-z])DV(?![a-z])|(?<![a-z])DVP[5-8](?!\d)|\bDoVi\b"#) { badges.append("Dolby Vision") }
+        if has(#"HDR10\+|HDR10Plus"#) { badges.append("HDR10+") }
+        else if has(#"(?<![a-z])HDR"#) { badges.append("HDR") }
+        if has(#"atmos"#) { badges.append("Atmos") }
+        return badges
     }
 }

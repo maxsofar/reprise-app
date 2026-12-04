@@ -2,37 +2,65 @@ import PlayerCore
 import PlayerShared
 import SwiftUI
 
-enum SidebarItem: Hashable {
-    case continueWatching
-    case library
-    case torrent(String)
-}
-
+/// The library: a sidebar like the TV app's, with artwork-first pages beside it.
 struct LibraryView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
 
-    @State private var selection: SidebarItem? = .continueWatching
+    @SceneStorage("section") private var section = LibrarySection.home
+    @AppStorage("showsSidebar") private var showsSidebar = true
+    @State private var path = NavigationPath()
+    @State private var query = ""
     @State private var showingAdd = false
     @State private var showingOpenURL = false
+    @State private var sidebarWidth: CGFloat = 0
+
+    private var columns: Binding<NavigationSplitViewVisibility> {
+        Binding(get: { showsSidebar ? .all : .detailOnly },
+                set: { showsSidebar = $0 != .detailOnly })
+    }
+
+    private var selection: Binding<LibrarySection?> {
+        Binding(get: { section }, set: { if let s = $0 { section = s } })
+    }
 
     var body: some View {
-        NavigationSplitView {
-            sidebar
-                .navigationSplitViewColumnWidth(min: 240, ideal: 300)
+        NavigationSplitView(columnVisibility: columns) {
+            List(selection: selection) {
+                row(.search)
+                row(.home)
+                Section("Library") {
+                    row(.shows)
+                    row(.movies)
+                }
+            }
+            .environment(\.sidebarRowSize, .large)
+            .safeAreaPadding(.top, 14)
+            .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 300)
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { sidebarWidth = $0 }
         } detail: {
-            detail
+            NavigationStack(path: $path) {
+                root
+                    .titleDestinations()
+                    .libraryChrome()
+            }
+            .environment(\.sidebarCover, showsSidebar ? sidebarWidth : 0)
         }
         .toolbar {
-            ToolbarItemGroup {
+            ToolbarItemGroup(placement: .primaryAction) {
+                StatusWarning { openSettings() }
                 Button { showingAdd = true } label: { Label("Add Torrent", systemImage: "plus") }
                     .disabled(!model.isConfigured)
                 Button { Task { await model.refresh() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                     .disabled(!model.isConfigured || model.isRefreshing)
             }
         }
+        .onChange(of: section) { path = NavigationPath() }
+        .environment(\.play, PlayAction { openWindow(id: "player", value: $0) })
+        .preferredColorScheme(.dark)
         .sheet(isPresented: $showingAdd) { AddTorrentSheet() }
-        .sheet(isPresented: $showingOpenURL) { OpenURLSheet { play($0) } }
+        .sheet(isPresented: $showingOpenURL) { OpenURLSheet { openWindow(id: "player", value: $0) } }
         .onReceive(NotificationCenter.default.publisher(for: .showOpenURL)) { _ in showingOpenURL = true }
         .task { await model.refresh() }
         .overlay(alignment: .bottom) {
@@ -43,203 +71,47 @@ struct LibraryView: View {
         }
     }
 
-    // MARK: Sidebar
+    private static let order: [LibrarySection] = [.search, .home, .shows, .movies]
 
-    private var sidebar: some View {
-        List(selection: $selection) {
-            Label("Continue Watching", systemImage: "play.circle")
-                .tag(SidebarItem.continueWatching)
-            Label("Library", systemImage: "square.grid.2x2")
-                .tag(SidebarItem.library)
-
-            Section("TorrServer") {
-                if !model.isConfigured {
-                    SettingsLink { Label("Connect to server…", systemImage: "server.rack") }
-                        .buttonStyle(.link)
-                } else if model.torrents.isEmpty && !model.isRefreshing {
-                    Text("No torrents").foregroundStyle(.secondary)
-                }
-                ForEach(model.torrents) { torrent in
-                    TorrentRow(torrent: torrent)
-                        .tag(SidebarItem.torrent(torrent.hash))
-                        .contextMenu {
-                            Button("Remove from TorrServer", role: .destructive) {
-                                Task { await model.remove(torrent) }
-                            }
-                        }
-                }
+    /// A sidebar row; ⌘1–⌘4 in the order they appear.
+    private func row(_ s: LibrarySection) -> some View {
+        Label(s.title, systemImage: s.systemImage)
+            .tag(s)
+            .background {
+                Button("") { section = s }
+                    .keyboardShortcut(KeyEquivalent(Character("\(Self.order.firstIndex(of: s)! + 1)")), modifiers: .command)
+                    .hidden()
             }
-        }
-        .overlay {
-            if model.isRefreshing && model.torrents.isEmpty { ProgressView() }
-        }
     }
 
-    // MARK: Detail
-
-    @ViewBuilder private var detail: some View {
-        switch selection {
-        case let .torrent(hash):
-            if let torrent = model.torrents.first(where: { $0.hash == hash }) {
-                TorrentDetail(torrent: torrent, play: play)
-                    .id(hash)
+    @ViewBuilder private var root: some View {
+        switch section {
+        case .shows: BrowseView(kind: .shows)
+        case .movies: BrowseView(kind: .movies)
+        case .search:
+            SearchView(query: query)
+                .searchable(text: $query, placement: .toolbar, prompt: "Shows and movies")
+        case .home:
+            if model.isConfigured || !model.torrents.isEmpty {
+                HomeView()
             } else {
-                ContentUnavailableView("Torrent not found", systemImage: "questionmark.folder")
-            }
-        case .library:
-            PosterGrid(torrents: model.torrents, minWidth: 150) { selection = .torrent($0.hash) }
-                .navigationTitle("Library")
-        default:
-            ContinueWatchingView(play: play)
-        }
-    }
-
-    private func play(_ request: PlayRequest) {
-        openWindow(id: "player", value: request)
-    }
-}
-
-// MARK: - Rows & detail views
-
-private struct TorrentRow: View {
-    let torrent: Torrent
-
-    var body: some View {
-        TitleRow(info: torrent.info, detail: torrent.torrentSize.flatMap {
-            $0 > 0 ? ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) : nil
-        })
-    }
-}
-
-private struct TorrentDetail: View {
-    @Environment(AppModel.self) private var model
-    let torrent: Torrent
-    let play: (PlayRequest) -> Void
-
-    @State private var showAllFiles = false
-
-    var body: some View {
-        let all = model.files(for: torrent)
-        let files = showAllFiles ? all : all.filter(\.isVideo)
-
-        List {
-            Section {
-                TitleHeader(info: torrent.info)
-                    .listRowInsets(EdgeInsets())
-            }
-            Section {
-                if files.isEmpty {
-                    if model.loadingDetails.contains(torrent.hash) {
-                        HStack { ProgressView().controlSize(.small); Text("Getting torrent info from peers…") }
-                            .foregroundStyle(.secondary)
-                    } else {
-                        Text(all.isEmpty ? "No files reported yet." : "No video files.")
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                ForEach(files) { file in
-                    FileRow(file: file, progress: model.progress(for: source(file))) {
-                        play(model.playRequest(torrent: torrent, file: file))
-                    }
-                }
-            } header: {
-                HStack {
-                    Text(files.count == 1 ? "1 file" : "\(files.count) files").textCase(nil)
-                    Spacer()
-                    Toggle("Show all files", isOn: $showAllFiles)
-                        .toggleStyle(.checkbox)
-                        .textCase(nil)
+                ContentUnavailableView {
+                    Label("Connect to TorrServer", systemImage: "server.rack")
+                } description: {
+                    Text("Point Player at your TorrServer and your library shows up here.")
+                } actions: {
+                    SettingsLink { Text("Open Settings…") }
                 }
             }
         }
-        .navigationTitle(torrent.info.title)
-        // `list` omits file stats for stored torrents; activating loads them from peers.
-        .task { await model.loadDetails(for: torrent.hash) }
-    }
-
-    private func source(_ file: TorrentFile) -> MediaSource {
-        .torrent(hash: torrent.hash, fileIndex: file.id)
     }
 }
 
-private struct FileRow: View {
-    let file: TorrentFile
-    let progress: PlaybackProgress?
-    let play: () -> Void
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: file.isVideo ? "film" : "doc")
-                .foregroundStyle(.secondary)
-                .frame(width: 20)
-            VStack(alignment: .leading, spacing: 3) {
-                if let episode = Torrent.episodeLabel(file.name) {
-                    Text(episode).font(.headline)
-                }
-                Text(file.name).lineLimit(1).truncationMode(.middle)
-                HStack(spacing: 8) {
-                    Text(file.fileExtension.uppercased())
-                    Text(ByteCountFormatter.string(fromByteCount: file.length, countStyle: .file))
-                    if let progress {
-                        Text("\(formatTime(progress.position)) of \(formatTime(progress.duration)) · \(progress.deviceName)")
-                    }
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                if let progress {
-                    ProgressView(value: progress.fraction).controlSize(.mini)
-                }
-            }
-            Spacer()
-            if file.isVideo {
-                Button(progress == nil ? "Play" : "Resume", action: play)
-            }
-        }
-        .padding(.vertical, 3)
-        .contentShape(Rectangle())
-        .onTapGesture(count: 2) { if file.isVideo { play() } }
-    }
-}
-
-private struct ContinueWatchingView: View {
-    @Environment(AppModel.self) private var model
-    let play: (PlayRequest) -> Void
-
-    var body: some View {
-        Group {
-            if model.upNext.isEmpty {
-                ContentUnavailableView("Nothing in progress",
-                                       systemImage: "play.circle",
-                                       description: Text("Videos you stop partway through show up here."))
-            } else {
-                List(model.upNext) { item in
-                    let info = model.titleInfo(for: item)
-                    HStack(spacing: 12) {
-                        PosterImage(url: info?.posterURL, cornerRadius: 4).frame(width: 44)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(info?.title ?? item.record.collectionTitle ?? item.fileName).font(.headline).lineLimit(1)
-                            Text(item.episodeLine)
-                                .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                            ProgressView(value: item.fraction).controlSize(.mini)
-                            Text(item.statusLine)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button(item.isNextEpisode ? "Play" : "Resume") {
-                            play(model.playRequest(for: item))
-                        }
-                    }
-                    .padding(.vertical, 3)
-                    .contextMenu {
-                        Button("Remove from Continue Watching") { Task { await model.forget(item) } }
-                    }
-                }
-            }
-        }
-        .navigationTitle("Continue Watching")
-        .navigationSubtitle(model.syncConfig == nil ? "" : model.syncState.description)
-        .task { await model.refreshContinueWatching() }
+private extension View {
+    /// Pages run under the toolbar, with no window title on top of the artwork.
+    func libraryChrome() -> some View {
+        toolbarBackground(.hidden, for: .windowToolbar)
+            .navigationTitle("")
     }
 }
 
