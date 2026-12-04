@@ -1,0 +1,9 @@
+.build/
+build/
+.swiftpm/
+*.xcodeproj/xcuserdata/
+.DS_Store
+scripts/testmedia/
+vendor/
+Frameworks/CFFmpeg.xcframework/
+*.xcodeproj/project.xcworkspace/xcuserdata/

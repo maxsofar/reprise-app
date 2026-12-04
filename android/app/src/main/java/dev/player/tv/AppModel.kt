@@ -1,0 +1,264 @@
+package dev.player.tv
+
+import android.content.Context
+import android.os.Build
+import android.provider.Settings
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import dev.player.tv.data.DiscoveredServer
+import dev.player.tv.data.MediaSource
+import dev.player.tv.data.PlaybackProgress
+import dev.player.tv.data.ProgressRepository
+import dev.player.tv.data.ServerDiscovery
+import dev.player.tv.data.SyncClient
+import dev.player.tv.data.SyncServerConfig
+import dev.player.tv.data.SyncState
+import dev.player.tv.data.Torrent
+import dev.player.tv.data.TorrServerClient
+import dev.player.tv.data.TorrServerConfig
+import dev.player.tv.data.TorrentFile
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
+import java.util.UUID
+
+/** What to play, passed from the library to the player. */
+data class PlayRequest(val source: MediaSource, val fileName: String, val collectionTitle: String? = null)
+
+/**
+ * App-wide state, shared by every screen (the Android counterpart of PlayerShared's AppModel).
+ * Lives as long as the process; Compose reads its fields directly.
+ */
+class AppModel private constructor(context: Context) {
+    companion object {
+        const val DEFAULT_SYNC_PORT = 8095
+
+        @Volatile private var instance: AppModel? = null
+        fun get(context: Context): AppModel =
+            instance ?: synchronized(this) { instance ?: AppModel(context.applicationContext).also { instance = it } }
+    }
+
+    // Settings live in app-private storage. Android TV has no per-user keychain like Apple's;
+    // the TorrServer password and sync token are only readable by this app.
+    private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private val scope = MainScope()
+
+    var serverAddress by mutableStateOf(prefs.getString("serverAddress", "") ?: "")
+        private set
+    var username by mutableStateOf(prefs.getString("username", "") ?: "")
+        private set
+    private var password = prefs.getString("password", "") ?: ""
+
+    var torrents by mutableStateOf<List<Torrent>>(emptyList())
+        private set
+    val details = mutableStateMapOf<String, Torrent>()
+    var loadingDetails by mutableStateOf<Set<String>>(emptySet())
+        private set
+    var isRefreshing by mutableStateOf(false)
+        private set
+    var errorMessage by mutableStateOf<String?>(null)
+    var serverVersion by mutableStateOf<String?>(null)
+        private set
+    var continueWatching by mutableStateOf<List<PlaybackProgress>>(emptyList())
+        private set
+
+    val store = ProgressRepository(File(context.filesDir, "progress"))
+    var syncAddress by mutableStateOf(prefs.getString("syncAddress", "") ?: "")
+        private set
+    private var syncToken = prefs.getString("syncToken", "") ?: ""
+    var syncState by mutableStateOf<SyncState>(SyncState.Off)
+        private set
+
+    val deviceID: String = prefs.getString("deviceID", null)
+        ?: UUID.randomUUID().toString().uppercase().also { prefs.edit().putString("deviceID", it).apply() }
+    val deviceName: String = Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME)
+        ?.takeIf { it.isNotBlank() } ?: Build.MODEL
+
+    init {
+        scope.launch { store.syncState.collect { syncState = it } }
+        scope.launch { store.changes.collect { refreshContinueWatching() } }
+        scope.launch {
+            store.configure(syncConfig)
+            refreshContinueWatching()
+        }
+    }
+
+    // Finding servers
+
+    /** Servers found by the last network scan, in the order they answered. */
+    var discovered by mutableStateOf<List<DiscoveredServer>>(emptyList())
+        private set
+    var isScanning by mutableStateOf(false)
+        private set
+    /** A scan has finished since launch, so "nothing found" can be told apart from "not looked". */
+    var hasScanned by mutableStateOf(false)
+        private set
+
+    /** Looks for TorrServer and player-sync on the TV's network; returns what it found. */
+    suspend fun scanNetwork(): List<DiscoveredServer> {
+        if (isScanning) return discovered
+        isScanning = true
+        discovered = emptyList()
+        try {
+            ServerDiscovery.scan().collect { if (it !in discovered) discovered = discovered + it }
+        } finally {
+            isScanning = false
+            hasScanned = true
+        }
+        return discovered
+    }
+
+    // TorrServer
+
+    val config: TorrServerConfig?
+        get() = TorrServerConfig.normalizedUrl(serverAddress)?.let { TorrServerConfig(it, username, password) }
+
+    /** For the settings screen: an empty password field keeps the saved one. */
+    fun currentPassword(): String = password
+
+    val client: TorrServerClient? get() = config?.let(::TorrServerClient)
+
+    val isConfigured: Boolean get() = config != null
+
+    /** Tests the connection first; only saves settings that work. Returns the server version. */
+    suspend fun updateServer(address: String, username: String, password: String): String {
+        val url = TorrServerConfig.normalizedUrl(address)
+            ?: throw IllegalArgumentException("Enter an address like 192.168.1.10:8090")
+        val version = TorrServerClient(TorrServerConfig(url, username, password)).echo()
+        serverAddress = address.trim()
+        this.username = username
+        this.password = password
+        prefs.edit().putString("serverAddress", serverAddress).putString("username", username)
+            .putString("password", password).apply()
+        serverVersion = version
+        details.clear()
+        refresh()
+        return version
+    }
+
+    suspend fun refresh() {
+        val client = client ?: return
+        isRefreshing = true
+        try {
+            if (serverVersion == null) serverVersion = runCatching { client.echo() }.getOrNull()
+            torrents = client.list().sortedByDescending { it.timestamp ?: 0 }
+            errorMessage = null
+        } catch (e: Exception) {
+            errorMessage = "Can't reach TorrServer: ${e.message ?: e.javaClass.simpleName}"
+        } finally {
+            isRefreshing = false
+        }
+        refreshContinueWatching()
+    }
+
+    suspend fun loadDetails(hash: String) {
+        val client = client ?: return
+        if (hash in loadingDetails) return
+        loadingDetails = loadingDetails + hash
+        try {
+            // Stored-only torrents need waking before the server knows their files.
+            details[hash] = client.activate(hash)
+        } catch (e: Exception) {
+            errorMessage = "Couldn't load files: ${e.message}"
+        } finally {
+            loadingDetails = loadingDetails - hash
+        }
+    }
+
+    fun files(torrent: Torrent): List<TorrentFile> =
+        (details[torrent.hash]?.files ?: torrent.files).sortedWith { a, b -> naturalCompare(a.path, b.path) }
+
+    fun torrent(hash: String): Torrent? = details[hash] ?: torrents.firstOrNull { it.hash == hash }
+
+    suspend fun remove(torrent: Torrent) {
+        val client = client ?: return
+        try {
+            client.remove(torrent.hash)
+            refresh()
+        } catch (e: Exception) {
+            errorMessage = "Couldn't remove torrent: ${e.message}"
+        }
+    }
+
+    // Progress sync
+
+    val syncConfig: SyncServerConfig?
+        get() = TorrServerConfig.normalizedUrl(syncAddress, DEFAULT_SYNC_PORT)
+            ?.let { SyncServerConfig(it, syncToken.ifEmpty { null }) }
+
+    /** Checks the server answers before saving. An empty address turns sync off. */
+    suspend fun updateSync(address: String, token: String) {
+        val trimmed = address.trim()
+        if (trimmed.isNotEmpty()) {
+            val url = TorrServerConfig.normalizedUrl(trimmed, DEFAULT_SYNC_PORT)
+                ?: throw IllegalArgumentException("Enter an address like 192.168.1.10:8095")
+            SyncClient(SyncServerConfig(url, token.ifEmpty { null })).health()
+        }
+        syncAddress = trimmed
+        syncToken = token
+        prefs.edit().putString("syncAddress", trimmed).putString("syncToken", token).apply()
+        store.configure(syncConfig)
+        store.startLive()
+        syncNow()
+    }
+
+    fun currentSyncToken(): String = syncToken
+
+    fun startLiveSync() = store.startLive()
+    fun stopLiveSync() = store.stopLive()
+
+    suspend fun syncNow() {
+        syncState = store.syncNow()
+        refreshContinueWatching()
+    }
+
+    /** Fetch the latest position from other devices, but never hold up playback for long. */
+    suspend fun syncBeforePlay() {
+        if (syncConfig == null) return
+        withTimeoutOrNull(2_500) { store.syncNow() }
+    }
+
+    /** Called by the player. Runs in the app scope so a save made while the player closes still lands. */
+    fun saveProgress(progress: PlaybackProgress) {
+        scope.launch {
+            store.save(progress)
+            refreshContinueWatching()
+        }
+    }
+
+    suspend fun refreshContinueWatching() {
+        continueWatching = store.recent(30).filter { it.isResumable }
+    }
+
+    fun progress(source: MediaSource): PlaybackProgress? = continueWatching.firstOrNull { it.key == source.key }
+
+    suspend fun forget(progress: PlaybackProgress) {
+        store.remove(progress.key)
+        refreshContinueWatching()
+    }
+
+    fun playRequest(torrent: Torrent, file: TorrentFile) =
+        PlayRequest(MediaSource.TorrentItem(torrent.hash, file.id), file.name, torrent.title)
+
+    fun playRequest(progress: PlaybackProgress) =
+        PlayRequest(progress.source, progress.title, progress.collectionTitle)
+}
+
+/** "Episode 2" before "Episode 10", like Finder's sort. */
+fun naturalCompare(a: String, b: String): Int {
+    val re = Regex("\\d+|\\D+")
+    val pa = re.findAll(a.lowercase()).map { it.value }.toList()
+    val pb = re.findAll(b.lowercase()).map { it.value }.toList()
+    for (i in 0 until minOf(pa.size, pb.size)) {
+        val x = pa[i]
+        val y = pb[i]
+        val c = if (x[0].isDigit() && y[0].isDigit()) {
+            x.trimStart('0').length.compareTo(y.trimStart('0').length).takeIf { it != 0 } ?: x.trimStart('0').compareTo(y.trimStart('0'))
+        } else x.compareTo(y)
+        if (c != 0) return c
+    }
+    return pa.size.compareTo(pb.size)
+}

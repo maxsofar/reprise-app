@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- TorrServer and the sync service usually run on the home network over plain HTTP, at
+     whatever address the user enters, so cleartext can't be limited to known domains. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

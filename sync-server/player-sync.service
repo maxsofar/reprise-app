@@ -1,0 +1,16 @@
+[Unit]
+Description=Player progress sync
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# Copy player_sync.py to /opt/player-sync/ first.
+ExecStart=/usr/bin/python3 -u /opt/player-sync/player_sync.py --port 8095 --db /var/lib/player-sync/progress.db
+# Optional: require a token (then enter the same token in each player's settings).
+# Environment=PLAYER_SYNC_TOKEN=change-me
+DynamicUser=yes
+StateDirectory=player-sync
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

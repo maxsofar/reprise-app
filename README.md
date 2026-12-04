@@ -1,0 +1,99 @@
+# Player
+
+A video player for Mac, iPad and Google TV that streams from TorrServer (or any HTTP URL) and syncs
+your position in each video between devices. Torrenting happens on the server; the apps only play
+`/stream` URLs. The apps find TorrServer and the sync service on the local network by themselves.
+
+## Layout
+
+| Path | What it is |
+|---|---|
+| `Sources/PlayerCore` | Platform-neutral code shared by the Mac and iPad apps: TorrServer client, models, progress records and store, LAN discovery |
+| `Sources/RemuxEngine` | Repackages MKV into HLS with fragmented MP4 (fMP4) on the fly, for AVPlayer: native HDR10, Dolby Vision and Atmos, no re-encoding |
+| `Sources/PlayerShared` | App state and player logic shared by the Mac and iPad apps |
+| `Sources/PlayerMac` | SwiftUI macOS app: library, settings, player windows (AVPlayer) |
+| `iPad/` | iPadOS app (Xcode project using this package) |
+| `android/` | Google TV app (Kotlin, Compose for TV, Media3); see [android/README.md](android/README.md) |
+| `Frameworks/CFFmpeg.xcframework` | Minimal LGPL FFmpeg for macOS and iPadOS, built by `scripts/build-ffmpeg.sh` (not in git) |
+| `Tests/PlayerCoreTests` | Unit tests for the client, address parsing and progress rules |
+| `sync-server/` | Self-hosted progress sync service (one Python file, SQLite), plus Docker and systemd setup |
+| `scripts/build-app.sh` | Builds `build/Player.app` (Info.plist allows plain-HTTP LAN servers) |
+| `scripts/mock_torrserver.py` | Fake TorrServer serving local files, for testing without a real server |
+
+## Build
+
+FFmpeg is built once from source; the compiled framework is not checked in:
+
+```bash
+mkdir -p vendor/download && curl -L -o vendor/download/ffmpeg-9.0.1.tar.xz https://ffmpeg.org/releases/ffmpeg-9.0.1.tar.xz
+```
+
+```bash
+scripts/build-ffmpeg.sh
+```
+
+Mac app:
+
+```bash
+./scripts/build-app.sh && open build/Player.app
+```
+
+iPad app: open `iPad/PlayerPad.xcodeproj` in Xcode and run on an iPad.
+
+Open **Settings** (⌘,), enter the TorrServer address (e.g. `192.168.1.10`, which means port 8090), and click Connect.
+**File → Open Stream URL…** (⌘U) plays any HTTP URL.
+
+Tests: `swift test`.
+End-to-end check on a real file or stream (Dolby Vision expected):
+
+```bash
+PLAYER_DV_SAMPLE="http://<server>:8090/stream/x.mkv?link=<hash>&index=1&play" swift test --filter dolbyVision
+```
+
+Fake server with generated test media:
+
+```bash
+python3 scripts/mock_torrserver.py --media scripts/testmedia --port 8091 --delay 1.5
+```
+
+## How it works
+
+- **Library:** `POST /torrents {"action":"list"}`. Opening a torrent calls `get` to fetch its file list.
+- **Playback:** `GET /stream/<file name>?link=<hash>&index=<n>&play`, played by AVPlayer. Basic auth is sent as a header.
+  While the stream warms up, the window shows TorrServer's peers and buffer status.
+- **Progress:** the key is `torrent:<infohash>:<file index>`, which doesn't depend on the server address, so it matches on every device.
+  Progress is saved every 10 s, on pause and on close. When two devices disagree, the most recent write wins.
+  A video counts as resumable after 30 s and finished at 95%, and resuming starts 5 s early.
+- **Storage:** `~/Library/Application Support/Player/progress.json` is the local cache, so the app works offline.
+- **Sync:** `SyncingProgressStore` sends saves to the [sync service](sync-server/README.md) and queues them while offline.
+  It keeps a long-poll open, so a save on one device shows up on the others within about a second.
+  Removing an item from Continue Watching syncs too, as a deletion marker. Before resuming a video, the player fetches the
+  latest position, waiting at most 2.5 s. It also syncs again whenever the app comes to the foreground.
+
+## Remux engine (MKV → HLS)
+
+AVPlayer can't open MKV files, but it can decode the HEVC/Dolby Vision video and AC-3/E-AC-3/Atmos audio inside them.
+For any file that isn't MP4 or MOV, the player:
+
+1. Opens the stream with libavformat. Matroska's Cues index gives every keyframe position, and segments of about 4 s are planned on those boundaries.
+2. Serves an HLS VOD playlist from `127.0.0.1`. There is one video playlist plus one audio rendition per supported track, named from the
+   MKV track titles, so AVPlayer's audio menu lists every dub. Each text subtitle track (SRT, ASS/SSA, WebVTT, mov_text) also becomes a
+   WebVTT rendition. Forced tracks are flagged `FORCED=YES`, so AVPlayer shows them automatically.
+3. Builds each segment on request by seeking to its keyframe and copying packets, then prefetches the next segment.
+   - **Init segment** (`moov`): written by FFmpeg's MP4 muxer, which produces `hvc1` + `hvcC` + `dvvC` for Dolby Vision and `ec-3` + `dec3` for Atmos.
+   - **Fragments** (`moof`/`mdat`): written by `FragmentedMP4.swift`. Decode times are rebuilt from presentation times, since Matroska
+     stores only presentation times, and audio is snapped to its frame grid so segments join without gaps.
+
+How Dolby Vision is handled:
+- **Profile 8.x:** played as `hvc1` with `SUPPLEMENTAL-CODECS="dvh1.08.LL/db1p"`. Dolby Vision displays get Dolby Vision; other displays get HDR10.
+- **Profile 5:** played as `dvh1`.
+- **Profile 7** (UHD Blu-ray): Apple can't decode it, so the HDR10 base layer is played instead.
+
+## Not done yet
+
+- **Bitmap subtitles** (PGS from Blu-ray, VobSub) are listed as unsupported. They would need OCR, or drawing them as images.
+- **ASS styling** beyond italic, bold and underline (positions, colours, karaoke) is dropped, and the text shows as plain subtitles.
+- **A subtitle cue that starts before a seek point** isn't shown until the next cue starts.
+- **DTS / TrueHD audio:** these tracks are skipped and listed in the player's info badge. They need decoding to PCM, or libmpv as a second engine.
+- **Files without a keyframe index** (some MKVs, AVI, MPEG-TS) can't be segmented yet.
+- **Starting at the resume point:** resuming currently loads segment 0 first and then seeks. `EXT-X-START` would avoid that.
