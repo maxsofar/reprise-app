@@ -20,10 +20,14 @@ public struct PlaybackProgress: Codable, Hashable, Identifiable, Sendable {
     /// The episode after this one in the same torrent, so any device can offer it once this one is
     /// finished without first fetching the torrent's file list.
     public var next: NextEpisode?
+    /// Audio and subtitle tracks chosen while watching, for the next episodes of the show.
+    public var audio: TrackPick?
+    public var subtitles: TrackPick?
 
     public init(source: MediaSource, title: String, collectionTitle: String? = nil,
                 position: Double, duration: Double, updatedAt: Date = Date(),
-                deviceID: String, deviceName: String, deleted: Bool = false, next: NextEpisode? = nil) {
+                deviceID: String, deviceName: String, deleted: Bool = false, next: NextEpisode? = nil,
+                audio: TrackPick? = nil, subtitles: TrackPick? = nil) {
         self.key = source.key
         self.source = source
         self.title = title
@@ -35,10 +39,12 @@ public struct PlaybackProgress: Codable, Hashable, Identifiable, Sendable {
         self.deviceName = deviceName
         self.deleted = deleted
         self.next = next
+        self.audio = audio
+        self.subtitles = subtitles
     }
 
     enum CodingKeys: String, CodingKey {
-        case key, source, title, collectionTitle, position, duration, updatedAt, deviceID, deviceName, deleted, next
+        case key, source, title, collectionTitle, position, duration, updatedAt, deviceID, deviceName, deleted, next, audio, subtitles
     }
 
     public init(from decoder: Decoder) throws {
@@ -54,6 +60,8 @@ public struct PlaybackProgress: Codable, Hashable, Identifiable, Sendable {
         deviceName = try c.decode(String.self, forKey: .deviceName)
         deleted = try c.decodeIfPresent(Bool.self, forKey: .deleted) ?? false
         next = try c.decodeIfPresent(NextEpisode.self, forKey: .next)
+        audio = try c.decodeIfPresent(TrackPick.self, forKey: .audio)
+        subtitles = try c.decodeIfPresent(TrackPick.self, forKey: .subtitles)
     }
 
     public var fraction: Double { duration > 0 ? min(max(position / duration, 0), 1) : 0 }

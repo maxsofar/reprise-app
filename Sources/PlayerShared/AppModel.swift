@@ -41,6 +41,8 @@ public final class AppModel {
     public var continueWatching: [PlaybackProgress] = []
     /// Continue Watching cards: one per show or film, moving on to the next episode.
     public var upNext: [UpNextItem] = []
+    /// Every saved position, newest first: for the tracks chosen earlier in a show.
+    public private(set) var progressRecords: [PlaybackProgress] = []
 
     public let store: SyncingProgressStore
     public private(set) var syncAddress: String
@@ -66,6 +68,8 @@ public final class AppModel {
                                      stateURL: SyncingProgressStore.defaultStateURL())
         syncAddress = defaults.string(forKey: "syncAddress") ?? ""
         syncToken = Keychain.password(account: "token", service: Keychain.syncServer) ?? ""
+        audioLanguage = defaults.string(forKey: "audioLanguage")
+        subtitleLanguage = defaults.string(forKey: "subtitleLanguage")
         Task { await startSync() }
     }
 
@@ -123,6 +127,18 @@ public final class AppModel {
     public func syncNow() async {
         syncState = await store.syncNow()
         await refreshContinueWatching()
+    }
+
+    // MARK: Languages
+
+    /// Audio language to pick when a file has it (ISO 639-1); nil plays the file's default track.
+    public var audioLanguage: String? {
+        didSet { defaults.set(audioLanguage, forKey: "audioLanguage") }
+    }
+    /// Subtitles to show when a file has them (ISO 639-1); nil shows none (forced subtitles still
+    /// appear, as the player decides).
+    public var subtitleLanguage: String? {
+        didSet { defaults.set(subtitleLanguage, forKey: "subtitleLanguage") }
     }
 
     // MARK: Finding servers
@@ -213,6 +229,7 @@ public final class AppModel {
 
     public func refreshContinueWatching() async {
         let records = (try? await store.recent(limit: 2000)) ?? []
+        progressRecords = records
         continueWatching = records.filter(\.isResumable)
         upNext = UpNext.items(from: records)
     }

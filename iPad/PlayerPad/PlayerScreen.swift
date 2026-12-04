@@ -96,6 +96,16 @@ private struct PlayerContent: View {
                 .padding(.bottom, 110)
         }
         .animation(.easeInOut, value: controller.nextPrompt == nil)
+        .overlay(alignment: .topTrailing) {
+            // AVKit's menu shows only languages; this one names every dub. Pause to reach it.
+            if controller.isPaused, controller.phase == .playing {
+                TrackMenuButton(controller: controller)
+                    .padding(.top, 76)
+                    .padding(.trailing, 24)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut, value: controller.isPaused)
         .overlay(alignment: .bottom) {
             if let notice = controller.resumeNotice {
                 HStack(spacing: 14) {

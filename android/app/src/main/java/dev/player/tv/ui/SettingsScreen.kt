@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -26,11 +28,14 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Button
+import androidx.tv.material3.ExperimentalTvMaterial3Api
+import androidx.tv.material3.FilterChip
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
 import dev.player.tv.AppModel
 import dev.player.tv.data.DiscoveredServer
+import dev.player.tv.data.Languages
 import kotlinx.coroutines.launch
 
 private sealed interface Status {
@@ -162,7 +167,37 @@ fun SettingsScreen(model: AppModel, onDone: () -> Unit) {
             }
         }
 
+        item { Text("Languages", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 12.dp)) }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                LanguageRow("Audio", "Automatic", model.audioLanguage, model::updateAudioLanguage)
+                LanguageRow("Subtitles", "Off", model.subtitleLanguage, model::updateSubtitleLanguage)
+                Text(
+                    "Used when a file has a track in that language. Automatic plays the TV's language when the file has it, " +
+                        "otherwise the file's default.",
+                    color = AppColors.secondaryText, style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+
         item { Text("This device: ${model.deviceName}", color = AppColors.secondaryText, modifier = Modifier.padding(top = 12.dp)) }
+    }
+}
+
+/** A row of language chips; the first one means "none chosen". */
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun LanguageRow(label: String, noneLabel: String, selected: String?, onSelect: (String?) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = AppColors.secondaryText)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
+            item {
+                FilterChip(selected = selected == null, onClick = { onSelect(null) }) { Text(noneLabel) }
+            }
+            items(Languages.codes) { code ->
+                FilterChip(selected = selected == code, onClick = { onSelect(code) }) { Text(Languages.name(code)) }
+            }
+        }
     }
 }
 

@@ -55,6 +55,23 @@ class AppModel private constructor(context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private val scope = MainScope()
 
+    /** Audio language to pick when a file has it (ISO 639-1); null: the TV's language, else the file's default. */
+    var audioLanguage by mutableStateOf(prefs.getString("audioLanguage", null))
+        private set
+    /** Subtitles to show when a file has them (ISO 639-1); null: none, apart from forced ones. */
+    var subtitleLanguage by mutableStateOf(prefs.getString("subtitleLanguage", null))
+        private set
+
+    fun updateAudioLanguage(code: String?) {
+        audioLanguage = code
+        prefs.edit().putString("audioLanguage", code).apply()
+    }
+
+    fun updateSubtitleLanguage(code: String?) {
+        subtitleLanguage = code
+        prefs.edit().putString("subtitleLanguage", code).apply()
+    }
+
     var serverAddress by mutableStateOf(prefs.getString("serverAddress", "") ?: "")
         private set
     var username by mutableStateOf(prefs.getString("username", "") ?: "")
@@ -75,6 +92,9 @@ class AppModel private constructor(context: Context) {
     var continueWatching by mutableStateOf<List<PlaybackProgress>>(emptyList())
     /** Continue Watching cards: one per show or film, moving on to the next episode. */
     var upNext by mutableStateOf<List<UpNextItem>>(emptyList())
+        private set
+    /** Every saved position: for the tracks chosen earlier in a show. */
+    var progressRecords: List<PlaybackProgress> = emptyList()
         private set
 
     val store = ProgressRepository(File(context.filesDir, "progress"))
@@ -247,6 +267,7 @@ class AppModel private constructor(context: Context) {
 
     suspend fun refreshContinueWatching() {
         val records = store.recent(2000)
+        progressRecords = records
         continueWatching = records.filter { it.isResumable }
         upNext = UpNext.items(records)
     }

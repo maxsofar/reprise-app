@@ -30,6 +30,9 @@ struct PlayerMacApp: App {
             CommandGroup(after: .newItem) {
                 OpenURLCommand()
             }
+            CommandMenu("Tracks") {
+                TrackCommands()
+            }
         }
 
         WindowGroup("Now Playing", id: "player", for: PlayRequest.self) { $request in
@@ -44,6 +47,19 @@ struct PlayerMacApp: App {
         Settings {
             SettingsView()
                 .environment(model)
+        }
+    }
+}
+
+/// Audio and subtitle tracks of the focused player window, by full name.
+private struct TrackCommands: View {
+    @FocusedValue(\.player) private var player
+
+    var body: some View {
+        if let player, !player.audioTracks.isEmpty || !player.subtitleTracks.isEmpty {
+            TrackMenuContent(controller: player)
+        } else {
+            Text("No video playing")
         }
     }
 }

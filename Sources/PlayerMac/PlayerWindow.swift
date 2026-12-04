@@ -37,6 +37,7 @@ struct PlayerWindow: View {
             controller = PlayerController(request: next, model: model)
         }
         .onDisappear { controller?.stop() }
+        .focusedSceneValue(\.player, controller)
     }
 }
 
@@ -84,6 +85,14 @@ private struct PlayerContent: View {
                 .padding(.bottom, 80)
         }
         .animation(.easeInOut, value: controller.nextPrompt == nil)
+        .overlay(alignment: .topTrailing) {
+            if controller.isPaused, controller.phase == .playing {
+                TrackMenuButton(controller: controller)
+                    .padding(16)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut, value: controller.isPaused)
         .overlay(alignment: .top) {
             if let notice = controller.resumeNotice {
                 HStack(spacing: 12) {

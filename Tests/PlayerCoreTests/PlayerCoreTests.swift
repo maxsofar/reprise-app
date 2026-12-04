@@ -289,3 +289,53 @@ struct UpNextTests {
         #expect(back.next == r.next)
     }
 }
+
+// MARK: - Track picks
+
+struct TrackPickTests {
+    let tracks: [(title: String?, language: String?)] = [
+        ("Кравец", "ru"), ("LostFilm", "ru"), (nil, "en"), ("Original", "en"),
+    ]
+
+    @Test func sameNameWins() {
+        #expect(TrackPick(title: "lostfilm ", language: "ru").bestMatch(in: tracks) == 1)
+        // Renamed language tag in another release: the name still finds it.
+        #expect(TrackPick(title: "LostFilm", language: "uk").bestMatch(in: tracks) == 1)
+    }
+
+    @Test func fallsBackToLanguage() {
+        #expect(TrackPick(title: "HDRezka", language: "ru").bestMatch(in: tracks) == 0)
+        #expect(TrackPick(title: nil, language: "en").bestMatch(in: tracks) == 2)
+        #expect(TrackPick(title: "HDRezka", language: "fr").bestMatch(in: tracks) == nil)
+        #expect(TrackPick.subtitlesOff.bestMatch(in: tracks) == nil)
+    }
+
+    @Test func rememberedPerShow() {
+        func rec(_ hash: String, _ i: Int, _ minutes: Double, audio: TrackPick?, subs: TrackPick? = nil) -> PlaybackProgress {
+            PlaybackProgress(source: .torrent(hash: hash, fileIndex: i), title: "e\(i)", position: 100, duration: 3000,
+                             updatedAt: Date(timeIntervalSince1970: minutes * 60), deviceID: "d", deviceName: "d",
+                             audio: audio, subtitles: subs)
+        }
+        let records = [
+            rec("a", 1, 0, audio: TrackPick(title: "Кравец", language: "ru"), subs: .subtitlesOff),
+            rec("a", 2, 10, audio: TrackPick(title: "LostFilm", language: "ru")),
+            rec("a", 3, 20, audio: nil),
+            rec("b", 1, 30, audio: TrackPick(title: "Other", language: "en")),
+        ]
+        let picks = TrackPick.remembered(for: .torrent(hash: "A", fileIndex: 4), in: records)
+        #expect(picks.audio?.title == "LostFilm")
+        #expect(picks.subtitles == .subtitlesOff)
+        #expect(TrackPick.remembered(for: .torrent(hash: "c", fileIndex: 1), in: records).audio == nil)
+    }
+
+    @Test func picksSurviveTheServerRoundTrip() throws {
+        let r = PlaybackProgress(source: .torrent(hash: "a", fileIndex: 1), title: "e1", position: 1, duration: 2,
+                                 deviceID: "d", deviceName: "d", audio: TrackPick(title: "LostFilm", language: "ru"),
+                                 subtitles: .subtitlesOff)
+        let back = try ProgressCoding.decoder.decode(PlaybackProgress.self, from: ProgressCoding.encoder.encode(r))
+        #expect(back.audio == r.audio && back.subtitles == r.subtitles)
+        // Older records without picks still load.
+        let old = #"{"key":"torrent:a:1","source":{"torrent":{"hash":"a","fileIndex":1}},"title":"x","position":1,"duration":2,"updatedAt":0,"deviceID":"d","deviceName":"d"}"#
+        #expect(try ProgressCoding.decoder.decode(PlaybackProgress.self, from: Data(old.utf8)).audio == nil)
+    }
+}

@@ -72,6 +72,8 @@ object UpNext {
         return items
     }
 
-    private fun group(r: PlaybackProgress): String =
-        (r.source as? MediaSource.TorrentItem)?.let { "torrent:${it.hash.lowercase()}" } ?: r.key
+    private fun group(r: PlaybackProgress): String = group(r.source)
+
+    fun group(source: MediaSource): String =
+        (source as? MediaSource.TorrentItem)?.let { "torrent:${it.hash.lowercase()}" } ?: source.key
 }

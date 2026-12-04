@@ -161,6 +161,139 @@ public final class PlayerController {
         player.replaceCurrentItem(with: item)
     }
 
+    // MARK: Audio and subtitle tracks
+
+    /// One entry of the Audio or Subtitles menu. `id` is the track's position among AVFoundation's
+    /// options, which follows the playlist's renditions.
+    public struct TrackItem: Identifiable, Hashable, Sendable {
+        public let id: Int
+        public let name: String
+        let title: String?
+        let language: String?
+        let isForced: Bool
+    }
+
+    public private(set) var audioTracks: [TrackItem] = []
+    public private(set) var subtitleTracks: [TrackItem] = []
+    public private(set) var selectedAudio: Int?
+    /// Nil: subtitles off.
+    public private(set) var selectedSubtitle: Int?
+    public private(set) var isPaused = false
+
+    private var audioGroup: AVMediaSelectionGroup?
+    private var legibleGroup: AVMediaSelectionGroup?
+    /// Chosen in this show (now or in an earlier episode); saved with the progress.
+    private var audioPick: TrackPick?
+    private var subtitlePick: TrackPick?
+    private var selectionObserver: NSObjectProtocol?
+
+    /// Builds the menus, then picks tracks: the show's remembered choice, else the language
+    /// setting, else AVPlayer's own (the file's default audio, forced subtitles only).
+    private func setUpTracks(item: AVPlayerItem) {
+        let asset = item.asset
+        Task {
+            audioGroup = try? await asset.loadMediaSelectionGroup(for: .audible)
+            legibleGroup = try? await asset.loadMediaSelectionGroup(for: .legible)
+            guard !stopped else { return }
+            audioTracks = Self.items(audioGroup, labels: mediaInfo?.audio)
+            subtitleTracks = Self.items(legibleGroup, labels: mediaInfo?.subtitles)
+
+            let remembered = TrackPick.remembered(for: request.source, in: model.progressRecords)
+            audioPick = remembered.audio
+            subtitlePick = remembered.subtitles
+
+            let audioKeys = audioTracks.map { (title: $0.title, language: $0.language) }
+            if let i = audioPick?.bestMatch(in: audioKeys)
+                ?? model.audioLanguage.flatMap({ lang in audioTracks.firstIndex { $0.language == lang } }) {
+                select(audio: i)
+            }
+            let full = subtitleTracks.filter { !$0.isForced }
+            if subtitlePick?.off == true {
+                select(subtitle: nil)
+            } else if let i = subtitlePick?.bestMatch(in: subtitleTracks.map { (title: $0.title, language: $0.language) })
+                        ?? model.subtitleLanguage.flatMap({ lang in (full.first { $0.language == lang } ?? subtitleTracks.first { $0.language == lang })?.id }) {
+                select(subtitle: i)
+            }
+            readSelection(of: item)
+            selectionObserver = NotificationCenter.default.addObserver(
+                forName: AVPlayerItem.mediaSelectionDidChangeNotification, object: item, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.selectionChanged(item: item) }
+            }
+        }
+    }
+
+    private static func items(_ group: AVMediaSelectionGroup?, labels: [TrackLabel]?) -> [TrackItem] {
+        guard let group else { return [] }
+        let options = group.options
+        if let labels, labels.count == options.count {
+            return labels.enumerated().map { i, l in
+                TrackItem(id: i, name: l.name, title: l.title, language: l.language, isForced: l.isForced)
+            }
+        }
+        // Not remuxed (MP4/MOV): what AVFoundation knows.
+        return options.enumerated().map { i, o in
+            TrackItem(id: i, name: o.displayName, title: nil,
+                      language: o.locale?.language.languageCode?.identifier,
+                      isForced: o.hasMediaCharacteristic(.containsOnlyForcedSubtitles))
+        }
+    }
+
+    private func select(audio i: Int) {
+        guard let group = audioGroup, group.options.indices.contains(i) else { return }
+        player.currentItem?.select(group.options[i], in: group)
+        selectedAudio = i
+    }
+
+    private func select(subtitle i: Int?) {
+        guard let group = legibleGroup else { return }
+        player.currentItem?.select(i.flatMap { group.options.indices.contains($0) ? group.options[$0] : nil }, in: group)
+        selectedSubtitle = i
+    }
+
+    private func readSelection(of item: AVPlayerItem) {
+        let selection = item.currentMediaSelection
+        if let group = audioGroup {
+            selectedAudio = selection.selectedMediaOption(in: group).flatMap { group.options.firstIndex(of: $0) }
+        }
+        if let group = legibleGroup {
+            selectedSubtitle = selection.selectedMediaOption(in: group).flatMap { group.options.firstIndex(of: $0) }
+        }
+    }
+
+    /// Changes made in AVKit's own menu count as choices too.
+    private func selectionChanged(item: AVPlayerItem) {
+        let audio = selectedAudio, subtitle = selectedSubtitle
+        readSelection(of: item)
+        if selectedAudio != audio, let i = selectedAudio { audioPick = pick(audioTracks[i]) }
+        if selectedSubtitle != subtitle {
+            if let i = selectedSubtitle {
+                // AVPlayer switches forced subtitles on by itself; that isn't a choice.
+                if !subtitleTracks[i].isForced { subtitlePick = pick(subtitleTracks[i]) }
+            } else {
+                subtitlePick = .subtitlesOff
+            }
+        }
+    }
+
+    private func pick(_ t: TrackItem) -> TrackPick { TrackPick(title: t.title, language: t.language) }
+
+    /// From our Audio menu: remembered for the rest of the show.
+    public func chooseAudio(_ i: Int) {
+        guard audioTracks.indices.contains(i) else { return }
+        select(audio: i)
+        audioPick = pick(audioTracks[i])
+        saveProgress(force: true)
+    }
+
+    /// From our Subtitles menu; nil turns them off. Remembered for the rest of the show.
+    public func chooseSubtitle(_ i: Int?) {
+        if let i, !subtitleTracks.indices.contains(i) { return }
+        select(subtitle: i)
+        subtitlePick = i.map { pick(subtitleTracks[$0]) } ?? .subtitlesOff
+        saveProgress(force: true)
+    }
+
     // MARK: Next episode
 
     /// The card shows for the last 2% of an episode: 30 s for a short one, at most a minute.
@@ -238,6 +371,8 @@ public final class PlayerController {
         promptObserver = nil
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         endObserver = nil
+        if let selectionObserver { NotificationCenter.default.removeObserver(selectionObserver) }
+        selectionObserver = nil
         cancelCountdown()
         observations.forEach { $0.invalidate() }
         observations = []
@@ -278,6 +413,7 @@ public final class PlayerController {
                 resumeNotice = "Resumed at \(formatTime(resume.position))\(from)"
                 pendingResume = nil
             }
+            setUpTracks(item: item)
             player.play()
         case .failed:
             statusTask?.cancel()
@@ -288,7 +424,8 @@ public final class PlayerController {
     }
 
     private func timeControlChanged() {
-        if player.timeControlStatus == .paused { saveProgress(force: true) }
+        isPaused = player.timeControlStatus == .paused
+        if isPaused { saveProgress(force: true) }
     }
 
     // MARK: Progress
@@ -305,7 +442,7 @@ public final class PlayerController {
                                         collectionTitle: request.collectionTitle,
                                         position: position, duration: duration,
                                         deviceID: model.deviceID, deviceName: model.deviceName,
-                                        next: next)
+                                        next: next, audio: audioPick, subtitles: subtitlePick)
         let store = model.store
         Task {
             try? await store.save(progress)

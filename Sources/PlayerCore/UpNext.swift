@@ -79,8 +79,10 @@ public enum UpNext {
         return items
     }
 
-    static func group(of r: PlaybackProgress) -> String {
-        if case let .torrent(hash, _) = r.source { return "torrent:\(hash.lowercased())" }
-        return r.key
+    static func group(of r: PlaybackProgress) -> String { group(of: r.source) }
+
+    static func group(of source: MediaSource) -> String {
+        if case let .torrent(hash, _) = source { return "torrent:\(hash.lowercased())" }
+        return source.key
     }
 }

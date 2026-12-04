@@ -2,6 +2,18 @@ import CFFmpeg
 import Foundation
 
 /// What the engine found in the file, for the player UI.
+/// A track as the player's menus show it, in the order of the playlist's renditions (which is
+/// the order of AVFoundation's media selection options).
+public struct TrackLabel: Hashable, Sendable {
+    /// The menu entry, e.g. "LostFilm · Russian (Dolby Digital 5.1)". Unique within its kind.
+    public let name: String
+    /// The track's own name in the file, e.g. "LostFilm".
+    public let title: String?
+    /// BCP 47 / ISO 639-1, e.g. "ru".
+    public let language: String?
+    public let isForced: Bool
+}
+
 public struct MediaSummary: Sendable {
     public let video: String
     public let resolution: String
@@ -13,6 +25,8 @@ public struct MediaSummary: Sendable {
     public let skippedSubtitles: [String]
     public let duration: Double
     public let segmentCount: Int
+    public var audio: [TrackLabel] = []
+    public var subtitles: [TrackLabel] = []
 
     public var headline: String {
         ([video, resolution, dolbyVision ?? dynamicRange]).joined(separator: " · ")
@@ -164,7 +178,9 @@ public final class RemuxSession: @unchecked Sendable {
             subtitleTracks: subtitleRenditions.map { Playlists.subtitleName($0.track) },
             skippedSubtitles: d.skippedSubtitles,
             duration: d.segments.reduce(0) { $0 + $1.duration },
-            segmentCount: d.segments.count)
+            segmentCount: d.segments.count,
+            audio: Playlists.labels(renditions.map(\.track), name: Playlists.audioName),
+            subtitles: Playlists.labels(subtitleRenditions.map(\.track), name: Playlists.subtitleName))
     }
 
     private var firstSegment: [String: Data]?

@@ -47,6 +47,9 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.TrackSelectionParameters
+import androidx.media3.common.Tracks
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
@@ -64,6 +67,7 @@ import dev.player.tv.data.MediaSource
 import dev.player.tv.data.NextEpisode
 import dev.player.tv.data.PlaybackProgress
 import dev.player.tv.data.TitleInfo
+import dev.player.tv.data.TrackPick
 import dev.player.tv.data.Torrent
 import dev.player.tv.data.TorrServerClient
 import dev.player.tv.data.formatBytes
@@ -142,6 +146,11 @@ class PlayerActivity : ComponentActivity() {
     private var nextWaiting by mutableStateOf(false)
     private var nextDismissed = false
 
+    /** Tracks chosen in this show (now or in an earlier episode); saved with the progress. */
+    private var audioPick: TrackPick? = null
+    private var subtitlePick: TrackPick? = null
+    private var picksApplied = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         request = requestFrom(intent) ?: run { finish(); return }
@@ -206,9 +215,22 @@ class PlayerActivity : ComponentActivity() {
             .setLoadControl(loadControl)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .build()
-        val languages = Locale.getDefault().language.let { listOf(it, "en").distinct() }
+        // Audio: the chosen language, else the TV's, else English, else the file's default track.
+        val languages = listOfNotNull(model.audioLanguage, Locale.getDefault().language, "en").distinct()
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
             .setPreferredAudioLanguages(*languages.toTypedArray())
+            .apply {
+                val (audio, subtitles) = TrackPick.remembered(request.source, model.progressRecords)
+                audioPick = audio
+                subtitlePick = subtitles
+                if (subtitles?.off == true) setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            }
+            .apply {
+                val subtitles = model.subtitleLanguage
+                if (subtitles != null) setPreferredTextLanguage(subtitles)
+                // Off: don't turn on subtitles just because the file flags them as default.
+                else setIgnoredTextSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+            }
             .build()
         p.addListener(listener)
 
@@ -236,6 +258,44 @@ class PlayerActivity : ComponentActivity() {
                 delay(1_000)
                 tickNextEpisode()
             }
+        }
+    }
+
+    // Audio and subtitle tracks
+
+    /** The show's remembered tracks, by name then language; the language setting covers the rest. */
+    private fun applyPicks(tracks: Tracks) {
+        val p = player ?: return
+        val builder = p.trackSelectionParameters.buildUpon()
+        fun choose(type: Int, pick: TrackPick?) {
+            if (pick == null || pick.off) return
+            val candidates = tracks.groups.filter { it.type == type }
+                .flatMap { g -> (0 until g.length).filter { g.isTrackSupported(it) }.map { g to it } }
+            val i = pick.bestMatch(candidates.map { (g, t) -> g.getTrackFormat(t).let { it.label to it.language } }) ?: return
+            val (group, track) = candidates[i]
+            builder.setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, track)).setTrackTypeDisabled(type, false)
+        }
+        choose(C.TRACK_TYPE_AUDIO, audioPick)
+        choose(C.TRACK_TYPE_TEXT, subtitlePick)
+        p.trackSelectionParameters = builder.build()
+    }
+
+    /** Choices made in the player's Audio and Subtitles menus are remembered for the show. */
+    private fun notePicks(params: TrackSelectionParameters) {
+        for (o in params.overrides.values) {
+            val format = o.trackIndices.firstOrNull()?.let { o.mediaTrackGroup.getFormat(it) } ?: continue
+            when (o.type) {
+                C.TRACK_TYPE_AUDIO -> audioPick = TrackPick.of(format.label, format.language)
+                C.TRACK_TYPE_TEXT -> subtitlePick = TrackPick.of(format.label, format.language)
+            }
+        }
+        val textOverride = params.overrides.values.any { it.type == C.TRACK_TYPE_TEXT }
+        if (C.TRACK_TYPE_TEXT in params.disabledTrackTypes) {
+            subtitlePick = TrackPick.SUBTITLES_OFF
+        } else if (!textOverride && params.ignoredTextSelectionFlags == C.SELECTION_FLAG_FORCED.inv()) {
+            // The menu's "None" keeps forced subtitles and a preferred language's; make it really off.
+            subtitlePick = TrackPick.SUBTITLES_OFF
+            player?.trackSelectionParameters = params.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
         }
     }
 
@@ -281,6 +341,17 @@ class PlayerActivity : ComponentActivity() {
                 }
                 else -> {}
             }
+        }
+
+        override fun onTracksChanged(tracks: Tracks) {
+            if (!picksApplied && !tracks.groups.isEmpty()) {
+                picksApplied = true
+                applyPicks(tracks)
+            }
+        }
+
+        override fun onTrackSelectionParametersChanged(parameters: TrackSelectionParameters) {
+            if (picksApplied) notePicks(parameters)
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -346,6 +417,7 @@ class PlayerActivity : ComponentActivity() {
                 source = request.source, title = request.fileName, collectionTitle = request.collectionTitle,
                 position = position, duration = duration,
                 deviceID = model.deviceID, deviceName = model.deviceName, next = next,
+                audio = audioPick, subtitles = subtitlePick,
             )
         )
     }

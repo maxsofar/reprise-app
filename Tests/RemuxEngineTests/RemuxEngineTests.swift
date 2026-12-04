@@ -98,6 +98,31 @@ struct RemuxIntegrationTests {
     /// DTS and TrueHD tracks become AC-3 renditions whose segments join exactly, and AVPlayer
     /// plays the result (scripts/testmedia/dts-truehd.mkv, see README).
     @Test(.enabled(if: FileManager.default.fileExists(atPath: dtsTrueHDMKV.path)))
+    func trackLabelsMatchAVFoundationOptions() async throws {
+        let session = try await RemuxSession.open(url: Self.dtsTrueHDMKV)
+        defer { session.close() }
+        let asset = AVURLAsset(url: session.playlistURL)
+        let item = AVPlayerItem(asset: asset)
+        let player = AVPlayer(playerItem: item)
+        player.isMuted = true
+        let deadline = Date().addingTimeInterval(30)
+        while item.status == .unknown, Date() < deadline { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(item.status == .readyToPlay)
+
+        // The player's menus pair the session's labels with AVFoundation's options by position.
+        let loaded = try await asset.loadMediaSelectionGroup(for: .audible)
+        let group = try #require(loaded)
+        let labels = session.summary.audio
+        #expect(labels.map(\.language) == ["en", "de"])  // file tags are ISO 639-2 ("deu")
+        #expect(group.options.map { $0.locale?.language.languageCode?.identifier } == labels.map(\.language))
+        #expect(labels.allSatisfy { $0.name.contains("Dolby Digital") })
+
+        item.select(group.options[1], in: group)
+        #expect(item.currentMediaSelection.selectedMediaOption(in: group) == group.options[1])
+        player.pause()
+    }
+
+    @Test(.enabled(if: FileManager.default.fileExists(atPath: dtsTrueHDMKV.path)))
     func dtsAndTrueHDAreConvertedToAC3() async throws {
         let session = try await RemuxSession.open(url: Self.dtsTrueHDMKV)
         defer { session.close() }

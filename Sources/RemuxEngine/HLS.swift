@@ -165,12 +165,8 @@ enum Playlists {
         var lines = ["#EXTM3U", "#EXT-X-VERSION:7", "#EXT-X-INDEPENDENT-SEGMENTS"]
 
         let defaultAudio = audio.first(where: { $0.track.isDefault })?.index ?? audio.first?.index
-        var usedNames = Set<String>()
-        for (index, t) in audio {
-            var name = audioName(t)
-            var n = 2
-            while usedNames.contains(name) { name = "\(audioName(t)) (\(n))"; n += 1 }
-            usedNames.insert(name)
+        let audioNames = uniqueNames(audio.map { audioName($0.track) })
+        for ((index, t), name) in zip(audio, audioNames) {
             var attrs = [
                 "TYPE=AUDIO", "GROUP-ID=\"audio\"", "NAME=\"\(escape(name))\"",
                 "DEFAULT=\(index == defaultAudio ? "YES" : "NO")", "AUTOSELECT=YES",
@@ -183,12 +179,8 @@ enum Playlists {
             lines.append("#EXT-X-MEDIA:" + attrs.joined(separator: ","))
         }
 
-        usedNames = []
-        for (index, t) in subtitles {
-            var name = subtitleName(t)
-            var n = 2
-            while usedNames.contains(name) { name = "\(subtitleName(t)) (\(n))"; n += 1 }
-            usedNames.insert(name)
+        let subtitleNames = uniqueNames(subtitles.map { subtitleName($0.track) })
+        for ((index, t), name) in zip(subtitles, subtitleNames) {
             var attrs = [
                 "TYPE=SUBTITLES", "GROUP-ID=\"subs\"", "NAME=\"\(escape(name))\"",
                 "DEFAULT=NO", "AUTOSELECT=YES", "FORCED=\(t.isForced ? "YES" : "NO")",
@@ -230,6 +222,23 @@ enum Playlists {
         }
         lines.append("#EXT-X-ENDLIST")
         return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// Rendition names must differ: "Russian (AC-3)", "Russian (AC-3) (2)".
+    static func uniqueNames(_ names: [String]) -> [String] {
+        var used = Set<String>()
+        return names.map { base in
+            var name = base, n = 2
+            while used.contains(name) { name = "\(base) (\(n))"; n += 1 }
+            used.insert(name)
+            return name
+        }
+    }
+
+    static func labels(_ tracks: [TrackInfo], name: (TrackInfo) -> String) -> [TrackLabel] {
+        zip(tracks, uniqueNames(tracks.map(name))).map { t, n in
+            TrackLabel(name: n, title: t.title, language: t.language.flatMap(bcp47), isForced: t.isForced)
+        }
     }
 
     static func audioName(_ t: TrackInfo) -> String {

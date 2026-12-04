@@ -68,6 +68,23 @@ struct SettingsView: View {
                     Text("The player-sync service from this project's sync-server folder. Port 8095 is assumed when none is given. Leave the address empty to keep progress on this iPad only.")
                 }
 
+                Section {
+                    Picker("Audio", selection: Binding(get: { model.audioLanguage }, set: { model.audioLanguage = $0 })) {
+                        Text("Automatic").tag(String?.none)
+                        Divider()
+                        ForEach(Languages.codes, id: \.self) { Text(Languages.name($0)).tag(String?.some($0)) }
+                    }
+                    Picker("Subtitles", selection: Binding(get: { model.subtitleLanguage }, set: { model.subtitleLanguage = $0 })) {
+                        Text("Off").tag(String?.none)
+                        Divider()
+                        ForEach(Languages.codes, id: \.self) { Text(Languages.name($0)).tag(String?.some($0)) }
+                    }
+                } header: {
+                    Text("Languages")
+                } footer: {
+                    Text("Used when a file has a track in that language. Automatic plays the file's default audio.")
+                }
+
                 Section("This device") {
                     LabeledContent("Name", value: model.deviceName)
                 }
