@@ -1,5 +1,8 @@
 package dev.player.tv.ui
 
+import android.graphics.drawable.ColorDrawable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -25,12 +28,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The page colour is the window's own, painted once a frame. (A black window under a slate
+        // Surface painted the whole screen twice, which the weaker TVs' GPUs feel while scrolling.)
+        window.setBackgroundDrawable(ColorDrawable(AppColors.background.toArgb()))
         setContent {
             PlayerTheme {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     shape = RectangleShape,
-                    colors = SurfaceDefaults.colors(containerColor = AppColors.background),
+                    colors = SurfaceDefaults.colors(containerColor = Color.Transparent),
                 ) {
                     App(model, onPlay = ::play)
                 }

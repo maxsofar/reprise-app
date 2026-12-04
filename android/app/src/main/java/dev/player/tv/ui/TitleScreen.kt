@@ -50,6 +50,7 @@ import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -133,12 +134,12 @@ fun TitleScreen(model: AppModel, hash: String, onPlay: (PlayRequest) -> Unit, on
 
     Box(Modifier.fillMaxSize().background(AppColors.background)) {
         // The artwork, sharp behind the top of the page…
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - progress }) {
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - progress; compositingStrategy = CompositingStrategy.ModulateAlpha }) {
             RemoteImage(info.backdropUrl ?: info.posterUrl, Modifier.matchParentSize(), placeholder = Color.Transparent)
             Box(Modifier.matchParentSize().artworkScrim(bottomFrom = 0.6f))
         }
         // …and softened behind the episodes: a small copy stretched (and blurred where the TV can).
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = progress }) {
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = progress; compositingStrategy = CompositingStrategy.ModulateAlpha }) {
             RemoteImage(
                 info.backdropUrl?.replace("/w1280/", "/w300/") ?: info.posterUrl,
                 Modifier.matchParentSize().then(if (Build.VERSION.SDK_INT >= 31) Modifier.blur(36.dp) else Modifier),
@@ -153,7 +154,7 @@ fun TitleScreen(model: AppModel, hash: String, onPlay: (PlayRequest) -> Unit, on
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.align(Alignment.TopCenter).padding(top = 30.dp, start = Gutter, end = Gutter)
-                .graphicsLayer { alpha = titleAlpha },
+                .graphicsLayer { alpha = titleAlpha; compositingStrategy = CompositingStrategy.ModulateAlpha },
         )
 
         CompositionLocalProvider(LocalBringIntoViewSpec provides NoScroll) {
@@ -167,7 +168,7 @@ fun TitleScreen(model: AppModel, hash: String, onPlay: (PlayRequest) -> Unit, on
                 ) {
                     Column(
                         Modifier.align(Alignment.BottomStart).padding(start = Gutter, bottom = 24.dp).widthIn(max = 500.dp)
-                            .graphicsLayer { alpha = (1f - progress / 0.6f).coerceIn(0f, 1f) },
+                            .graphicsLayer { alpha = (1f - progress / 0.6f).coerceIn(0f, 1f); compositingStrategy = CompositingStrategy.ModulateAlpha },
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(info.title, fontSize = 38.sp, lineHeight = 42.sp, fontWeight = FontWeight.Bold, maxLines = 2,

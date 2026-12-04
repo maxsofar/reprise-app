@@ -47,6 +47,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -152,7 +153,7 @@ fun HomePage(
             Crossfade(
                 targetState = current.info.backdropUrl ?: current.info.posterUrl,
                 animationSpec = tween(700),
-                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = artAlpha },
+                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = artAlpha; compositingStrategy = CompositingStrategy.ModulateAlpha },
                 label = "banner",
             ) { url ->
                 Box(Modifier.fillMaxSize()) {
