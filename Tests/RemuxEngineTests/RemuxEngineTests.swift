@@ -93,6 +93,47 @@ struct RemuxIntegrationTests {
         #expect(summary.dolbyVision?.hasPrefix("Dolby Vision 8") == true)
     }
 
+    static var dtsTrueHDMKV: URL { testMedia.appendingPathComponent("dts-truehd.mkv") }
+
+    /// DTS and TrueHD tracks become AC-3 renditions whose segments join exactly, and AVPlayer
+    /// plays the result (scripts/testmedia/dts-truehd.mkv, see README).
+    @Test(.enabled(if: FileManager.default.fileExists(atPath: dtsTrueHDMKV.path)))
+    func dtsAndTrueHDAreConvertedToAC3() async throws {
+        let session = try await RemuxSession.open(url: Self.dtsTrueHDMKV)
+        defer { session.close() }
+        print(session.summary.audioTracks)
+        #expect(session.summary.skippedAudio.isEmpty)
+        #expect(session.summary.audioTracks.count == 2)
+        #expect(session.summary.audioTracks.allSatisfy { $0.contains("→ Dolby Digital 5.1") })
+        let master = try String(contentsOf: session.playlistURL, encoding: .utf8)
+        #expect(master.contains("CODECS=\"avc1.") && master.contains(",ac-3\""))
+
+        let base = session.playlistURL.deletingLastPathComponent()
+        for track in ["a0", "a1"] {
+            var expectedStart: UInt64?
+            for i in 0..<5 {
+                let (data, _) = try await URLSession.shared.data(from: base.appendingPathComponent("\(track)/seg\(i).m4s"))
+                let (start, count) = Self.fragmentTiming(data)
+                #expect(count > 0, "\(track) seg\(i) has no audio")
+                if let expectedStart { #expect(start == expectedStart, "\(track) seg\(i) starts at \(start), expected \(expectedStart)") }
+                expectedStart = start + UInt64(count) * 1536
+            }
+        }
+        try await playAndCheck(Self.dtsTrueHDMKV, minDuration: 25)
+    }
+
+    /// tfdt base decode time and trun sample count of a single-track fragment.
+    static func fragmentTiming(_ data: Data) -> (start: UInt64, count: Int) {
+        let bytes = [UInt8](data)
+        func find(_ type: String) -> Int? {
+            let t = Array(type.utf8)
+            return (0..<(bytes.count - 4)).first { bytes[$0..<$0 + 4].elementsEqual(t) }
+        }
+        func u32(_ o: Int) -> UInt64 { bytes[o..<o + 4].reduce(0) { $0 << 8 | UInt64($1) } }
+        guard let tfdt = find("tfdt"), let trun = find("trun") else { return (0, 0) }
+        return (u32(tfdt + 8) << 32 | u32(tfdt + 12), Int(u32(trun + 8)))
+    }
+
     @discardableResult
     func playAndCheck(_ file: URL, minDuration: Double) async throws -> MediaSummary {
         let session = try await RemuxSession.open(url: file)

@@ -24,16 +24,24 @@ enum FragmentedMP4 {
 
     static func makeInitSegment(source st: UnsafeMutablePointer<AVStream>, codecTag: UInt32,
                                 dropDolbyVision: Bool, firstPackets: [DemuxedPacket]) throws -> InitSegment {
+        try makeInitSegment(parameters: st.pointee.codecpar, timeBase: st.pointee.time_base, codecTag: codecTag,
+                            dropDolbyVision: dropDolbyVision, firstPackets: firstPackets)
+    }
+
+    /// Same, from codec parameters (e.g. an encoder's) and the time base of `firstPackets`.
+    static func makeInitSegment(parameters par: UnsafeMutablePointer<AVCodecParameters>, timeBase: AVRational,
+                                codecTag: UInt32, dropDolbyVision: Bool,
+                                firstPackets: [DemuxedPacket]) throws -> InitSegment {
         var ocPtr: UnsafeMutablePointer<AVFormatContext>?
         try check(avformat_alloc_output_context2(&ocPtr, nil, "mp4", nil), "avformat_alloc_output_context2")
         guard let oc = ocPtr else { throw RemuxError.muxing("no output context") }
         defer { avformat_free_context(oc) }
 
         guard let out = avformat_new_stream(oc, nil) else { throw RemuxError.muxing("no stream") }
-        try check(avcodec_parameters_copy(out.pointee.codecpar, st.pointee.codecpar), "avcodec_parameters_copy")
+        try check(avcodec_parameters_copy(out.pointee.codecpar, par), "avcodec_parameters_copy")
         if dropDolbyVision { cff_remove_dovi(out.pointee.codecpar) }
         out.pointee.codecpar.pointee.codec_tag = codecTag
-        out.pointee.time_base = st.pointee.time_base
+        out.pointee.time_base = timeBase
         // dvcC/dvvC boxes are only written in "unofficial" mode.
         oc.pointee.strict_std_compliance = Int32(cff_compliance_unofficial())
 
@@ -53,7 +61,7 @@ enum FragmentedMP4 {
 
         // A few packets at timestamp 0 so the muxer can fill in codec config. Their sample data
         // ends up in a fragment we throw away.
-        let feed = st.pointee.codecpar.pointee.codec_type == AVMEDIA_TYPE_VIDEO
+        let feed = par.pointee.codec_type == AVMEDIA_TYPE_VIDEO
             ? Array(firstPackets.prefix(1)) : Array(firstPackets.prefix(4))
         for (i, p) in feed.enumerated() {
             try check(av_new_packet(pkt, Int32(p.data.count)), "av_new_packet")
@@ -61,9 +69,9 @@ enum FragmentedMP4 {
                 _ = memcpy(pkt.pointee.data, raw.baseAddress!, p.data.count)
             }
             let step = max(p.duration, 1)
-            pkt.pointee.pts = av_rescale_q(Int64(i) * step, st.pointee.time_base, out.pointee.time_base)
+            pkt.pointee.pts = av_rescale_q(Int64(i) * step, timeBase, out.pointee.time_base)
             pkt.pointee.dts = pkt.pointee.pts
-            pkt.pointee.duration = av_rescale_q(step, st.pointee.time_base, out.pointee.time_base)
+            pkt.pointee.duration = av_rescale_q(step, timeBase, out.pointee.time_base)
             pkt.pointee.stream_index = 0
             pkt.pointee.flags = p.isKey || i == 0 ? Int32(cff_pkt_flag_key()) : 0
             let r = av_write_frame(oc, pkt)

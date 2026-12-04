@@ -56,6 +56,21 @@ struct TrackInfo {
     let sampleRate: Int32
     /// Audio samples per packet, when constant (AC-3/E-AC-3/AAC).
     let frameSize: Int32
+    /// Audio Apple can't decode (DTS, TrueHD): converted to AC-3 by ``AudioTranscoder``.
+    var transcode = false
+    /// For converted tracks, what the file actually contains ("DTS-HD MA", "TrueHD").
+    var sourceFormat: String?
+
+    /// The AC-3 rendition a converted track becomes.
+    func convertedToAC3(channels: Int32, sampleRate: Int32, timeBase: AVRational) -> TrackInfo {
+        var t = TrackInfo(streamIndex: streamIndex, kind: kind, codecID: AV_CODEC_ID_AC3, codecName: "ac3",
+                          profileName: nil, profile: 0, timeBase: timeBase, language: language, title: title,
+                          isDefault: isDefault, isForced: isForced, channels: channels, sampleRate: sampleRate,
+                          frameSize: 1536)
+        t.transcode = true
+        t.sourceFormat = profileName ?? (codecID == AV_CODEC_ID_TRUEHD ? "TrueHD" : codecName.uppercased())
+        return t
+    }
 }
 
 /// One HLS segment: from a keyframe (inclusive) to the next segment's keyframe (exclusive),
@@ -75,7 +90,7 @@ final class Demuxer {
     let audio: [TrackInfo]
     /// Text subtitle tracks (converted to WebVTT).
     let subtitles: [TrackInfo]
-    /// Audio tracks Apple can't decode (DTS, TrueHD, ...), reported to the UI.
+    /// Audio tracks that can't be played even after conversion, reported to the UI.
     let skippedAudio: [String]
     /// Bitmap subtitles (PGS, VobSub) that can't become WebVTT.
     let skippedSubtitles: [String]
@@ -94,6 +109,10 @@ final class Demuxer {
     static let supportedAudio: Set<UInt32> = [
         AV_CODEC_ID_AAC.rawValue, AV_CODEC_ID_AC3.rawValue, AV_CODEC_ID_EAC3.rawValue,
         AV_CODEC_ID_FLAC.rawValue, AV_CODEC_ID_ALAC.rawValue,
+    ]
+    /// Apple has no decoder for these; they're converted to AC-3 on the fly.
+    static let transcodedAudio: Set<UInt32> = [
+        AV_CODEC_ID_DTS.rawValue, AV_CODEC_ID_TRUEHD.rawValue, AV_CODEC_ID_MLP.rawValue,
     ]
 
     /// Set from any thread to abort blocking network reads (window closed).
@@ -156,8 +175,11 @@ final class Demuxer {
                     }
                     video = info
                 } else if par.codec_type == AVMEDIA_TYPE_AUDIO {
-                    let info = Self.trackInfo(st, kind: .audio)
+                    var info = Self.trackInfo(st, kind: .audio)
                     if Self.supportedAudio.contains(par.codec_id.rawValue) {
+                        audio.append(info)
+                    } else if Self.transcodedAudio.contains(par.codec_id.rawValue), avcodec_find_decoder(par.codec_id) != nil {
+                        info.transcode = true
                         audio.append(info)
                     } else {
                         skipped.append([info.language, info.title, info.codecName.uppercased()].compactMap { $0 }.joined(separator: " · "))

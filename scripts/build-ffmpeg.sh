@@ -4,8 +4,9 @@
 # Frameworks/CFFmpeg.xcframework with the Swift module map the RemuxEngine imports.
 #
 # Only what the remux engine needs is enabled: Matroska/MP4/AVI/TS demuxing, the MP4 muxer
-# (init segments), HTTP/file input, a few parsers and audio decoders for stream probing.
-# No GPL or non-free parts; no codecs that re-encode anything.
+# (init segments), HTTP/file input, a few parsers and audio decoders for stream probing, plus
+# DTS/TrueHD decoders, libswresample and the AC-3 encoder to convert audio Apple can't play.
+# Video is never re-encoded. No GPL or non-free parts.
 #
 #   scripts/build-ffmpeg.sh [path/to/ffmpeg-X.Y.Z.tar.xz]
 set -euo pipefail
@@ -24,13 +25,14 @@ SRC="$WORK/src"
 CONFIG=(
     --disable-everything --disable-programs --disable-doc --disable-debug --disable-autodetect
     --enable-static --disable-shared --enable-pic
-    --disable-avdevice --disable-avfilter --disable-swscale --disable-swresample
+    --disable-avdevice --disable-avfilter --disable-swscale --enable-swresample
     --enable-network --enable-zlib
     --enable-protocol=file,http,tcp
     --enable-demuxer=matroska,mov,avi,mpegts,flv
     --enable-muxer=mp4,mov
-    --enable-parser=h264,hevc,av1,aac,ac3,mpegaudio,flac,vp9
-    --enable-decoder=aac,ac3,eac3,flac,alac,mp3
+    --enable-parser=h264,hevc,av1,aac,ac3,mpegaudio,flac,vp9,dca,mlp
+    --enable-decoder=aac,ac3,eac3,flac,alac,mp3,dca,truehd,mlp
+    --enable-encoder=ac3
     --enable-bsf=extract_extradata
 )
 
@@ -56,7 +58,7 @@ build_slice() {
     )
     # One static library per slice.
     libtool -static -o "$dir/libffmpeg.a" "$dir/install/lib/libavformat.a" \
-        "$dir/install/lib/libavcodec.a" "$dir/install/lib/libavutil.a"
+        "$dir/install/lib/libavcodec.a" "$dir/install/lib/libswresample.a" "$dir/install/lib/libavutil.a"
     # Headers + the bridging header and module map Swift imports as `CFFmpeg`.
     mkdir -p "$dir/headers"
     cp -R "$dir/install/include/." "$dir/headers/"

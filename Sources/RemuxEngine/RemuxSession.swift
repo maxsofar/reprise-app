@@ -20,8 +20,9 @@ public struct MediaSummary: Sendable {
 }
 
 /// Plays a non-MP4 file (typically MKV) through AVPlayer by serving it as HLS with fragmented
-/// MP4 segments from localhost. Video and audio are copied, never re-encoded, so HDR10, Dolby
-/// Vision and Atmos reach the system decoders untouched.
+/// MP4 segments from localhost. Video is copied, never re-encoded, so HDR10 and Dolby Vision
+/// reach the system decoders untouched. Audio is copied too (Atmos included), except DTS and
+/// TrueHD, which Apple can't decode: those are converted to AC-3.
 public final class RemuxSession: @unchecked Sendable {
     public private(set) var playlistURL = URL(string: "about:blank")!
     public private(set) var summary = MediaSummary(video: "", resolution: "", dynamicRange: "", dolbyVision: nil,
@@ -43,6 +44,7 @@ public final class RemuxSession: @unchecked Sendable {
     private var videoInit: FragmentedMP4.InitSegment!
     private var audioInits: [Int: FragmentedMP4.InitSegment] = [:]
     private var audioTracks: [Int: TrackInfo] = [:]
+    private var transcoders: [Int: AudioTranscoder] = [:]
     private var videoFrameDuration: Int64 = 1
 
     /// Opens the stream, reads its index and first segment, and starts the local server.
@@ -103,8 +105,30 @@ public final class RemuxSession: @unchecked Sendable {
         videoFrameDuration = fr.num > 0 ? max(1, av_rescale_q(1, AVRational(num: fr.den, den: fr.num), ts)) : 1
 
         var renditions: [(index: Int, track: TrackInfo)] = []
+        var unplayable = d.skippedAudio
         for (i, t) in d.audio.enumerated() {
             let pk = first.filter { $0.streamIndex == t.streamIndex }
+            if t.transcode {
+                // DTS / TrueHD: the init segment describes the AC-3 we'll produce.
+                guard !pk.isEmpty,
+                      let tc = try? AudioTranscoder(stream: d.stream(t.streamIndex)),
+                      let encoded = try? tc.encode(segment: 0, packets: pk), !encoded.isEmpty,
+                      let initSeg = try? tc.withCodecParameters({ par in
+                          try FragmentedMP4.makeInitSegment(
+                              parameters: par, timeBase: tc.timeBase, codecTag: CodecStrings.audioTag(AV_CODEC_ID_AC3),
+                              dropDolbyVision: false, firstPackets: encoded)
+                      })
+                else {
+                    unplayable.append([t.language, t.title, t.codecName.uppercased()].compactMap { $0 }.joined(separator: " · "))
+                    continue
+                }
+                let rendition = t.convertedToAC3(channels: tc.channels, sampleRate: tc.sampleRate, timeBase: tc.timeBase)
+                transcoders[i] = tc
+                audioInits[i] = initSeg
+                audioTracks[i] = rendition
+                renditions.append((i, rendition))
+                continue
+            }
             guard !pk.isEmpty,
                   let initSeg = try? FragmentedMP4.makeInitSegment(
                       source: d.stream(t.streamIndex), codecTag: CodecStrings.audioTag(t.codecID),
@@ -136,7 +160,7 @@ public final class RemuxSession: @unchecked Sendable {
             dynamicRange: CodecStrings.videoRange(par, dv: dv).replacingOccurrences(of: "PQ", with: "HDR10"),
             dolbyVision: dv.label,
             audioTracks: renditions.map { Playlists.audioName($0.track) },
-            skippedAudio: d.skippedAudio,
+            skippedAudio: unplayable,
             subtitleTracks: subtitleRenditions.map { Playlists.subtitleName($0.track) },
             skippedSubtitles: d.skippedSubtitles,
             duration: d.segments.reduce(0) { $0 + $1.duration },
@@ -185,6 +209,17 @@ public final class RemuxSession: @unchecked Sendable {
             guard let initSeg = audioInits[index] else { continue }
             let ats = AVRational(num: 1, den: initSeg.timescale)
             let ap = packets.filter { $0.streamIndex == t.streamIndex }
+            if let tc = transcoders[index] {
+                // Converted audio: AC-3 frames already form one continuous timeline.
+                let encoded = try tc.encode(segment: i, packets: ap)
+                let base = encoded.first.map { av_rescale_q($0.pts, tc.timeBase, ats) } ?? 0
+                let samples = encoded.map {
+                    FragmentedMP4.Sample(duration: UInt32(clamping: av_rescale_q($0.duration, tc.timeBase, ats)),
+                                         data: $0.data, isSync: true, compositionOffset: 0)
+                }
+                out["a\(index)"] = FragmentedMP4.makeFragment(sequence: seq, baseDecodeTime: UInt64(max(0, base)), samples: samples)
+                continue
+            }
             let st = d.stream(t.streamIndex)
             let origin = av_rescale_q(st.pointee.start_time == cff_nopts() ? 0 : st.pointee.start_time, t.timeBase, ats)
             var base: Int64 = 0

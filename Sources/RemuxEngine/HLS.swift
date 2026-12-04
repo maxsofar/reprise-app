@@ -241,6 +241,7 @@ enum Playlists {
         default: codec = t.codecName.uppercased()
         }
         if t.channels == 6 { codec += " 5.1" } else if t.channels == 8 { codec += " 7.1" } else if t.channels == 2 { codec += " Stereo" }
+        if let source = t.sourceFormat { codec = "\(source) → \(codec)" }
         let parts = [t.title, lang].compactMap { $0 }
         return parts.isEmpty ? codec : "\(parts.joined(separator: " · ")) (\(codec))"
     }

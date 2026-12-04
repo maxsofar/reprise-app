@@ -84,6 +84,15 @@ For any file that isn't MP4 or MOV, the player:
    - **Fragments** (`moof`/`mdat`): written by `FragmentedMP4.swift`. Decode times are rebuilt from presentation times, since Matroska
      stores only presentation times, and audio is snapped to its frame grid so segments join without gaps.
 
+DTS and TrueHD audio, which Apple can't decode, are converted to AC-3 on the fly (5.1 at 640 kb/s, 48 kHz;
+7.1 is downmixed). `AudioTranscoder` keeps decoder state across consecutive segments so playback is gapless,
+and starts over after a seek. The audio menu shows the original format, e.g. "English (DTS-HD MA → Dolby Digital 5.1)".
+Test file: generate `scripts/testmedia/dts-truehd.mkv` with
+
+```bash
+ffmpeg -f lavfi -i testsrc2=size=1280x720:rate=24 -f lavfi -i sine=frequency=440:sample_rate=48000 -t 30 -filter_complex "[1:a]asplit=2[s1][s2];[s1]pan=5.1|FL=c0|FR=c0|FC=c0|LFE=c0|BL=c0|BR=c0[a];[s2]pan=5.1|FL=c0|FR=c0|FC=c0|LFE=c0|BL=c0|BR=c0[b]" -map 0:v -map "[a]" -map "[b]" -c:v libx264 -g 48 -pix_fmt yuv420p -c:a:0 dca -c:a:1 truehd -strict -2 scripts/testmedia/dts-truehd.mkv
+```
+
 How Dolby Vision is handled:
 - **Profile 8.x:** played as `hvc1` with `SUPPLEMENTAL-CODECS="dvh1.08.LL/db1p"`. Dolby Vision displays get Dolby Vision; other displays get HDR10.
 - **Profile 5:** played as `dvh1`.
@@ -94,6 +103,5 @@ How Dolby Vision is handled:
 - **Bitmap subtitles** (PGS from Blu-ray, VobSub) are listed as unsupported. They would need OCR, or drawing them as images.
 - **ASS styling** beyond italic, bold and underline (positions, colours, karaoke) is dropped, and the text shows as plain subtitles.
 - **A subtitle cue that starts before a seek point** isn't shown until the next cue starts.
-- **DTS / TrueHD audio:** these tracks are skipped and listed in the player's info badge. They need decoding to PCM, or libmpv as a second engine.
 - **Files without a keyframe index** (some MKVs, AVI, MPEG-TS) can't be segmented yet.
 - **Starting at the resume point:** resuming currently loads segment 0 first and then seeks. `EXT-X-START` would avoid that.
