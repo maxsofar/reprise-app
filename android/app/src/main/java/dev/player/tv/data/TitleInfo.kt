@@ -31,6 +31,8 @@ data class TitleInfo(
     val originalLanguage: String? = null,
     /** TMDB's status: "Ended", "Returning Series", "Released"… */
     val status: String? = null,
+    /** The title's TMDB id, for what Lampa doesn't keep (see TmdbClient). */
+    val tmdbId: Int? = null,
 ) {
     /** "2021 · The White Lotus", or whichever parts exist. */
     val subtitle: String get() = listOfNotNull(year?.toString(), originalTitle).joinToString(" · ")
@@ -68,6 +70,7 @@ data class TitleInfo(
                 countries = countries(m),
                 originalLanguage = text("original_language"),
                 status = text("status"),
+                tmdbId = m.optInt("id", 0).takeIf { it > 0 && (text("source") ?: "tmdb") == "tmdb" },
             )
         }
 

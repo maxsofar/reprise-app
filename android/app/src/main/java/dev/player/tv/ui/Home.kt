@@ -1,5 +1,10 @@
 package dev.player.tv.ui
 
+import androidx.compose.ui.util.lerp
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.draw.drawWithContent
 import android.os.SystemClock
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
@@ -131,12 +136,9 @@ fun HomePage(
     // The first row, coming down from the banner, stops a third of the way down, under the
     // banner's buttons, like the TV app; the rows after it go to the top.
     val firstRowTop = LocalConfiguration.current.screenHeightDp * 0.38f * density.density
-    val artAlpha by remember {
-        derivedStateOf {
-            // Whole while the first row sits under the banner; fading as the page goes on past it.
-            ((heroPx - glider.offset) / (heroPx * 0.5f)).coerceIn(0f, 1f)
-        }
-    }
+    // Where the page stops when the first row comes up under the banner.
+    val firstStop = heroPx + with(density) { 8.dp.toPx() } - firstRowTop
+    val shortFade = with(density) { 56.dp.toPx() }
 
     // Land on Play as the library loads (the banner can arrive, or its button change, after the
     // system has focused something else), until the viewer moves; after that only if focus is
@@ -173,22 +175,38 @@ fun HomePage(
                 false
             }
     ) {
-        // The artwork belongs to the banner: it goes up with the page, as in the TV app, leaving
-        // the rows on the plain page colour below its edge (it fades too, once mostly gone).
+        // The artwork, as in the TV app: the whole screen while on the banner; going down to the
+        // first row, its foot rises with the glide to just above that row, leaving the rows on
+        // the plain page colour; further down, it goes up with the page.
         if (current != null) {
             Crossfade(
                 targetState = current.info.backdropUrl ?: current.info.posterUrl,
                 animationSpec = tween(700),
-                modifier = Modifier.fillMaxWidth().height(heroHeight).graphicsLayer {
-                    translationY = -glider.offset.coerceIn(0f, glider.end)
-                    alpha = artAlpha
-                    compositingStrategy = CompositingStrategy.ModulateAlpha
-                },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { translationY = -glider.offset.coerceIn(0f, glider.end) }
+                    .drawWithContent {
+                        val o = glider.offset.coerceIn(0f, glider.end)
+                        val t = (o / firstStop).coerceIn(0f, 1f)
+                        // The foot, on screen: from the bottom edge to above the first row, then with the page.
+                        val foot = if (o < firstStop) lerp(size.height, heroPx - firstStop, t) else heroPx - o
+                        val edge = foot + o // in the artwork's own place, which moves up by o
+                        if (edge <= 0f) return@drawWithContent
+                        clipRect(bottom = edge) { this@drawWithContent.drawContent() }
+                        // Softly into the page: a long fade over the whole screen, a short one at the banner's foot.
+                        val fade = lerp(size.height * 0.45f, shortFade, t)
+                        drawRect(
+                            Brush.verticalGradient(0f to Color.Transparent, 1f to AppColors.background, startY = edge - fade, endY = edge),
+                            topLeft = Offset(0f, edge - fade),
+                            size = Size(size.width, fade),
+                        )
+                    },
                 label = "banner",
             ) { url ->
                 Box(Modifier.fillMaxSize()) {
                     RemoteImage(url, Modifier.matchParentSize(), placeholder = Color.Transparent)
-                    Box(Modifier.matchParentSize().artworkScrim(bottomFrom = 0.82f))
+                    // Darkened behind the words; the foot's fade is drawn above, where the foot is.
+                    Box(Modifier.matchParentSize().artworkScrim(bottomFrom = 1f))
                 }
             }
         }
@@ -312,7 +330,8 @@ private fun Banner(
         Chip(if (watching) "Continue Watching" else "Just Added")
         Text(info.title, fontSize = 38.sp, lineHeight = 42.sp, fontWeight = FontWeight.Bold, maxLines = 2,
             overflow = TextOverflow.Ellipsis)
-        MetaLine(info, model.qualityBadges(torrent))
+        LaunchedEffect(info.tmdbId) { model.loadExtras(info) }
+        MetaLine(info, model.qualityBadges(torrent), model.extras(info))
         action?.detail?.let {
             Text(it, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Color.White)
         }

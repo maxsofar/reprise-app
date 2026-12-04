@@ -1,5 +1,10 @@
 package dev.player.tv.ui
 
+import androidx.tv.material3.Border
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.CircleShape
+import dev.player.tv.data.TmdbEpisode
+import dev.player.tv.data.CastMember
 import android.os.Build
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.focusable
@@ -179,12 +184,14 @@ private fun TitleScreen(
     val contentAlpha = remember(hash) { Animatable(if (full) 1f else 0f) }
     LaunchedEffect(hash) {
         if (contentAlpha.value < 1f) {
-            delay(420)
-            contentAlpha.animateTo(1f, tween(700, easing = Glide))
+            delay(700)
+            contentAlpha.animateTo(1f, tween(1400, easing = Glide))
         }
     }
 
     LaunchedEffect(hash) { model.loadDetails(hash) }
+    LaunchedEffect(info.tmdbId) { model.loadExtras(info) }
+    val extras = model.extras(info)
 
     val videos = model.orderedVideos(torrent)
     val seasons = seasons(videos)
@@ -201,6 +208,11 @@ private fun TitleScreen(
         if (placed || !detailsReady) return@LaunchedEffect
         placed = true
         row.scrollTo(start)
+    }
+    // Each season's episode names, pictures and overviews.
+    val seasonNumbers = remember(videos) { videos.mapNotNull { Release.episodeNumber(it.name)?.season }.distinct().sorted() }
+    LaunchedEffect(info.tmdbId, seasonNumbers) {
+        seasonNumbers.forEach { model.loadSeason(info, it) }
     }
     var currentSeason by remember(hash) { mutableStateOf<Int?>(null) }
     val shownSeason = currentSeason ?: episodes.getOrNull(start)?.let(::seasonOf)?.takeIf { it in seasons } ?: seasons.firstOrNull()
@@ -329,7 +341,7 @@ private fun TitleScreen(
                         ) {
                             Text(info.title, fontSize = 38.sp, lineHeight = 42.sp, fontWeight = FontWeight.Bold, color = Color.White,
                                 maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            MetaLine(info, model.qualityBadges(torrent))
+                            MetaLine(info, model.qualityBadges(torrent), extras)
                             action?.detail?.let {
                                 Text(it, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Color.White)
                             }
@@ -374,10 +386,21 @@ private fun TitleScreen(
                                 )
                             }
                             if (episodes.isNotEmpty()) {
-                                EpisodeCards(model, torrent, episodes, row, upNextIndex, onPlay,
+                                EpisodeCards(model, torrent, episodes, row, upNextIndex, extras?.ageRating, onPlay,
                                     onFocusFile = { f -> if (seasons.size > 1) currentSeason = seasonOf(f) })
                             }
                             Box(Modifier.height(28.dp))
+                        }
+                    }
+
+                    extras?.cast?.takeIf { it.isNotEmpty() }?.let { cast ->
+                        Column(glider.section("cast").onFocusChanged { if (it.hasFocus) glider.glideTo("cast", sectionTopPx) }) {
+                            Text("Cast & Crew", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White,
+                                modifier = Modifier.padding(start = Gutter, top = 6.dp))
+                            GlideRow(
+                                cast, key = { it.name + it.character }, itemWidth = CastWidth, spacing = 22.dp,
+                                padding = PaddingValues(start = Gutter, end = Gutter + 10.dp, top = 12.dp, bottom = 28.dp),
+                            ) { CastCard(it) }
                         }
                     }
                 }
@@ -386,6 +409,39 @@ private fun TitleScreen(
     }
 
     if (showInfo) InfoSheet(model, torrent, onDismiss = { showInfo = false }, onRemoved = { showInfo = false; onClose() })
+}
+
+private val CastWidth = 120.dp
+
+/** Someone in it: their photo in a circle (lifting when focused), their name, and who they play. */
+@Composable
+private fun CastCard(person: CastMember) {
+    Column(Modifier.width(CastWidth), horizontalAlignment = Alignment.CenterHorizontally) {
+        Surface(
+            onClick = {},
+            modifier = Modifier.size(CastWidth),
+            shape = ClickableSurfaceDefaults.shape(shape = CircleShape),
+            colors = ClickableSurfaceDefaults.colors(containerColor = Color(0x26FFFFFF), focusedContainerColor = Color(0x40FFFFFF)),
+            border = ClickableSurfaceDefaults.border(
+                focusedBorder = Border(BorderStroke(3.dp, Color.White), shape = CircleShape),
+            ),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
+        ) {
+            if (person.photoUrl != null) {
+                RemoteImage(person.photoUrl, Modifier.fillMaxSize())
+            } else {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(person.name.split(' ').mapNotNull { it.firstOrNull()?.uppercase() }.take(2).joinToString(""),
+                        fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Color(0xCCFFFFFF))
+                }
+            }
+        }
+        Text(person.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = Color.White,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp))
+        person.character?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = Color(0xB3FFFFFF), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
 }
 
 /** A neighbouring title's card, peeking in at the edge while this page is a card too. */
@@ -469,6 +525,7 @@ private fun EpisodeCards(
     files: List<TorrentFile>,
     row: RowGlider,
     upNextIndex: Int?,
+    ageRating: String?,
     onPlay: (PlayRequest) -> Unit,
     onFocusFile: (TorrentFile) -> Unit,
 ) {
@@ -476,13 +533,16 @@ private fun EpisodeCards(
     val usual = files.mapNotNull { f -> model.record(MediaSource.TorrentItem(torrent.hash, f.id))?.duration?.takeIf { it > 0 } }
         .sorted().let { it.getOrNull(it.size / 2) }
     GlideRow(
-        files, key = { it.id }, itemWidth = EpisodeWidth, spacing = 16.dp,
+        files, key = { it.id }, itemWidth = EpisodeWidth, spacing = 20.dp,
         padding = PaddingValues(start = Gutter, end = Gutter + 10.dp, top = 10.dp, bottom = 4.dp),
         state = row,
     ) { file ->
+        val number = Release.episodeNumber(file.name)
+        val tmdb = number?.let { model.tmdbEpisode(torrent.info, it.season, it.episode) }
         EpisodeCard(
-            model, torrent, file,
-            length = model.record(MediaSource.TorrentItem(torrent.hash, file.id))?.duration?.takeIf { it > 0 } ?: usual,
+            model, torrent, file, tmdb, ageRating,
+            length = model.record(MediaSource.TorrentItem(torrent.hash, file.id))?.duration?.takeIf { it > 0 }
+                ?: tmdb?.runtime?.let { it * 60.0 } ?: usual,
             isUpNext = file.id == upNextIndex,
             modifier = Modifier.onFocusChanged { if (it.hasFocus) onFocusFile(file) },
             onPlay = onPlay,
@@ -490,17 +550,20 @@ private fun EpisodeCards(
     }
 }
 
-private val EpisodeWidth = 216.dp
+private val EpisodeWidth = 232.dp
 
 /**
- * One episode: the show's artwork with the episode number and where you are in it; under it, its
- * name, frosted while focused. OK plays it.
+ * One episode, as in the TV app: its own picture (the show's, until TMDB has one) with its length
+ * or where you are in it; under it "EPISODE 3", its name, a few lines about it and when it aired,
+ * frosted while focused. OK plays it.
  */
 @Composable
 private fun EpisodeCard(
     model: AppModel,
     torrent: Torrent,
     file: TorrentFile,
+    tmdb: TmdbEpisode?,
+    ageRating: String?,
     /** Seconds, when known. */
     length: Double?,
     isUpNext: Boolean,
@@ -517,10 +580,12 @@ private fun EpisodeCard(
             onFocus = { focused = it },
         ) {
             Box(Modifier.fillMaxSize()) {
-                RemoteImage(torrent.info.cardBackdropUrl ?: torrent.info.posterUrl, Modifier.matchParentSize())
+                val still = tmdb?.stillUrl
+                RemoteImage(still ?: torrent.info.cardBackdropUrl ?: torrent.info.posterUrl, Modifier.matchParentSize())
                 Box(Modifier.matchParentSize().background(
-                    Brush.verticalGradient(0f to Color(0x40000000), 0.5f to Color(0x26000000), 1f to Color(0xCC000000))))
-                number?.let {
+                    Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color(0xB3000000))))
+                // The show's own artwork for every episode: tell them apart by number.
+                if (still == null) number?.let {
                     Text("${it.episode}", fontSize = 40.sp, fontWeight = FontWeight.Bold, color = Color(0x66FFFFFF),
                         modifier = Modifier.align(Alignment.TopEnd).padding(end = 10.dp))
                 }
@@ -542,36 +607,54 @@ private fun EpisodeCard(
                             length?.let { Text(lengthText(it), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.White) }
                         }
                         WatchState.Unwatched -> length?.let {
-                            Text(lengthText(it), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xD9FFFFFF))
+                            Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(13.dp), tint = Color.White)
+                            Text(lengthText(it), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
                         }
                     }
                 }
             }
         }
-        Row(
+        Column(
             Modifier
                 .padding(top = 8.dp)
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
                 .background(if (focused) Color(0x2EFFFFFF) else Color.Transparent)
-                .padding(horizontal = 10.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = 10.dp, vertical = 8.dp),
         ) {
+            val fileName = file.name.substringBeforeLast('.').replace('.', ' ').replace('_', ' ')
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (number != null) {
+                    Text("EPISODE ${number.episode}", fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.8.sp, color = Color(0x99FFFFFF))
+                }
+                if (isUpNext && state == WatchState.Unwatched) UpNextTag()
+            }
             Text(
-                number?.let { "Episode ${it.episode}" } ?: file.name.substringBeforeLast('.').replace('.', ' ').replace('_', ' '),
+                tmdb?.name ?: if (number == null) fileName else "Episode ${number.episode}",
                 style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Color.White,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp),
             )
-            if (isUpNext && state == WatchState.Unwatched) UpNextTag()
+            tmdb?.overview?.let {
+                Text(it, fontSize = 12.sp, lineHeight = 16.sp, color = Color(0xA6FFFFFF), maxLines = 3,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+            }
+            val aired = tmdb?.airDate?.let(::longDate)
+            if (aired != null || (tmdb != null && ageRating != null)) {
+                Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    aired?.let { Text(it, fontSize = 11.sp, color = Color(0x99FFFFFF)) }
+                    ageRating?.let { QualityBadge(it) }
+                }
+            }
         }
     }
 }
 
-/** 1340 s → "22 min", 3720 s → "1 hr 2 min". */
+/** 1340 s → "22m", 3720 s → "1h 2m". */
 private fun lengthText(seconds: Double): String {
     val minutes = (seconds / 60).toInt().coerceAtLeast(1)
-    return if (minutes < 60) "$minutes min" else if (minutes % 60 == 0) "${minutes / 60} hr" else "${minutes / 60} hr ${minutes % 60} min"
+    return if (minutes < 60) "${minutes}m" else if (minutes % 60 == 0) "${minutes / 60}h" else "${minutes / 60}h ${minutes % 60}m"
 }
 
 @Composable

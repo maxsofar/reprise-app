@@ -10,6 +10,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.player.tv.data.DiscoveredServer
 import dev.player.tv.data.MediaSource
+import dev.player.tv.data.TitleInfo
+import dev.player.tv.data.TmdbExtras
+import dev.player.tv.data.TmdbClient
+import dev.player.tv.data.TmdbEpisode
 import dev.player.tv.data.NextEpisode
 import dev.player.tv.data.PlaybackProgress
 import dev.player.tv.data.ProgressRepository
@@ -23,6 +27,7 @@ import dev.player.tv.data.UpNext
 import dev.player.tv.data.UpNextItem
 import dev.player.tv.data.TorrServerConfig
 import dev.player.tv.data.TorrentFile
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
@@ -214,6 +219,39 @@ class AppModel private constructor(context: Context) {
         } finally {
             loadingDetails = loadingDetails - hash
         }
+    }
+
+    // TMDB: age rating, genres and cast (with the token from local.properties; none, none fetched).
+    private val tmdb = BuildConfig.TMDB_TOKEN.takeIf { it.isNotBlank() }?.let { TmdbClient(it) }
+    private val tmdbExtras = mutableStateMapOf<Int, TmdbExtras>()
+    private val tmdbAsked = HashSet<Int>()
+
+    /** What TMDB adds to [info], once [loadExtras] has fetched it. */
+    fun extras(info: TitleInfo): TmdbExtras? = info.tmdbId?.let { tmdbExtras[it] }
+
+    /** Fetches [info]'s age rating, genres and cast, once a run (a failure is tried again next run). */
+    suspend fun loadExtras(info: TitleInfo) {
+        val client = tmdb ?: return
+        val id = info.tmdbId ?: return
+        if (!tmdbAsked.add(id)) return
+        // Left (or failed) before the answer came: ask again next time.
+        try { tmdbExtras[id] = client.extras(id, info.isSeries) } catch (e: Exception) { tmdbAsked.remove(id); if (e is CancellationException) throw e }
+    }
+
+    private val tmdbSeasons = mutableStateMapOf<String, Map<Int, TmdbEpisode>>()
+    private val seasonsAsked = HashSet<String>()
+
+    /** TMDB's [episode] of [season], once [loadSeason] has fetched that season. */
+    fun tmdbEpisode(info: TitleInfo, season: Int, episode: Int): TmdbEpisode? =
+        info.tmdbId?.let { tmdbSeasons["$it:$season"]?.get(episode) }
+
+    /** Fetches a season's episode names, pictures, overviews and dates, once a run. */
+    suspend fun loadSeason(info: TitleInfo, season: Int) {
+        val client = tmdb ?: return
+        val id = info.tmdbId?.takeIf { info.isSeries } ?: return
+        val key = "$id:$season"
+        if (!seasonsAsked.add(key)) return
+        try { tmdbSeasons[key] = client.season(id, season) } catch (e: Exception) { seasonsAsked.remove(key); if (e is CancellationException) throw e }
     }
 
     fun files(torrent: Torrent): List<TorrentFile> =

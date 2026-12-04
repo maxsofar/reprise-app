@@ -1,5 +1,6 @@
 package dev.player.tv.ui
 
+import dev.player.tv.data.TmdbExtras
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
@@ -197,18 +198,22 @@ fun QualityBadge(text: String) {
     )
 }
 
-/** "TV Show · 2012 · 2 seasons · ★ 8.6  [HD]". */
+/** "TV Show · Comedy · Drama · 2012 · 2 seasons · ★ 8.6  [16+] [HD]" (genres and age with [extras]). */
 @Composable
-fun MetaLine(info: TitleInfo, badges: List<String>) {
+fun MetaLine(info: TitleInfo, badges: List<String>, extras: TmdbExtras? = null) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        val parts = listOfNotNull(
-            if (info.isSeries) "TV Show" else "Movie",
-            info.year?.toString(),
-            info.seasons?.takeIf { info.isSeries }?.let { if (it == 1) "1 season" else "$it seasons" },
-            info.rating?.let { "★ %.1f".format(it) },
-        )
+        val parts = listOfNotNull(if (info.isSeries) "TV Show" else "Movie") +
+            extras?.genres.orEmpty().take(2) +
+            listOfNotNull(
+                info.year?.toString(),
+                // With genres there's no room for it, as in the TV app.
+                info.seasons?.takeIf { info.isSeries && extras?.genres.isNullOrEmpty() }?.let { if (it == 1) "1 season" else "$it seasons" },
+                info.rating?.let { "★ %.1f".format(it) },
+            )
+        // The words give way (ellipsis) before the badges do.
         Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
-            color = Color(0xE6FFFFFF), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            color = Color(0xE6FFFFFF), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        extras?.ageRating?.let { QualityBadge(it) }
         badges.forEach { QualityBadge(it) }
     }
 }

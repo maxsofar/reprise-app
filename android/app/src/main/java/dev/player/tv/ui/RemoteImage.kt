@@ -7,6 +7,7 @@ import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.key
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -93,8 +94,12 @@ fun RemoteImage(
     placeholder: Color = AppColors.field,
 ) {
     val context = LocalContext.current
-    val bitmap by produceState(url?.let(ImageLoader::cached), url) {
-        if (url != null && value == null) value = ImageLoader.load(context, url)
+    // Keyed on the address: a new one (an episode's picture replacing the show's) starts afresh
+    // instead of keeping the old picture.
+    val bitmap by key(url) {
+        produceState(url?.let(ImageLoader::cached), url) {
+            if (url != null && value == null) value = ImageLoader.load(context, url)
+        }
     }
     Box(modifier.background(placeholder)) {
         bitmap?.let {

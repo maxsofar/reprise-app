@@ -56,6 +56,7 @@ import java.util.Locale
 @Composable
 fun InfoSheet(model: AppModel, torrent: Torrent, onDismiss: () -> Unit, onRemoved: () -> Unit) {
     val info = torrent.info
+    val extras = model.extras(info)
     val scope = rememberCoroutineScope()
     val scroll = rememberScrollState()
     val textFocus = remember { FocusRequester() }
@@ -97,7 +98,7 @@ fun InfoSheet(model: AppModel, torrent: Torrent, onDismiss: () -> Unit, onRemove
                 ) {
                     Text(info.title, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Color.White)
                     Text(
-                        listOfNotNull(if (torrent.isShow || info.isSeries) "TV Show" else "Movie", info.originalTitle).joinToString(" · "),
+                        (listOf(if (torrent.isShow || info.isSeries) "TV Show" else "Movie") + extras?.genres.orEmpty()).joinToString(" · "),
                         fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color(0xB3FFFFFF),
                     )
                     info.overview?.let {
@@ -106,6 +107,7 @@ fun InfoSheet(model: AppModel, torrent: Torrent, onDismiss: () -> Unit, onRemove
                     val summary = listOfNotNull(
                         info.releaseDate?.let(::longDate) ?: info.year?.toString(),
                         info.runtime?.let(::runTime),
+                        extras?.ageRating,
                     ) + model.qualityBadges(torrent)
                     if (summary.isNotEmpty()) {
                         Text(summary.joinToString(" · "), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color(0xB3FFFFFF),
@@ -121,6 +123,7 @@ fun InfoSheet(model: AppModel, torrent: Torrent, onDismiss: () -> Unit, onRemove
                             listOfNotNull(if (s == 1) "1 season" else "$s seasons", info.episodes?.let { "$it episodes" }).joinToString(" · ")
                         },
                         "Run Time" to info.runtime?.let(::runTime),
+                        "Rated" to extras?.ageRating,
                         "Rating" to info.rating?.let { "★ %.1f on TMDB".format(it) },
                         "Region of Origin" to info.countries.mapNotNull(::countryName).joinToString(", ").ifEmpty { null },
                         "Original Language" to info.originalLanguage?.let(::languageName),
@@ -155,7 +158,7 @@ private fun Fact(label: String, value: String, modifier: Modifier) {
 }
 
 /** "2021-07-11" → "Jul 11, 2021". */
-private fun longDate(iso: String): String? = runCatching {
+internal fun longDate(iso: String): String? = runCatching {
     val date = SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(iso) ?: return null
     SimpleDateFormat("MMM d, yyyy", Locale.US).format(date)
 }.getOrNull()
