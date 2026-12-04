@@ -175,7 +175,10 @@ class PlayerActivity : ComponentActivity() {
         val loadControl = DefaultLoadControl.Builder()
             // Buffer further ahead than for a CDN, but cap memory: 4K remuxes run 60+ Mbit/s.
             .setBufferDurationsMs(30_000, 90_000, 2_500, 5_000)
-            .setTargetBufferBytes(192 * 1024 * 1024)
+            // ExoPlayer's buffer lives on the Java heap. A fixed 192 MB filled the whole heap on a
+            // Mi TV (192 MB limit) during 4K playback and crashed with OutOfMemoryError, so take a
+            // third of what this process may use: ~170 MB with largeHeap's 512 MB.
+            .setTargetBufferBytes(minOf(192L * 1024 * 1024, Runtime.getRuntime().maxMemory() / 3).toInt())
             .setPrioritizeTimeOverSizeThresholds(false)
             .build()
         val renderers = PlayerRenderersFactory(this).setEnableDecoderFallback(true)

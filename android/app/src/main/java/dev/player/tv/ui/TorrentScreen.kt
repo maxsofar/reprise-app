@@ -1,5 +1,14 @@
 package dev.player.tv.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -30,6 +39,7 @@ import androidx.tv.material3.Text
 import dev.player.tv.AppModel
 import dev.player.tv.PlayRequest
 import dev.player.tv.data.MediaSource
+import dev.player.tv.data.TitleInfo
 import dev.player.tv.data.formatBytes
 import dev.player.tv.data.formatTime
 
@@ -52,9 +62,7 @@ fun TorrentScreen(model: AppModel, hash: String, onPlay: (PlayRequest) -> Unit) 
         contentPadding = PaddingValues(horizontal = 58.dp, vertical = 32.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        item {
-            Text(torrent.title, style = MaterialTheme.typography.headlineSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
-        }
+        item { TitleHeader(torrent.info) }
         item {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 8.dp)) {
                 Text(
@@ -80,7 +88,14 @@ fun TorrentScreen(model: AppModel, hash: String, onPlay: (PlayRequest) -> Unit) 
                 enabled = file.isVideo,
                 onClick = { onPlay(model.playRequest(torrent, file)) },
                 modifier = if (index == 0) Modifier.focusRequester(firstFocus) else Modifier,
-                headlineContent = { Text(file.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                headlineContent = {
+                    val episode = TitleInfo.episodeLabel(file.name)
+                    Column {
+                        if (episode != null) Text(episode, style = MaterialTheme.typography.titleMedium)
+                        Text(file.name, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            style = if (episode != null) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyLarge)
+                    }
+                },
                 supportingContent = {
                     Column {
                         val folder = file.path.substringBeforeLast('/', "")
@@ -96,6 +111,33 @@ fun TorrentScreen(model: AppModel, hash: String, onPlay: (PlayRequest) -> Unit) 
                     }
                 },
             )
+        }
+    }
+}
+
+/** Backdrop with poster, title, year, rating and description on top. */
+@Composable
+private fun TitleHeader(info: TitleInfo) {
+    Box(Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(12.dp))) {
+        RemoteImage(info.backdropUrl, Modifier.matchParentSize())
+        Box(Modifier.matchParentSize().background(
+            Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.92f), Color.Black.copy(alpha = 0.55f), Color.Transparent))))
+        Row(Modifier.padding(24.dp), verticalAlignment = Alignment.Bottom) {
+            RemoteImage(info.posterUrl, Modifier.width(168.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)))
+            Spacer(Modifier.width(28.dp))
+            Column(Modifier.widthIn(max = 900.dp)) {
+                Text(info.title, style = MaterialTheme.typography.headlineMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val meta = listOfNotNull(
+                    info.originalTitle, info.year?.toString(),
+                    info.seasons?.takeIf { info.isSeries }?.let { if (it == 1) "1 season" else "$it seasons" },
+                    info.rating?.let { "★ %.1f".format(it) },
+                ).joinToString("  ·  ")
+                if (meta.isNotEmpty()) Text(meta, color = AppColors.secondaryText, modifier = Modifier.padding(top = 6.dp))
+                info.overview?.let {
+                    Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 12.dp))
+                }
+            }
         }
     }
 }

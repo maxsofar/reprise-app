@@ -1,0 +1,80 @@
+package dev.player.tv.ui
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.LruCache
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+
+/**
+ * Posters and backdrops: a memory cache, a disk cache in the app's cache folder (the system may
+ * clear it), and plain HTTP. Small enough not to need an image library.
+ */
+object ImageLoader {
+    private val memory = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 8).toInt()) {
+        override fun sizeOf(key: String, value: Bitmap) = value.byteCount
+    }
+    private val locks = HashMap<String, Mutex>()
+
+    fun cached(url: String): Bitmap? = memory.get(url)
+
+    suspend fun load(context: Context, url: String): Bitmap? {
+        memory.get(url)?.let { return it }
+        val lock = synchronized(locks) { locks.getOrPut(url) { Mutex() } }
+        return lock.withLock {
+            memory.get(url) ?: withContext(Dispatchers.IO) {
+                val file = File(File(context.cacheDir, "images").apply { mkdirs() }, sha1(url))
+                val bytes = if (file.exists()) file.readBytes() else download(url)?.also { file.writeBytes(it) }
+                bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+            }?.also { memory.put(url, it) }
+        }
+    }
+
+    private fun download(url: String): ByteArray? = runCatching {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        try {
+            conn.connectTimeout = 8_000
+            conn.readTimeout = 15_000
+            if (conn.responseCode != 200) null else conn.inputStream.use { it.readBytes() }
+        } finally {
+            conn.disconnect()
+        }
+    }.getOrNull()
+
+    private fun sha1(s: String) = MessageDigest.getInstance("SHA-1").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
+}
+
+/** An image from the network; shows [placeholder] colour until (or unless) it loads. */
+@Composable
+fun RemoteImage(
+    url: String?,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop,
+) {
+    val context = LocalContext.current
+    val bitmap by produceState(url?.let(ImageLoader::cached), url) {
+        if (url != null && value == null) value = ImageLoader.load(context, url)
+    }
+    Box(modifier.background(AppColors.field)) {
+        bitmap?.let {
+            Image(it.asImageBitmap(), contentDescription = null, contentScale = contentScale, modifier = Modifier.matchParentSize())
+        }
+    }
+}

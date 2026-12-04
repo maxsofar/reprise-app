@@ -183,3 +183,44 @@ struct ProgressTests {
         #expect(try await reopened.recent(limit: 10).isEmpty)
     }
 }
+
+struct TitleInfoTests {
+    /// Trimmed from a real Lampa-added torrent.
+    static let whiteLotusData = #"{"lampa":true,"movie":{"id":111803,"name":"Белый лотос","original_name":"The White Lotus","title":"Белый лотос","original_title":"The White Lotus","first_air_date":"2021-07-11","overview":"Группа состоятельных гостей…","vote_average":7.599,"poster_path":"/m50tjkb2PuvVmGHifRpVXCMswxn.jpg","backdrop_path":"/qVBIAcZkK5j6WRq7JehJcOMbdgb.jpg","number_of_seasons":3,"source":"tmdb"}}"#
+
+    @Test func lampaSeries() {
+        let info = TitleInfo.parse(torrentTitle: "[LAMPA] Белый лотос (1 сезон: 1-6 серии из 6) / The White Lotus / 2021",
+                                   poster: "https://image.tmdb.org/t/p/w500//m50tjkb2PuvVmGHifRpVXCMswxn.jpg",
+                                   data: Self.whiteLotusData)
+        #expect(info.title == "Белый лотос")
+        #expect(info.originalTitle == "The White Lotus")
+        #expect(info.year == 2021)
+        #expect(info.isSeries && info.seasons == 3)
+        #expect(info.posterURL?.absoluteString == "https://image.tmdb.org/t/p/w342/m50tjkb2PuvVmGHifRpVXCMswxn.jpg")
+        #expect(info.backdropURL?.absoluteString == "https://image.tmdb.org/t/p/w1280/qVBIAcZkK5j6WRq7JehJcOMbdgb.jpg")
+        #expect(info.subtitle == "2021 · The White Lotus")
+    }
+
+    @Test func lampaFilmWithSameOriginalTitle() {
+        let data = #"{"lampa":true,"movie":{"title":"На деревню дедушке 2","original_title":"На деревню дедушке 2","release_date":"2026-07-16","vote_average":5,"poster_path":"/7q.jpg"}}"#
+        let info = TitleInfo.parse(torrentTitle: "[LAMPA] На деревню дедушке 2 (2026) TeleCine", poster: nil, data: data)
+        #expect(info.title == "На деревню дедушке 2")
+        #expect(info.originalTitle == nil)
+        #expect(info.year == 2026)
+        #expect(!info.isSeries)
+    }
+
+    @Test func plainTorrentNameFallback() {
+        let info = TitleInfo.parse(torrentTitle: "[Rutracker] Пророк / Next (Ли Тамахори) [2007, BDRip 1080p]",
+                                   poster: "http://image.tmdb.org/t/p/w500//ltF.jpg", data: nil)
+        #expect(info.title == "Пророк")
+        #expect(info.year == 2007)
+        #expect(info.posterURL?.absoluteString == "https://image.tmdb.org/t/p/w500/ltF.jpg")
+    }
+
+    @Test func episodeLabels() {
+        #expect(Torrent.episodeLabel("The.White.Lotus.S01E02.2160p.mkv") == "S1 · E2")
+        #expect(Torrent.episodeLabel("Show - 2x05 - Title.mkv") == "S2 · E5")
+        #expect(Torrent.episodeLabel("Movie.2160p.x265.mkv") == nil)
+    }
+}

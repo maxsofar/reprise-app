@@ -43,12 +43,15 @@ public struct Torrent: Decodable, Hashable, Identifiable, Sendable {
     public let connectedSeeders: Int?
     public let timestamp: Int64?
     public let files: [TorrentFile]
+    /// Clean title, year and artwork (from Lampa's TMDB record when present).
+    public let info: TitleInfo
 
-    public init(hash: String, title: String, files: [TorrentFile] = [], poster: String? = nil) {
+    public init(hash: String, title: String, files: [TorrentFile] = [], poster: String? = nil, data: String? = nil) {
         self.hash = hash
         self.title = title
         self.poster = poster
         self.files = files
+        info = TitleInfo.parse(torrentTitle: title, poster: poster, data: data)
         stat = nil; statString = nil; torrentSize = nil; loadedSize = nil
         preloadedBytes = nil; preloadSize = nil; downloadSpeed = nil
         activePeers = nil; totalPeers = nil; connectedSeeders = nil; timestamp = nil
@@ -89,9 +92,11 @@ public struct Torrent: Decodable, Hashable, Identifiable, Sendable {
         connectedSeeders = try c.decodeIfPresent(Int.self, forKey: .connectedSeeders)
         timestamp = try c.decodeIfPresent(Int64.self, forKey: .timestamp)
 
+        let data = try c.decodeIfPresent(String.self, forKey: .data)
+        info = TitleInfo.parse(torrentTitle: self.title, poster: poster, data: data)
         if let stats = try c.decodeIfPresent([TorrentFile].self, forKey: .fileStats), !stats.isEmpty {
             files = stats
-        } else if let data = try c.decodeIfPresent(String.self, forKey: .data) {
+        } else if let data {
             // Torrents stored in TorrServer's DB keep their file list in `data`, a JSON string
             // shaped like {"TorrServer":{"Files":[{"id":1,"path":"...","length":123}]}}.
             files = Self.filesFromStoredData(data)

@@ -36,6 +36,8 @@ data class Torrent(
     val connectedSeeders: Int? = null,
     val timestamp: Long? = null,
     val files: List<TorrentFile> = emptyList(),
+    /** Clean title, year and artwork (from Lampa's TMDB record when present). */
+    val info: TitleInfo = TitleInfo.parse(title, poster, null),
 ) {
     val videoFiles: List<TorrentFile> get() = files.filter { it.isVideo }
 
@@ -63,6 +65,7 @@ data class Torrent(
                 connectedSeeders = o.optLongOrNull("connected_seeders")?.toInt(),
                 timestamp = o.optLongOrNull("timestamp"),
                 files = files,
+                info = TitleInfo.parse(title, o.optStringOrNull("poster"), o.optStringOrNull("data")),
             )
         }
 

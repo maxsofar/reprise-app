@@ -1,6 +1,7 @@
 package dev.player.tv.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -29,15 +30,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Button
 import androidx.tv.material3.Card
-import androidx.tv.material3.ListItem
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
 import dev.player.tv.AppModel
 import dev.player.tv.PlayRequest
 import dev.player.tv.data.PlaybackProgress
+import dev.player.tv.data.TitleInfo
 import dev.player.tv.data.Torrent
-import dev.player.tv.data.formatBytes
 import dev.player.tv.data.formatTime
 import kotlinx.coroutines.launch
 
@@ -88,6 +88,7 @@ fun HomeScreen(
                     itemsIndexed(model.continueWatching, key = { _, p -> p.key }) { index, p ->
                         ContinueCard(
                             progress = p,
+                            info = model.titleInfo(p),
                             isForgetting = forgetting?.key == p.key,
                             modifier = if (index == 0) Modifier.focusRequester(firstFocus) else Modifier,
                             onClick = {
@@ -116,20 +117,37 @@ fun HomeScreen(
         } else if (model.torrents.isEmpty() && !model.isRefreshing) {
             item { Text("No torrents on the server. Add some from Lampa or TorrServer's web page.", color = AppColors.secondaryText) }
         }
-        itemsIndexed(model.torrents, key = { _, t -> t.hash }) { index, torrent ->
-            ListItem(
-                selected = false,
-                onClick = { onOpenTorrent(torrent) },
-                modifier = if (index == 0 && !hasContinue) Modifier.focusRequester(firstFocus) else Modifier,
-                headlineContent = { Text(torrent.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                supportingContent = {
-                    Text(
-                        listOfNotNull(torrent.torrentSize?.takeIf { it > 0 }?.let(::formatBytes), torrent.statString)
-                            .joinToString("  ·  "),
-                        color = AppColors.secondaryText,
+        // Posters, a row at a time so up/down moves between rows.
+        // Cards share the width equally; a short last row keeps the same card size.
+        val perRow = 5
+        itemsIndexed(model.torrents.chunked(perRow), key = { _, row -> row.first().hash }) { rowIndex, row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(20.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                row.forEachIndexed { i, torrent ->
+                    PosterCard(
+                        torrent = torrent,
+                        modifier = Modifier.weight(1f)
+                            .then(if (rowIndex == 0 && i == 0 && !hasContinue) Modifier.focusRequester(firstFocus) else Modifier),
+                        onClick = { onOpenTorrent(torrent) },
                     )
-                },
-            )
+                }
+                repeat(perRow - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PosterCard(torrent: Torrent, modifier: Modifier, onClick: () -> Unit) {
+    val info = torrent.info
+    Column(modifier) {
+        Card(onClick = onClick, modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
+            RemoteImage(info.posterUrl, Modifier.fillMaxSize())
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(info.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (info.subtitle.isNotEmpty()) {
+            Text(info.subtitle, style = MaterialTheme.typography.bodySmall, color = AppColors.secondaryText,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -142,24 +160,27 @@ private fun SectionTitle(text: String) {
 @Composable
 private fun ContinueCard(
     progress: PlaybackProgress,
+    info: TitleInfo?,
     isForgetting: Boolean,
     modifier: Modifier,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
-    Card(onClick = onClick, onLongClick = onLongClick, modifier = modifier.width(340.dp)) {
-        Column(Modifier.padding(16.dp).height(150.dp), verticalArrangement = Arrangement.SpaceBetween) {
+    Card(onClick = onClick, onLongClick = onLongClick, modifier = modifier.width(440.dp)) {
+      Row {
+        RemoteImage(info?.posterUrl, Modifier.width(120.dp).height(180.dp))
+        Column(Modifier.padding(16.dp).height(148.dp), verticalArrangement = Arrangement.SpaceBetween) {
             if (isForgetting) {
                 Text("Remove from Continue Watching?", style = MaterialTheme.typography.titleMedium)
                 Text("Press OK to remove, or move away to keep it.", color = AppColors.secondaryText,
                     style = MaterialTheme.typography.bodySmall)
             } else {
                 Column {
-                    Text(progress.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    progress.collectionTitle?.let {
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = AppColors.secondaryText,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
+                    Text(info?.title ?: progress.collectionTitle ?: progress.title, style = MaterialTheme.typography.titleMedium,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(listOfNotNull(TitleInfo.episodeLabel(progress.title), progress.title).joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall, color = AppColors.secondaryText,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 Column {
                     Text(
@@ -171,5 +192,6 @@ private fun ContinueCard(
                 }
             }
         }
+      }
     }
 }

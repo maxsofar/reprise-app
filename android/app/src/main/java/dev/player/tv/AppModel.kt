@@ -171,6 +171,10 @@ class AppModel private constructor(context: Context) {
     fun files(torrent: Torrent): List<TorrentFile> =
         (details[torrent.hash]?.files ?: torrent.files).sortedWith { a, b -> naturalCompare(a.path, b.path) }
 
+    /** Artwork and title for a Continue Watching item, from the torrent it belongs to. */
+    fun titleInfo(progress: PlaybackProgress): dev.player.tv.data.TitleInfo? =
+        (progress.source as? MediaSource.TorrentItem)?.let { src -> torrents.firstOrNull { it.hash == src.hash }?.info }
+
     fun torrent(hash: String): Torrent? = details[hash] ?: torrents.firstOrNull { it.hash == hash }
 
     suspend fun remove(torrent: Torrent) {

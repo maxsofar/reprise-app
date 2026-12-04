@@ -4,6 +4,7 @@ import SwiftUI
 
 enum SidebarItem: Hashable {
     case continueWatching
+    case library
     case torrent(String)
 }
 
@@ -48,6 +49,8 @@ struct LibraryView: View {
         List(selection: $selection) {
             Label("Continue Watching", systemImage: "play.circle")
                 .tag(SidebarItem.continueWatching)
+            Label("Library", systemImage: "square.grid.2x2")
+                .tag(SidebarItem.library)
 
             Section("TorrServer") {
                 if !model.isConfigured {
@@ -83,6 +86,9 @@ struct LibraryView: View {
             } else {
                 ContentUnavailableView("Torrent not found", systemImage: "questionmark.folder")
             }
+        case .library:
+            PosterGrid(torrents: model.torrents, minWidth: 150) { selection = .torrent($0.hash) }
+                .navigationTitle("Library")
         default:
             ContinueWatchingView(play: play)
         }
@@ -99,20 +105,9 @@ private struct TorrentRow: View {
     let torrent: Torrent
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(torrent.title).lineLimit(2)
-            HStack(spacing: 6) {
-                if let size = torrent.torrentSize, size > 0 {
-                    Text(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
-                }
-                if let state = torrent.statString, !state.isEmpty {
-                    Text(state)
-                }
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-        }
-        .padding(.vertical, 2)
+        TitleRow(info: torrent.info, detail: torrent.torrentSize.flatMap {
+            $0 > 0 ? ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) : nil
+        })
     }
 }
 
@@ -129,6 +124,10 @@ private struct TorrentDetail: View {
 
         List {
             Section {
+                TitleHeader(info: torrent.info)
+                    .listRowInsets(EdgeInsets())
+            }
+            Section {
                 if files.isEmpty {
                     if model.loadingDetails.contains(torrent.hash) {
                         HStack { ProgressView().controlSize(.small); Text("Getting torrent info from peers…") }
@@ -140,12 +139,12 @@ private struct TorrentDetail: View {
                 }
                 ForEach(files) { file in
                     FileRow(file: file, progress: model.progress(for: source(file))) {
-                        play(PlayRequest(source: source(file), fileName: file.name, collectionTitle: torrent.title))
+                        play(PlayRequest(source: source(file), fileName: file.name, collectionTitle: torrent.info.title))
                     }
                 }
             } header: {
                 HStack {
-                    Text(torrent.title).font(.headline).textCase(nil)
+                    Text(files.count == 1 ? "1 file" : "\(files.count) files").textCase(nil)
                     Spacer()
                     Toggle("Show all files", isOn: $showAllFiles)
                         .toggleStyle(.checkbox)
@@ -153,7 +152,7 @@ private struct TorrentDetail: View {
                 }
             }
         }
-        .navigationTitle(torrent.title)
+        .navigationTitle(torrent.info.title)
         // `list` omits file stats for stored torrents; activating loads them from peers.
         .task { await model.loadDetails(for: torrent.hash) }
     }
@@ -174,6 +173,9 @@ private struct FileRow: View {
                 .foregroundStyle(.secondary)
                 .frame(width: 20)
             VStack(alignment: .leading, spacing: 3) {
+                if let episode = Torrent.episodeLabel(file.name) {
+                    Text(episode).font(.headline)
+                }
                 Text(file.name).lineLimit(1).truncationMode(.middle)
                 HStack(spacing: 8) {
                     Text(file.fileExtension.uppercased())
@@ -211,12 +213,13 @@ private struct ContinueWatchingView: View {
                                        description: Text("Videos you stop partway through show up here."))
             } else {
                 List(model.continueWatching) { item in
+                    let info = model.titleInfo(for: item)
                     HStack(spacing: 12) {
+                        PosterImage(url: info?.posterURL, cornerRadius: 4).frame(width: 44)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(item.title).lineLimit(1).truncationMode(.middle)
-                            if let collection = item.collectionTitle {
-                                Text(collection).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                            }
+                            Text(info?.title ?? item.collectionTitle ?? item.title).font(.headline).lineLimit(1)
+                            Text([Torrent.episodeLabel(item.title), item.title].compactMap { $0 }.joined(separator: " · "))
+                                .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                             ProgressView(value: item.fraction).controlSize(.mini)
                             Text("\(formatTime(item.position)) of \(formatTime(item.duration)) · \(item.deviceName) · \(item.updatedAt.formatted(.relative(presentation: .named)))")
                                 .font(.caption)
