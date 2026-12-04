@@ -22,6 +22,7 @@ import dev.player.tv.data.UpNext
 import dev.player.tv.data.UpNextItem
 import dev.player.tv.data.TorrServerConfig
 import dev.player.tv.data.TorrentFile
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -104,6 +105,10 @@ class AppModel private constructor(context: Context) {
     var syncState by mutableStateOf<SyncState>(SyncState.Off)
         private set
 
+    /** Set once the store knows the sync server; the activity starts syncing before then on a cold start. */
+    private val storeReady = CompletableDeferred<Unit>()
+    private var liveWanted = false
+
     val deviceID: String = prefs.getString("deviceID", null)
         ?: UUID.randomUUID().toString().uppercase().also { prefs.edit().putString("deviceID", it).apply() }
     val deviceName: String = Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME)
@@ -114,6 +119,7 @@ class AppModel private constructor(context: Context) {
         scope.launch { store.changes.collect { refreshContinueWatching() } }
         scope.launch {
             store.configure(syncConfig)
+            storeReady.complete(Unit)
             refreshContinueWatching()
         }
     }
@@ -243,10 +249,21 @@ class AppModel private constructor(context: Context) {
 
     fun currentSyncToken(): String = syncToken
 
-    fun startLiveSync() = store.startLive()
-    fun stopLiveSync() = store.stopLive()
+    fun startLiveSync() {
+        liveWanted = true
+        scope.launch {
+            storeReady.await()
+            if (liveWanted) store.startLive()
+        }
+    }
+
+    fun stopLiveSync() {
+        liveWanted = false
+        store.stopLive()
+    }
 
     suspend fun syncNow() {
+        storeReady.await()
         syncState = store.syncNow()
         refreshContinueWatching()
     }
@@ -254,7 +271,7 @@ class AppModel private constructor(context: Context) {
     /** Fetch the latest position from other devices, but never hold up playback for long. */
     suspend fun syncBeforePlay() {
         if (syncConfig == null) return
-        withTimeoutOrNull(2_500) { store.syncNow() }
+        withTimeoutOrNull(2_500) { storeReady.await(); store.syncNow() }
     }
 
     /** Called by the player. Runs in the app scope so a save made while the player closes still lands. */
