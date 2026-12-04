@@ -21,10 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Info
@@ -97,8 +94,7 @@ fun HomePage(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val density = LocalDensity.current
-    val list = rememberLazyListState()
-    val glider = rememberGlider(list)
+    val glider = rememberGlider()
     val playFocus = remember { FocusRequester() }
     var forgetting by remember { mutableStateOf<UpNextItem?>(null) }
 
@@ -112,7 +108,7 @@ fun HomePage(
     val rowTop = with(density) { 18.dp.toPx() }
     val artAlpha by remember {
         derivedStateOf {
-            if (list.firstVisibleItemIndex > 0) 0f else (1f - list.firstVisibleItemScrollOffset / heroPx).coerceIn(0f, 1f)
+            (1f - glider.offset / heroPx).coerceIn(0f, 1f)
         }
     }
 
@@ -137,7 +133,7 @@ fun HomePage(
     LaunchedEffect(index, features.size, lastKey, active) {
         if (features.size < 2 || !active) return@LaunchedEffect
         delay(10_000)
-        if (list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset < 40) advance()
+        if (glider.offset < 40) advance()
     }
     LaunchedEffect(index, features) {
         if (features.isNotEmpty()) ImageLoader.prefetch(context, features[(index + 1) % features.size].info.backdropUrl)
@@ -167,53 +163,44 @@ fun HomePage(
         }
 
         CompositionLocalProvider(LocalBringIntoViewSpec provides NoScroll) {
-            LazyColumn(
-                state = list,
+            GlidePage(
+                glider,
                 modifier = Modifier.fillMaxSize().onFocusChanged { pageHasFocus = it.hasFocus },
-                contentPadding = PaddingValues(bottom = 40.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                item(key = "banner") {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(heroHeight)
-                            // Back up from the rows: land on Play, not whichever button is nearest.
-                            .focusProperties { enter = { if (current != null && hasAction) playFocus else FocusRequester.Default } }
-                            .focusGroup()
-                            .onFocusChanged { if (it.hasFocus) glider.glideTo(0) }
-                    ) {
-                        nav(NavPillPadding.align(Alignment.TopStart))
-                        if (current != null) {
-                            Banner(model, current, playFocus, onOpen, onPlay, onNext = if (features.size > 1) ::advance else null,
-                                modifier = Modifier.align(Alignment.BottomStart))
-                            if (features.size > 1) {
-                                PageDots(features.size, index, Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp))
-                            }
-                        } else {
-                            EmptyHome(model, playFocus, onTab, Modifier.align(Alignment.CenterStart))
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(heroHeight)
+                        .then(glider.section("banner"))
+                        // Back up from the rows: land on Play, not whichever button is nearest.
+                        .focusProperties { enter = { if (current != null && hasAction) playFocus else FocusRequester.Default } }
+                        .focusGroup()
+                        .onFocusChanged { if (it.hasFocus) glider.glideTo("banner") }
+                ) {
+                    nav(NavPillPadding.align(Alignment.TopStart))
+                    if (current != null) {
+                        Banner(model, current, playFocus, onOpen, onPlay, onNext = if (features.size > 1) ::advance else null,
+                            modifier = Modifier.align(Alignment.BottomStart))
+                        if (features.size > 1) {
+                            PageDots(features.size, index, Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp))
                         }
+                    } else {
+                        EmptyHome(model, playFocus, onTab, Modifier.align(Alignment.CenterStart))
                     }
                 }
 
                 model.errorMessage?.let { message ->
-                    item(key = "error") {
-                        Text(message, color = AppColors.danger, modifier = Modifier.padding(horizontal = Gutter))
-                    }
+                    Text(message, color = AppColors.danger, modifier = Modifier.padding(horizontal = Gutter))
                 }
 
-                fun row(key: String, content: @Composable () -> Unit) {
-                    item(key = key) {
-                        Box(Modifier.onFocusChanged { f ->
-                            if (f.hasFocus) {
-                                list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }?.index?.let { glider.glideTo(it, rowTop) }
-                            }
-                        }) { content() }
-                    }
+                @Composable
+                fun HomeRow(key: String, content: @Composable () -> Unit) {
+                    Box(glider.section(key).onFocusChanged { if (it.hasFocus) glider.glideTo(key, rowTop) }) { content() }
                 }
 
                 if (model.upNext.isNotEmpty()) {
-                    row("continue") {
+                    HomeRow("continue") {
                         Shelf("Continue Watching") {
                             items(model.upNext, key = { it.group }) { item ->
                                 ContinueCard(
@@ -236,9 +223,10 @@ fun HomePage(
                     }
                 }
 
-                fun posters(title: String, torrents: List<Torrent>) {
+                @Composable
+                fun Posters(title: String, torrents: List<Torrent>) {
                     if (torrents.isEmpty()) return
-                    row(title) {
+                    HomeRow(title) {
                         Shelf(title) {
                             items(torrents, key = { it.hash }) { torrent ->
                                 PosterTile(torrent.info, posterLabel(model, torrent), onClick = { onOpen(torrent) })
@@ -246,9 +234,10 @@ fun HomePage(
                         }
                     }
                 }
-                posters("Recently Added", model.torrents.take(20))
-                posters("Shows", model.shows)
-                posters("Movies", model.movies)
+                Posters("Recently Added", model.torrents.take(20))
+                Posters("Shows", model.shows)
+                Posters("Movies", model.movies)
+                Spacer(Modifier.height(32.dp))
             }
         }
     }

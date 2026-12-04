@@ -52,11 +52,22 @@ object ImageLoader {
             memory.get(url) ?: withContext(Dispatchers.IO) {
                 val file = File(File(context.cacheDir, "images").apply { mkdirs() }, sha1(url))
                 val bytes = if (file.exists()) file.readBytes() else download(url)?.also { file.writeBytes(it) }
-                // Artwork has no transparency: half the memory, which the 32-bit TVs feel.
-                val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
-                bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size, options) }
+                bytes?.let { decode(it) }
             }?.also { memory.put(url, it) }
         }
+    }
+
+    /**
+     * Straight into graphics memory: the upload to the GPU happens here, on a background thread,
+     * not in the first frame that draws the picture, where a row of new posters sliding into view
+     * would cost a frame or two each and make the glide stutter.
+     */
+    private fun decode(bytes: ByteArray): Bitmap? {
+        val hardware = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.HARDWARE }
+        runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, hardware) }.getOrNull()?.let { return it }
+        // Artwork has no transparency: half the memory, which the 32-bit TVs feel.
+        val plain = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, plain)?.also { it.prepareToDraw() }
     }
 
     private fun download(url: String): ByteArray? = runCatching {

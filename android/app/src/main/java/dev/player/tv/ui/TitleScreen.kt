@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -92,8 +91,7 @@ fun TitleScreen(model: AppModel, hash: String, onPlay: (PlayRequest) -> Unit, on
     val info = torrent.info
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
-    val list = rememberLazyListState()
-    val glider = rememberGlider(list)
+    val glider = rememberGlider()
     val mainFocus = remember { FocusRequester() }
 
     LaunchedEffect(hash) { model.loadDetails(hash) }
@@ -120,23 +118,10 @@ fun TitleScreen(model: AppModel, hash: String, onPlay: (PlayRequest) -> Unit, on
     val sectionTop = 96.dp
     val sectionTopPx = with(density) { sectionTop.toPx() }
     val travel = with(density) { (heroHeight - sectionTop).toPx() }
-    val heroPx = with(density) { heroHeight.toPx() }
-    // How far down the page is (exact through the hero and the section after it, which is all that matters).
-    val scrolled by remember {
-        derivedStateOf {
-            list.firstVisibleItemScrollOffset + if (list.firstVisibleItemIndex > 0) heroPx else 0f
-        }
-    }
+    val scrolled by remember { derivedStateOf { glider.offset } }
     // 0 on the artwork, 1 once the sections are up. A short page (a film, no episodes) gets there sooner.
     val progress by remember {
-        derivedStateOf {
-            val info = list.layoutInfo
-            val last = info.visibleItemsInfo.lastOrNull()
-            val reach = if (last != null && last.index == info.totalItemsCount - 1) {
-                scrolled + (last.offset + last.size + info.afterContentPadding - info.viewportEndOffset).coerceAtLeast(0)
-            } else Float.MAX_VALUE
-            (scrolled / minOf(travel, reach).coerceAtLeast(1f)).coerceIn(0f, 1f)
-        }
+        derivedStateOf { (glider.offset / minOf(travel, glider.end).coerceAtLeast(1f)).coerceIn(0f, 1f) }
     }
     // Further down than that, the sections pass under the centred title, so it gets out of the way.
     val titleAlpha by remember {
@@ -172,84 +157,75 @@ fun TitleScreen(model: AppModel, hash: String, onPlay: (PlayRequest) -> Unit, on
         )
 
         CompositionLocalProvider(LocalBringIntoViewSpec provides NoScroll) {
-            LazyColumn(
-                state = list,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 0.dp),
-            ) {
-                item(key = "hero") {
-                    Box(
-                        Modifier.fillMaxWidth().height(heroHeight)
-                            .focusProperties { enter = { mainFocus } }
-                            .focusGroup()
-                            .onFocusChanged { if (it.hasFocus) glider.glideTo(0) }
+            GlidePage(glider, Modifier.fillMaxSize()) {
+                Box(
+                    Modifier.fillMaxWidth().height(heroHeight)
+                        .then(glider.section("hero"))
+                        .focusProperties { enter = { mainFocus } }
+                        .focusGroup()
+                        .onFocusChanged { if (it.hasFocus) glider.glideTo("hero") }
+                ) {
+                    Column(
+                        Modifier.align(Alignment.BottomStart).padding(start = Gutter, bottom = 24.dp).widthIn(max = 500.dp)
+                            .graphicsLayer { alpha = (1f - progress / 0.6f).coerceIn(0f, 1f) },
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Column(
-                            Modifier.align(Alignment.BottomStart).padding(start = Gutter, bottom = 24.dp).widthIn(max = 500.dp)
-                                .graphicsLayer { alpha = (1f - progress / 0.6f).coerceIn(0f, 1f) },
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(info.title, fontSize = 38.sp, lineHeight = 42.sp, fontWeight = FontWeight.Bold, maxLines = 2,
+                        Text(info.title, fontSize = 38.sp, lineHeight = 42.sp, fontWeight = FontWeight.Bold, maxLines = 2,
+                            overflow = TextOverflow.Ellipsis)
+                        MetaLine(info, model.qualityBadges(torrent))
+                        action?.detail?.let {
+                            Text(it, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                        }
+                        info.overview?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = Color(0xCCFFFFFF), maxLines = 3,
                                 overflow = TextOverflow.Ellipsis)
-                            MetaLine(info, model.qualityBadges(torrent))
-                            action?.detail?.let {
-                                Text(it, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                        }
+                        Row(
+                            Modifier.padding(top = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (action != null) {
+                                PillButton(action.title, { onPlay(action.request) }, Modifier.focusRequester(mainFocus),
+                                    primary = true, icon = Icons.Filled.PlayArrow)
                             }
-                            info.overview?.let {
-                                Text(it, style = MaterialTheme.typography.bodySmall, color = Color(0xCCFFFFFF), maxLines = 3,
-                                    overflow = TextOverflow.Ellipsis)
-                            }
-                            Row(
-                                Modifier.padding(top = 6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                if (action != null) {
-                                    PillButton(action.title, { onPlay(action.request) }, Modifier.focusRequester(mainFocus),
-                                        primary = true, icon = Icons.Filled.PlayArrow)
-                                }
-                                CircleButton(
-                                    Icons.Filled.Info, "About this release",
-                                    { glider.glideTo(list.layoutInfo.totalItemsCount - 1, sectionTopPx) },
-                                    if (action == null) Modifier.focusRequester(mainFocus) else Modifier,
-                                )
-                            }
+                            CircleButton(
+                                Icons.Filled.Info, "About this release",
+                                { glider.glideTo("release", sectionTopPx) },
+                                if (action == null) Modifier.focusRequester(mainFocus) else Modifier,
+                            )
                         }
                     }
                 }
 
                 if (hasRow) {
-                    item(key = "episodes") {
-                        Column(
-                            Modifier.onFocusChanged { if (it.hasFocus) glider.glideTo(1, sectionTopPx) },
-                        ) {
-                            when {
-                                videos.isEmpty() -> Hint(
-                                    if (loading || model.files(torrent).isEmpty()) "Getting the file list from peers…" else "No video files in this torrent.",
-                                    Modifier.padding(start = Gutter, top = 8.dp),
-                                )
-                                seasons.size > 1 -> SeasonTabs(seasons, shownSeason) { season = it }
-                                else -> Text(
-                                    if (torrent.isShow) "Episodes" else "Videos",
-                                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(start = Gutter, top = 6.dp, bottom = 2.dp),
-                                )
-                            }
-                            if (shown.isNotEmpty()) {
-                                // A fresh row per season, starting at what's up next.
-                                key(shownSeason) { EpisodeCards(model, torrent, shown, upNextIndex, onPlay) }
-                            }
+                    Column(
+                        glider.section("episodes").onFocusChanged { if (it.hasFocus) glider.glideTo("episodes", sectionTopPx) },
+                    ) {
+                        when {
+                            videos.isEmpty() -> Hint(
+                                if (loading || model.files(torrent).isEmpty()) "Getting the file list from peers…" else "No video files in this torrent.",
+                                Modifier.padding(start = Gutter, top = 8.dp),
+                            )
+                            seasons.size > 1 -> SeasonTabs(seasons, shownSeason) { season = it }
+                            else -> Text(
+                                if (torrent.isShow) "Episodes" else "Videos",
+                                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(start = Gutter, top = 6.dp, bottom = 2.dp),
+                            )
+                        }
+                        if (shown.isNotEmpty()) {
+                            // A fresh row per season, starting at what's up next.
+                            key(shownSeason) { EpisodeCards(model, torrent, shown, upNextIndex, onPlay) }
                         }
                     }
                 }
 
-                item(key = "release") {
-                    // The page ends here: it comes up from the bottom edge, never past it.
-                    Box(Modifier.onFocusChanged { f ->
-                        if (f.hasFocus) glider.glideTo(list.layoutInfo.totalItemsCount - 1, sectionTopPx)
-                    }) {
-                        ReleaseFooter(model, torrent, onRemoved = onClose)
-                    }
+                // The page ends here: it comes up from the bottom edge, never past it.
+                Box(glider.section("release").onFocusChanged { f ->
+                    if (f.hasFocus) glider.glideTo("release", sectionTopPx)
+                }) {
+                    ReleaseFooter(model, torrent, onRemoved = onClose)
                 }
             }
         }
