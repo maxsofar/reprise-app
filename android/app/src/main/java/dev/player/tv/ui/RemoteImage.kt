@@ -53,7 +53,7 @@ object ImageLoader {
             memory.get(url) ?: withContext(Dispatchers.IO) {
                 val file = File(File(context.cacheDir, "images").apply { mkdirs() }, sha1(url))
                 val bytes = if (file.exists()) file.readBytes() else download(url)?.also { file.writeBytes(it) }
-                bytes?.let { decode(it) }
+                bytes?.let { decode(it, keepAlpha = url.endsWith(".png", ignoreCase = true)) }
             }?.also { memory.put(url, it) }
         }
     }
@@ -63,11 +63,11 @@ object ImageLoader {
      * not in the first frame that draws the picture, where a row of new posters sliding into view
      * would cost a frame or two each and make the glide stutter.
      */
-    private fun decode(bytes: ByteArray): Bitmap? {
+    private fun decode(bytes: ByteArray, keepAlpha: Boolean): Bitmap? {
         val hardware = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.HARDWARE }
         runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, hardware) }.getOrNull()?.let { return it }
-        // Artwork has no transparency: half the memory, which the 32-bit TVs feel.
-        val plain = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
+        // Artwork has no transparency: half the memory, which the 32-bit TVs feel. Logos do.
+        val plain = BitmapFactory.Options().apply { inPreferredConfig = if (keepAlpha) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565 }
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, plain)?.also { it.prepareToDraw() }
     }
 

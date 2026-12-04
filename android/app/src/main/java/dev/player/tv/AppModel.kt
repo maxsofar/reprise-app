@@ -1,5 +1,9 @@
 package dev.player.tv
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import org.json.JSONObject
+import dev.player.tv.ui.ImageLoader
 import android.content.Context
 import android.os.Build
 import android.provider.Settings
@@ -59,6 +63,7 @@ class AppModel private constructor(context: Context) {
 
     // Settings live in app-private storage. Android TV has no per-user keychain like Apple's;
     // the TorrServer password and sync token are only readable by this app.
+    private val appContext: Context = context
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private val scope = MainScope()
 
@@ -230,6 +235,7 @@ class AppModel private constructor(context: Context) {
         try {
             if (serverVersion == null) serverVersion = runCatching { client.echo() }.getOrNull()
             torrents = client.list().sortedByDescending { it.timestamp ?: 0 }
+            prefetchExtras(torrents.map { it.info })
             errorMessage = null
         } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -266,13 +272,40 @@ class AppModel private constructor(context: Context) {
     /** What TMDB adds to [info], once [loadExtras] has fetched it. */
     fun extras(info: TitleInfo): TmdbExtras? = info.tmdbId?.let { tmdbExtras[it] }
 
-    /** Fetches [info]'s age rating, genres and cast, once a run (a failure is tried again next run). */
+    // TMDB's answers, kept a week: a title's logo, rating and genres are there at once, not a
+    // second or two after it comes on screen. (Versioned: a change to what's asked starts afresh.)
+    private val tmdbDir by lazy { File(context.cacheDir, "tmdb-v2").apply { mkdirs() } }
+
+    /**
+     * Fetches [info]'s age rating, genres, cast, logo and trailers, once a run (a failure is tried
+     * again next time), from the copy on disk when it's under a week old. Starts loading the logo too.
+     */
     suspend fun loadExtras(info: TitleInfo) {
         val client = tmdb ?: return
         val id = info.tmdbId ?: return
         if (!tmdbAsked.add(id)) return
-        // Left (or failed) before the answer came: ask again next time.
-        try { tmdbExtras[id] = client.extras(id, info.isSeries) } catch (e: Exception) { tmdbAsked.remove(id); if (e is CancellationException) throw e; android.util.Log.w("Tmdb", "extras $id failed", e) }
+        val file = File(tmdbDir, "${if (info.isSeries) "tv" else "movie"}-$id.json")
+        try {
+            val kept = withContext(Dispatchers.IO) {
+                file.takeIf { it.exists() && System.currentTimeMillis() - it.lastModified() < 7L * 24 * 3600 * 1000 }?.readText()
+            }
+            val body = kept ?: client.extrasJson(id, info.isSeries).also { fresh ->
+                withContext(Dispatchers.IO) { runCatching { file.writeText(fresh) } }
+            }
+            val extras = withContext(Dispatchers.Default) { TmdbClient.parse(JSONObject(body), info.isSeries) }
+            tmdbExtras[id] = extras
+            extras.logo?.let { ImageLoader.prefetch(appContext, it.url) }
+        } catch (e: Exception) {
+            // Left (or failed) before the answer came: ask again next time.
+            tmdbAsked.remove(id)
+            if (e is CancellationException) throw e
+            android.util.Log.w("Tmdb", "extras $id failed", e)
+        }
+    }
+
+    /** Every title's TMDB details and logo, fetched in the background so they're ready before they're shown. */
+    private fun prefetchExtras(infos: List<TitleInfo>) {
+        infos.forEach { info -> scope.launch { loadExtras(info) } }
     }
 
     private val tmdbSeasons = mutableStateMapOf<String, Map<Int, TmdbEpisode>>()

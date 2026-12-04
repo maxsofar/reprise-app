@@ -1,5 +1,12 @@
 package dev.player.tv.ui
 
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.key
+import androidx.compose.foundation.Image
+import dev.player.tv.data.TmdbLogo
 import dev.player.tv.data.TmdbExtras
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.spring
@@ -437,4 +444,31 @@ fun Modifier.returnsFocus(): Modifier {
     val home = LocalReturnFocus.current ?: return this
     val me = remember { FocusRequester() }
     return focusRequester(me).onFocusChanged { if (it.isFocused) home.target = me }
+}
+
+/**
+ * A title as the TV app shows it: its logo artwork from TMDB, fitted within [maxWidth] by
+ * [maxHeight], or its name in large type until (or unless) there is one.
+ */
+@Composable
+fun TitleArt(title: String, logo: TmdbLogo?, maxWidth: Dp = 380.dp, maxHeight: Dp = 92.dp) {
+    val context = LocalContext.current
+    val url = logo?.url
+    val bitmap by key(url) {
+        produceState(url?.let(ImageLoader::cached), url) {
+            if (url != null && value == null) value = ImageLoader.load(context, url)
+        }
+    }
+    val art = bitmap
+    if (logo != null && art != null) {
+        val width = minOf(maxWidth.value, maxHeight.value * logo.aspectRatio)
+        Image(
+            art.asImageBitmap(), contentDescription = title, contentScale = ContentScale.Fit,
+            alignment = Alignment.CenterStart,
+            modifier = Modifier.padding(vertical = 6.dp).size(width.dp, (width / logo.aspectRatio).dp),
+        )
+    } else {
+        Text(title, fontSize = 38.sp, lineHeight = 42.sp, fontWeight = FontWeight.Bold, color = Color.White,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
 }

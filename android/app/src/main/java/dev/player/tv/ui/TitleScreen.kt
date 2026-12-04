@@ -1,5 +1,9 @@
 package dev.player.tv.ui
 
+import androidx.compose.ui.platform.LocalContext
+import android.net.Uri
+import android.content.Intent
+import dev.player.tv.data.TmdbVideo
 import androidx.tv.material3.Border
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.CircleShape
@@ -353,8 +357,7 @@ private fun TitleScreen(
                                 .graphicsLayer { alpha = (1f - progress / 0.6f).coerceIn(0f, 1f); compositingStrategy = CompositingStrategy.ModulateAlpha },
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text(info.title, fontSize = 38.sp, lineHeight = 42.sp, fontWeight = FontWeight.Bold, color = Color.White,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            TitleArt(info.title, extras?.logo)
                             MetaLine(info, model.qualityBadges(torrent), extras)
                             action?.detail?.let {
                                 Text(it, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Color.White)
@@ -407,6 +410,17 @@ private fun TitleScreen(
                         }
                     }
 
+                    extras?.trailers?.takeIf { it.isNotEmpty() }?.let { trailers ->
+                        Column(glider.section("trailers").onFocusChanged { if (it.hasFocus) glider.glideTo("trailers", sectionTopPx) }) {
+                            Text("Trailers", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White,
+                                modifier = Modifier.padding(start = Gutter, top = 6.dp))
+                            GlideRow(
+                                trailers, key = { it.key }, itemWidth = EpisodeWidth, spacing = 20.dp,
+                                padding = PaddingValues(start = Gutter, end = Gutter + 10.dp, top = 12.dp, bottom = 28.dp),
+                            ) { TrailerCard(it) { model.errorMessage = it } }
+                        }
+                    }
+
                     extras?.cast?.takeIf { it.isNotEmpty() }?.let { cast ->
                         Column(glider.section("cast").onFocusChanged { if (it.hasFocus) glider.glideTo("cast", sectionTopPx) }) {
                             Text("Cast & Crew", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White,
@@ -426,6 +440,38 @@ private fun TitleScreen(
 }
 
 private val CastWidth = 120.dp
+
+/** A trailer: its YouTube still with a play mark, and its name. OK opens it in the YouTube app. */
+@Composable
+private fun TrailerCard(video: TmdbVideo, onError: (String) -> Unit) {
+    val context = LocalContext.current
+    var focused by remember { mutableStateOf(false) }
+    Column(Modifier.width(EpisodeWidth)) {
+        ArtworkCard(
+            onClick = {
+                val watch = Intent(Intent.ACTION_VIEW, Uri.parse(video.watchUrl))
+                runCatching { context.startActivity(watch) }
+                    .recoverCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("vnd.youtube:${video.key}"))) }
+                    .onFailure { onError("Couldn't open YouTube to play the trailer.") }
+            },
+            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+            onFocus = { focused = it },
+        ) {
+            Box(Modifier.fillMaxSize()) {
+                RemoteImage(video.thumbnailUrl, Modifier.matchParentSize())
+                Box(Modifier.matchParentSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color(0x99000000))))
+                Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White,
+                    modifier = Modifier.align(Alignment.BottomStart).padding(10.dp).size(18.dp))
+            }
+        }
+        Text(
+            video.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Color.White,
+            maxLines = 2, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                .background(if (focused) Color(0x2EFFFFFF) else Color.Transparent).padding(horizontal = 10.dp, vertical = 7.dp),
+        )
+    }
+}
 
 /** Someone in it: their photo in a circle (lifting when focused), their name, and who they play. */
 @Composable

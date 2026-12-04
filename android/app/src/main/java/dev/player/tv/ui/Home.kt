@@ -328,9 +328,8 @@ private fun Banner(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Chip(if (watching) "Continue Watching" else "Just Added")
-        Text(info.title, fontSize = 38.sp, lineHeight = 42.sp, fontWeight = FontWeight.Bold, maxLines = 2,
-            overflow = TextOverflow.Ellipsis)
         LaunchedEffect(info.tmdbId) { model.loadExtras(info) }
+        TitleArt(info.title, model.extras(info)?.logo)
         MetaLine(info, model.qualityBadges(torrent), model.extras(info))
         action?.detail?.let {
             Text(it, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Color.White)

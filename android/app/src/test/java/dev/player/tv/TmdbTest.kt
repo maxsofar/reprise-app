@@ -27,6 +27,31 @@ class TmdbTest {
         assertEquals("16+", TmdbClient.parse(json, isSeries = false).ageRating)
     }
 
+    @Test fun logoAndTrailers() {
+        val json = JSONObject("""{
+            "images":{"logos":[
+                {"iso_639_1":"en","file_path":"/en.png","aspect_ratio":6.3},
+                {"iso_639_1":"ru","file_path":"/ru.svg","aspect_ratio":5.0},
+                {"iso_639_1":"ru","file_path":"/ru.png","aspect_ratio":8.97}]},
+            "videos":{"results":[
+                {"iso_639_1":"en","site":"YouTube","type":"Featurette","key":"f","name":"Set"},
+                {"iso_639_1":"en","site":"YouTube","type":"Trailer","key":"en1","name":"Official Trailer","published_at":"2021-06-23"},
+                {"iso_639_1":"ru","site":"YouTube","type":"Teaser","key":"ru2","name":"Тизер","published_at":"2021-05-01"},
+                {"iso_639_1":"ru","site":"YouTube","type":"Trailer","key":"ru1","name":"Трейлер","published_at":"2021-07-12"},
+                {"iso_639_1":"en","site":"Vimeo","type":"Trailer","key":"v","name":"Elsewhere"}]}}""")
+        val e = TmdbClient.parse(json, isSeries = true)
+        assertEquals("https://image.tmdb.org/t/p/w500/ru.png", e.logo?.url)
+        assertEquals(8.97f, e.logo!!.aspectRatio, 0.001f)
+        assertEquals(listOf("ru1", "ru2", "en1"), e.trailers.map { it.key })
+        assertEquals("https://i.ytimg.com/vi/ru1/hqdefault.jpg", e.trailers[0].thumbnailUrl)
+    }
+
+    @Test fun noLogoOrTrailers() {
+        val e = TmdbClient.parse(JSONObject("{}"), isSeries = false)
+        assertNull(e.logo)
+        assertEquals(emptyList<Any>(), e.trailers)
+    }
+
     @Test fun season() {
         val json = JSONObject("""{"episodes":[
             {"episode_number":1,"name":"Новоприбывшие","overview":"Текст","still_path":"/a.jpg","air_date":"2021-07-11","runtime":55},

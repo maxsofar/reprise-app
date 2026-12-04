@@ -4,14 +4,26 @@ import org.json.JSONObject
 import java.net.URLEncoder
 import java.util.Locale
 
-/** What Lampa doesn't keep of a title's TMDB entry: its age rating, genres and cast. */
+/** What Lampa doesn't keep of a title's TMDB entry: its age rating, genres, cast, logo and trailers. */
 data class TmdbExtras(
     /** "18+", "16+"… (Russia's ratings when TMDB has them, else America's, in the same style). */
     val ageRating: String?,
     /** "Comedy", "Drama"… in the titles' language. */
     val genres: List<String>,
     val cast: List<CastMember>,
+    /** The title as artwork (a transparent PNG): Russian if there is one, else English. */
+    val logo: TmdbLogo? = null,
+    /** Trailers and teasers on YouTube, Russian ones first. */
+    val trailers: List<TmdbVideo> = emptyList(),
 )
+
+data class TmdbLogo(val url: String, /** Width over height. */ val aspectRatio: Float)
+
+data class TmdbVideo(val name: String, /** YouTube's video id. */ val key: String, val language: String?) {
+    /** YouTube's 4:3 still, the 16:9 picture letterboxed in it: cropped to 16:9 it fills the card. */
+    val thumbnailUrl: String get() = "https://i.ytimg.com/vi/$key/hqdefault.jpg"
+    val watchUrl: String get() = "https://www.youtube.com/watch?v=$key"
+}
 
 data class CastMember(val name: String, val character: String?, val photoUrl: String?)
 
@@ -30,14 +42,20 @@ data class TmdbEpisode(
 
 /** Asks TMDB about a title, with the user's own API Read Access Token. */
 class TmdbClient(private val token: String, private val language: String = "ru-RU") {
-    suspend fun extras(id: Int, isSeries: Boolean): TmdbExtras {
+    suspend fun extras(id: Int, isSeries: Boolean): TmdbExtras = parse(JSONObject(extrasJson(id, isSeries)), isSeries)
+
+    /** TMDB's answer as it came, for keeping on disk; [parse] reads it. */
+    suspend fun extrasJson(id: Int, isSeries: Boolean): String {
         val kind = if (isSeries) "tv" else "movie"
-        val more = if (isSeries) "content_ratings,credits" else "release_dates,credits"
+        val more = if (isSeries) "content_ratings,credits,images,videos" else "release_dates,credits,images,videos"
+        // Logos and trailers in other languages come only when asked for by name; null is "no words".
+        val lang = language.substringBefore('-')
         val body = Http.send(
-            "https://api.themoviedb.org/3/$kind/$id?language=${URLEncoder.encode(language, "UTF-8")}&append_to_response=$more",
+            "https://api.themoviedb.org/3/$kind/$id?language=${URLEncoder.encode(language, "UTF-8")}&append_to_response=$more" +
+                "&include_image_language=$lang,en,null&include_video_language=$lang,en",
             headers = mapOf("Authorization" to "Bearer $token", "Accept" to "application/json"),
         )
-        return parse(JSONObject(body), isSeries)
+        return body
     }
 
     /** A season's episodes, by episode number. */
@@ -88,7 +106,31 @@ class TmdbClient(private val token: String, private val language: String = "ru-R
                 }
             }.orEmpty()
 
-            return TmdbExtras(ageRating(ratings), genres, cast)
+            return TmdbExtras(ageRating(ratings), genres, cast, logo(json), trailers(json))
+        }
+
+        /** Russian, then English, then wordless; within each, as TMDB ranks them. SVGs can't be drawn here. */
+        private fun logo(json: JSONObject): TmdbLogo? {
+            val a = json.optJSONObject("images")?.optJSONArray("logos") ?: return null
+            val logos = (0 until a.length()).mapNotNull { a.optJSONObject(it) }
+                .filter { it.optString("file_path").let { p -> p.startsWith("/") && p.endsWith(".png") } }
+            fun rank(o: JSONObject) = when (o.optString("iso_639_1")) { "ru" -> 0; "en" -> 1; "", "null" -> 2; else -> 3 }
+            val best = logos.withIndex().minWithOrNull(compareBy({ rank(it.value) }, { it.index }))?.value ?: return null
+            val ratio = best.optDouble("aspect_ratio", 0.0).toFloat().takeIf { it > 0f } ?: return null
+            return TmdbLogo("https://image.tmdb.org/t/p/w500${best.optString("file_path")}", ratio)
+        }
+
+        /** YouTube trailers and teasers: Russian before English, trailers before teasers, newest first. */
+        private fun trailers(json: JSONObject): List<TmdbVideo> {
+            val a = json.optJSONObject("videos")?.optJSONArray("results") ?: return emptyList()
+            return (0 until a.length()).mapNotNull { a.optJSONObject(it) }
+                .filter { it.optString("site") == "YouTube" && it.optString("type") in setOf("Trailer", "Teaser") && it.optString("key").isNotBlank() }
+                .sortedWith(compareBy<JSONObject>(
+                    { if (it.optString("iso_639_1") == "ru") 0 else 1 },
+                    { if (it.optString("type") == "Trailer") 0 else 1 },
+                ).thenByDescending { it.optString("published_at") })
+                .take(12)
+                .map { TmdbVideo(it.optString("name").trim().ifEmpty { "Trailer" }, it.optString("key"), it.optString("iso_639_1").takeIf { l -> l.isNotEmpty() && l != "null" }) }
         }
 
         fun parseSeason(json: JSONObject): Map<Int, TmdbEpisode> {
