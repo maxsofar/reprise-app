@@ -8,6 +8,10 @@ import android.content.Context
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +46,7 @@ import dev.player.tv.data.CatalogSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
@@ -273,6 +278,40 @@ class AppModel private constructor(context: Context) {
             storeReady.complete(Unit)
             refreshContinueWatching()
         }
+        // The TV home screen's "Continue watching" follows ours. Only once the library has
+        // loaded (until then the cards would lack names and pictures, and a server out of reach
+        // would empty the row); at most every few seconds, as the player saves while it plays.
+        scope.launch {
+            snapshotFlow { if (torrents.isEmpty()) null else upNext.take(12).map(::watchNextCard) }
+                .filterNotNull()
+                .distinctUntilChanged()
+                .conflate()
+                .collect { cards ->
+                    withContext(Dispatchers.IO) { dev.player.tv.data.WatchNext.publish(appContext, cards) }
+                    delay(5_000)
+                }
+        }
+    }
+
+    private fun watchNextCard(item: UpNextItem): dev.player.tv.data.WatchNext.Card {
+        val r = item.record
+        val info = titleInfo(r)
+        val name = item.fileName
+        val episode = dev.player.tv.data.Release.episodeNumber(name)
+        return dev.player.tv.data.WatchNext.Card(
+            id = item.group,
+            title = info?.title ?: r.collectionTitle ?: name.substringBeforeLast('.'),
+            episodeTitle = episode?.let { name.substringBeforeLast('.') },
+            episode = episode,
+            isNext = item.isNextEpisode,
+            positionMs = if (item.isNextEpisode) 0 else (r.position * 1000).toLong(),
+            durationMs = if (item.isNextEpisode) 0 else (r.duration * 1000).toLong(),
+            watchedAt = r.updatedAt,
+            pictureUrl = info?.backdropUrl ?: info?.posterUrl,
+            intentUri = dev.player.tv.ui.PlayerActivity.intent(appContext, playRequest(item))
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                .toUri(android.content.Intent.URI_INTENT_SCHEME),
+        )
     }
 
     // Finding servers
