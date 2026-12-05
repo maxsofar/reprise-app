@@ -82,6 +82,11 @@ public final class AppModel {
         return SyncServerConfig(baseURL: url, token: syncToken.isEmpty ? nil : syncToken)
     }
 
+    public var catalogClient: CatalogClient? {
+        guard let syncConfig else { return nil }
+        return CatalogClient(config: syncConfig)
+    }
+
     private func startSync() async {
         await store.setHandlers(
             onChange: { await AppModel.shared.refreshContinueWatching() },

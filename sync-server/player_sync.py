@@ -19,13 +19,17 @@ A record is the client's JSON object; the server only reads "key" (string) and "
 "deleted": true, kept so they reach every device.
 """
 import argparse
+import base64
 import json
 import os
+import re
 import sqlite3
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.error import HTTPError, URLError
+from urllib.parse import parse_qs, urlencode, urljoin, urlparse
+from urllib.request import Request, urlopen
 
 VERSION = 1
 MAX_BODY = 4 * 1024 * 1024
@@ -82,9 +86,141 @@ class Store:
             return self.seq, [json.loads(r[0]) for r in rows]
 
 
+class CatalogBridge:
+    """Translates generic /v1/catalog requests to a configured media backend."""
+
+    def __init__(self, upstream_url):
+        self.upstream_url = upstream_url.rstrip("/")
+        p = urlparse(self.upstream_url)
+        self.origin = f"{p.scheme}://{p.netloc}"
+
+    def encode_ref(self, raw_url):
+        if not raw_url:
+            return None
+        abs_url = urljoin(self.origin + "/", raw_url)
+        if not abs_url.startswith(self.origin + "/") and abs_url != self.origin:
+            return raw_url
+        return base64.urlsafe_b64encode(abs_url.encode("utf-8")).decode("ascii").rstrip("=")
+
+    def decode_ref(self, ref):
+        if not ref:
+            return None
+        try:
+            padded = ref + "=" * (-len(ref) % 4)
+            url = base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8")
+        except Exception:
+            return None
+        if not url.startswith(self.origin + "/") and url != self.origin:
+            return None
+        return url
+
+    def asset_path(self, raw_url):
+        if not raw_url:
+            return None
+        if raw_url.startswith("/") or raw_url.startswith(self.origin):
+            ref = self.encode_ref(raw_url)
+            return f"/v1/catalog/asset?ref={ref}" if ref else None
+        return raw_url
+
+    def fetch_raw(self, url, timeout=20):
+        req = Request(url, headers={"User-Agent": "PlayerCatalog/1.0"})
+        with urlopen(req, timeout=timeout) as resp:
+            return resp.status, dict(resp.headers), resp.read()
+
+    def fetch_json(self, url, timeout=20):
+        _, _, body = self.fetch_raw(url, timeout=timeout)
+        return json.loads(body.decode("utf-8"))
+
+    def normalize(self, payload):
+        if not isinstance(payload, dict):
+            return {"kind": "empty"}
+
+        if payload.get("accsdb") is True:
+            msg = (payload.get("msg") or "").strip()
+            return {"kind": "empty", "message": msg or None}
+
+        if payload.get("method") == "play":
+            qualities = []
+            for label, qurl in (payload.get("quality") or {}).items():
+                if qurl:
+                    qualities.append({"label": str(label), "url": self.asset_path(qurl)})
+            subtitles = []
+            for sub in payload.get("subtitles") or []:
+                surl = sub.get("url")
+                if surl:
+                    subtitles.append({"label": sub.get("label") or "", "url": self.asset_path(surl)})
+            return {
+                "kind": "streams",
+                "url": self.asset_path(payload.get("url")),
+                "qualities": qualities,
+                "subtitles": subtitles,
+            }
+
+        kind = payload.get("type")
+        if kind == "similar":
+            items = []
+            for row in payload.get("data") or []:
+                items.append({
+                    "ref": self.encode_ref(row.get("url")),
+                    "title": row.get("title") or "",
+                    "year": row.get("year"),
+                    "details": row.get("details") or "",
+                    "poster": self.asset_path(row.get("img")),
+                })
+            return {"kind": "list", "items": items}
+
+        if kind == "movie":
+            variants = []
+            for row in payload.get("data") or []:
+                variants.append({
+                    "ref": self.encode_ref(row.get("url")),
+                    "name": row.get("translate") or row.get("title") or "",
+                    "title": row.get("title") or "",
+                })
+            return {"kind": "movie", "variants": variants}
+
+        if kind in ("season", "episode"):
+            voices = [
+                {
+                    "ref": self.encode_ref(v.get("url")),
+                    "name": v.get("name") or "",
+                    "active": bool(v.get("active")),
+                }
+                for v in (payload.get("voice") or [])
+            ]
+            seasons = [
+                {
+                    "ref": self.encode_ref(s.get("url")),
+                    "name": s.get("name") or "",
+                    "active": bool(s.get("active")),
+                }
+                for s in (payload.get("data") or [])
+                if kind == "season"
+            ]
+            episodes = [
+                {
+                    "ref": self.encode_ref(e.get("url")),
+                    "name": e.get("name") or "",
+                    "season": e.get("s"),
+                    "episode": e.get("e"),
+                }
+                for e in (payload.get("data") or [])
+                if kind == "episode"
+            ]
+            return {
+                "kind": "series",
+                "voices": voices,
+                "seasons": seasons,
+                "episodes": episodes,
+            }
+
+        return {"kind": "empty"}
+
+
 class Handler(BaseHTTPRequestHandler):
     store = None
     token = None
+    catalog = None
     protocol_version = "HTTP/1.1"
 
     def log_message(self, fmt, *args):
@@ -123,6 +259,61 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(400, {"error": "bad since/wait"})
             seq, records = self.store.since(since, wait)
             return self.reply(200, {"seq": seq, "records": records})
+        if url.path.startswith("/v1/catalog/"):
+            return self.handle_catalog(url)
+        self.reply(404, {"error": "not found"})
+
+    def handle_catalog(self, url):
+        if not self.catalog:
+            return self.reply(503, {"error": "catalog not configured"})
+        q = parse_qs(url.query)
+        try:
+            if url.path == "/v1/catalog/search":
+                query = (q.get("q") or [""])[0].strip()
+                if not query:
+                    return self.reply(400, {"error": "missing q"})
+                params = {"rjson": "true", "title": query}
+                if q.get("year") and q["year"][0]:
+                    params["year"] = q["year"][0]
+                target = f"{self.catalog.upstream_url}?{urlencode(params)}"
+                return self.reply(200, self.catalog.normalize(self.catalog.fetch_json(target)))
+
+            if url.path == "/v1/catalog/item":
+                ref = (q.get("ref") or [""])[0]
+                target = self.catalog.decode_ref(ref)
+                if not target:
+                    return self.reply(400, {"error": "invalid ref"})
+                return self.reply(200, self.catalog.normalize(self.catalog.fetch_json(target)))
+
+            if url.path == "/v1/catalog/asset":
+                ref = (q.get("ref") or [""])[0]
+                target = self.catalog.decode_ref(ref)
+                if not target:
+                    return self.reply(400, {"error": "invalid ref"})
+                status, hdrs, body = self.catalog.fetch_raw(target, timeout=30)
+                ctype = hdrs.get("Content-Type") or hdrs.get("content-type") or "application/octet-stream"
+                if "mpegurl" in ctype.lower() or target.split("?")[0].endswith(".m3u8"):
+                    text = body.decode("utf-8", errors="replace")
+                    lines = []
+                    for line in text.splitlines():
+                        s = line.strip()
+                        if s and not s.startswith("#") and (s.startswith(self.catalog.origin + "/") or s.startswith("/")):
+                            lines.append(self.catalog.asset_path(s))
+                        else:
+                            lines.append(line)
+                    body = "\n".join(lines).encode("utf-8")
+                self.send_response(status)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+        except HTTPError as exc:
+            return self.reply(502, {"error": f"upstream http {exc.code}"})
+        except URLError:
+            return self.reply(502, {"error": "upstream unreachable"})
+        except Exception:
+            return self.reply(500, {"error": "catalog error"})
         self.reply(404, {"error": "not found"})
 
     def do_PUT(self):
@@ -149,10 +340,12 @@ def main():
     ap.add_argument("--port", type=int, default=int(os.environ.get("PLAYER_SYNC_PORT", "8095")))
     ap.add_argument("--db", default=os.environ.get("PLAYER_SYNC_DB", "progress.db"))
     ap.add_argument("--token", default=os.environ.get("PLAYER_SYNC_TOKEN") or None)
+    ap.add_argument("--catalog-upstream", default=os.environ.get("PLAYER_CATALOG_UPSTREAM") or None)
     args = ap.parse_args()
 
     Handler.store = Store(args.db)
     Handler.token = args.token
+    Handler.catalog = CatalogBridge(args.catalog_upstream) if args.catalog_upstream else None
     server = ThreadingHTTPServer((args.host, args.port), Handler)
     server.daemon_threads = True
     print(f"player-sync v{VERSION} on {args.host}:{args.port}, db={args.db}, auth={'on' if args.token else 'off'}",
