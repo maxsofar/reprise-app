@@ -7,9 +7,15 @@ plugins {
 
 // The TMDB token (for age ratings, genres and cast) lives in local.properties, out of git:
 // tmdb.token=eyJ…  Without it the app just shows what Lampa saved.
-val tmdbToken: String = Properties().apply {
+val localProps = Properties().apply {
     rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
-}.getProperty("tmdb.token", "")
+}
+val tmdbToken: String = localProps.getProperty("tmdb.token", "")
+// Google Drive sync needs an OAuth client of the "TVs and Limited Input devices" kind from Google
+// Cloud (see sync-server/README.md): google.clientId=…apps.googleusercontent.com and
+// google.clientSecret=…  Without them the Google Drive choice says it isn't available.
+val googleClientId: String = localProps.getProperty("google.clientId", "")
+val googleClientSecret: String = localProps.getProperty("google.clientSecret", "")
 
 android {
     namespace = "dev.player.tv"
@@ -22,6 +28,8 @@ android {
         versionCode = 1
         versionName = "0.1"
         buildConfigField("String", "TMDB_TOKEN", "\"$tmdbToken\"")
+        buildConfigField("String", "GOOGLE_CLIENT_ID", "\"$googleClientId\"")
+        buildConfigField("String", "GOOGLE_CLIENT_SECRET", "\"$googleClientSecret\"")
     }
 
     buildTypes {

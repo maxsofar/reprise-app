@@ -2,6 +2,7 @@ package dev.player.tv
 
 import dev.player.tv.data.WebDavConfig
 import dev.player.tv.data.WebDavFolder
+import dev.player.tv.data.SyncFolder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -35,8 +36,8 @@ class WebDavTest {
         val entries = WebDavFolder.parseListing(xml, "https://cloud.example.com/remote.php/dav/files/me/My%20Player/")
         assertEquals(
             listOf(
-                WebDavFolder.Entry("progress-AB.json", "\"1\""),
-                WebDavFolder.Entry("progress-CD.json", "Sun, 06 Dec 2026 10:00:00 GMT/42"),
+                SyncFolder.Entry("progress-AB.json", "\"1\""),
+                SyncFolder.Entry("progress-CD.json", "Sun, 06 Dec 2026 10:00:00 GMT/42"),
             ),
             entries,
         )

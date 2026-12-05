@@ -1,12 +1,6 @@
 package dev.player.tv.data
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
 import org.w3c.dom.Element
-import java.net.Socket
 import java.net.URI
 import java.net.URL
 import java.net.URLDecoder
@@ -40,16 +34,14 @@ data class WebDavConfig(val folderUrl: String, val user: String, val password: S
 }
 
 /** The four WebDAV requests sync needs. */
-class WebDavFolder(val config: WebDavConfig) {
-    /** A file in the folder: its name and a tag that changes whenever its contents do. */
-    data class Entry(val name: String, val tag: String)
+class WebDavFolder(val config: WebDavConfig) : SyncFolder {
 
     private val auth: Map<String, String>
         get() = if (config.user.isEmpty() && config.password.isEmpty()) emptyMap()
         else mapOf("Authorization" to "Basic " + java.util.Base64.getEncoder().encodeToString("${config.user}:${config.password}".toByteArray()))
 
     /** The files in the folder (not the folder itself, nor folders in it). Creates the folder when it isn't there. */
-    suspend fun list(): List<Entry> {
+    override suspend fun list(): List<SyncFolder.Entry> {
         val r = send(config.folderUrl, "PROPFIND", PROPFIND_BODY, mapOf("Depth" to "1", "Content-Type" to "application/xml; charset=utf-8"))
         if (r.code == 404) {
             create()
@@ -60,14 +52,14 @@ class WebDavFolder(val config: WebDavConfig) {
     }
 
     /** A file's text, or null when there's no such file. */
-    suspend fun get(name: String): String? {
+    override suspend fun get(name: String): String? {
         val r = send(config.folderUrl + encode(name), "GET")
         if (r.code == 404) return null
         check(r, "read $name")
         return String(r.body, Charsets.UTF_8)
     }
 
-    suspend fun put(name: String, text: String) {
+    override suspend fun put(name: String, text: String) {
         var r = send(config.folderUrl + encode(name), "PUT", text.toByteArray(), mapOf("Content-Type" to "application/json"))
         if (r.code == 404 || r.code == 409) {
             // The folder was removed meanwhile (or never made): make it, and try once more.
@@ -95,16 +87,7 @@ class WebDavFolder(val config: WebDavConfig) {
     }
 
     private suspend fun send(url: String, method: String, body: ByteArray? = null, headers: Map<String, String> = emptyMap()) =
-        withContext(Dispatchers.IO) {
-            var socket: Socket? = null
-            // Cancelling closes the connection, so leaving the app doesn't leave a request hanging.
-            val handle = coroutineContext[Job]?.invokeOnCompletion { runCatching { socket?.close() } }
-            try {
-                Fetch.request(url, method, auth + headers, body, onSocket = { socket = it })
-            } finally {
-                handle?.dispose()
-            }
-        }
+        Fetch.call(url, method, auth + headers, body)
 
     companion object {
         private val PROPFIND_BODY = """<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:getetag/><d:getlastmodified/><d:getcontentlength/><d:resourcetype/></d:prop></d:propfind>"""
@@ -113,7 +96,7 @@ class WebDavFolder(val config: WebDavConfig) {
         private fun encode(name: String) = URI(null, null, name, null).rawPath
 
         /** A PROPFIND answer's files: names decoded, the folder itself and folders in it left out. */
-        fun parseListing(xml: String, folderUrl: String): List<Entry> {
+        fun parseListing(xml: String, folderUrl: String): List<SyncFolder.Entry> {
             val factory = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
             runCatching { factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
             val doc = factory.newDocumentBuilder().parse(xml.byteInputStream())
@@ -130,7 +113,7 @@ class WebDavFolder(val config: WebDavConfig) {
                 // Some servers have no ETag: the time and size stand in for it.
                 val tag = response.text("getetag")
                     ?: listOfNotNull(response.text("getlastmodified"), response.text("getcontentlength")).joinToString("/")
-                Entry(name, tag)
+                SyncFolder.Entry(name, tag)
             }
         }
 
@@ -141,71 +124,6 @@ class WebDavFolder(val config: WebDavConfig) {
     }
 }
 
-/**
- * Sync through a WebDAV folder. Each device writes one file of its own,
- * `progress-<device>.json`, with every record it has saved, so two devices never write the same
- * file; each reads the others' files when they change and keeps the newest copy of every record,
- * the same rule as the sync server's. Nothing waits for changes: they're looked for every minute
- * or so while the app is open, and before playing.
- */
-class WebDavTransport(
-    private val config: WebDavConfig,
-    private val deviceID: String,
-    private val deviceName: String,
-) : SyncTransport {
-    private val folder = WebDavFolder(config)
-    private val ownName = "$PREFIX$deviceID.json"
-
-    /** What this device's file holds; read from the folder before the first write. */
-    private var own: MutableMap<String, JSONObject>? = null
-    /** Each file's tag when it was last read, so a file is read again only once it has changed. */
-    private val seen = HashMap<String, String>()
-
-    override val id = "webdav:${config.folderUrl}"
-    override val waits = false
-
-    override suspend fun check() {
-        folder.list()
-    }
-
-    override suspend fun push(records: List<JSONObject>): Boolean {
-        val own = own ?: (folder.get(ownName)?.let(::recordsOf) ?: emptyList())
-            .associateByTo(HashMap()) { it.getString("key") }.also { own = it }
-        for (r in records) {
-            val key = r.optString("key")
-            if (key.isNotEmpty() && newer(r, own[key])) own[key] = r
-        }
-        val file = JSONObject()
-            .put("version", 1)
-            .put("deviceID", deviceID)
-            .put("deviceName", deviceName)
-            .put("records", JSONArray(own.values.toList()))
-        folder.put(ownName, file.toString())
-        return true
-    }
-
-    override suspend fun pull(since: Int, wait: Int): Pair<Int, List<JSONObject>> {
-        val out = ArrayList<JSONObject>()
-        for (entry in folder.list()) {
-            if (!entry.name.startsWith(PREFIX) || !entry.name.endsWith(".json")) continue
-            // This device's own file is read once, before it has written; after that it holds nothing new.
-            if (seen[entry.name] == entry.tag || (entry.name == ownName && own != null)) continue
-            val text = folder.get(entry.name) ?: continue
-            val records = recordsOf(text) ?: continue // half-written or from a newer app: skipped until it changes
-            if (entry.name == ownName && own == null) own = records.associateByTo(HashMap()) { it.getString("key") }
-            out += records
-            seen[entry.name] = entry.tag
-        }
-        return 0 to out
-    }
-
-    companion object {
-        const val PREFIX = "progress-"
-
-        private fun recordsOf(text: String): List<JSONObject>? = runCatching {
-            JSONObject(text).getJSONArray("records").objects().filter { it.optString("key").isNotEmpty() }
-        }.getOrNull()
-
-        private fun newer(a: JSONObject, b: JSONObject?) = b == null || a.optDouble("updatedAt", 0.0) >= b.optDouble("updatedAt", 0.0)
-    }
-}
+/** Sync through a WebDAV folder: see [FolderSyncTransport]. */
+class WebDavTransport(config: WebDavConfig, deviceID: String, deviceName: String) :
+    FolderSyncTransport(WebDavFolder(config), "webdav:${config.folderUrl}", deviceID, deviceName)

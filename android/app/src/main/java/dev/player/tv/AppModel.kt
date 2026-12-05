@@ -30,6 +30,8 @@ import dev.player.tv.data.ProgressRepository
 import dev.player.tv.data.ServerDiscovery
 import dev.player.tv.data.SyncClient
 import dev.player.tv.data.SyncTransport
+import dev.player.tv.data.GoogleDriveTransport
+import dev.player.tv.data.GoogleSignIn
 import dev.player.tv.data.WebDavConfig
 import dev.player.tv.data.WebDavTransport
 import dev.player.tv.data.SyncServerConfig
@@ -273,6 +275,12 @@ class AppModel private constructor(context: Context) {
     var folderUser by mutableStateOf(prefs.getString("folderUser", "") ?: "")
         private set
     private var folderPassword = secret("folderPassword")
+    val googleSignIn = GoogleSignIn(BuildConfig.GOOGLE_CLIENT_ID, BuildConfig.GOOGLE_CLIENT_SECRET)
+    /** The Google account progress syncs through, when signed in; empty if Google didn't say. */
+    var driveEmail by mutableStateOf(prefs.getString("driveEmail", "") ?: "")
+        private set
+    private var driveRefresh by mutableStateOf(secret("driveRefresh"))
+    val driveSignedIn: Boolean get() = driveRefresh.isNotEmpty()
     var syncState by mutableStateOf<SyncState>(SyncState.Off)
         private set
 
@@ -873,7 +881,12 @@ class AppModel private constructor(context: Context) {
         SyncKind.Off -> null
         SyncKind.Server -> syncConfig?.let(::SyncClient)
         SyncKind.Folder -> folderConfig?.let { WebDavTransport(it, deviceID, deviceName) }
+        SyncKind.Drive -> driveTransport(driveRefresh, driveEmail)
     }
+
+    private fun driveTransport(refreshToken: String, email: String) =
+        if (refreshToken.isEmpty() || !googleSignIn.configured) null
+        else GoogleDriveTransport(googleSignIn, refreshToken, email.ifEmpty { "account" }, deviceID, deviceName)
 
     val syncOn: Boolean get() = syncTransport() != null
 
@@ -905,6 +918,35 @@ class AppModel private constructor(context: Context) {
         prefs.edit().putString("folderUrl", trimmed).putString("folderUser", folderUser)
             .putString("folderPassword", dev.player.tv.data.Secrets.encrypt(password)).apply()
         applySync(if (trimmed.isEmpty()) SyncKind.Off else SyncKind.Folder)
+    }
+
+    /**
+     * Waits for the viewer to enter [code] at Google, checks the Drive folder can be read, and
+     * syncs through it.
+     */
+    suspend fun finishDriveSignIn(code: GoogleSignIn.DeviceCode) {
+        val account = googleSignIn.finish(code)
+        driveTransport(account.refreshToken, account.email ?: "")?.check()
+        val previous = driveRefresh
+        driveRefresh = account.refreshToken
+        driveEmail = account.email ?: ""
+        prefs.edit().putString("driveRefresh", dev.player.tv.data.Secrets.encrypt(driveRefresh))
+            .putString("driveEmail", driveEmail).apply()
+        if (previous.isNotEmpty() && previous != driveRefresh) googleSignIn.revoke(previous)
+        applySync(SyncKind.Drive)
+    }
+
+    /** Syncs through Google Drive again, signed in as before. */
+    suspend fun useDrive() = applySync(SyncKind.Drive)
+
+    /** Forgets the Google account here and at Google; sync turns off if it went through Drive. */
+    suspend fun signOutOfDrive() {
+        val token = driveRefresh
+        driveRefresh = ""
+        driveEmail = ""
+        prefs.edit().remove("driveRefresh").remove("driveEmail").apply()
+        if (syncKind == SyncKind.Drive) applySync(SyncKind.Off)
+        if (token.isNotEmpty()) googleSignIn.revoke(token)
     }
 
     /** Keeps progress on this TV only; the server's and the folder's settings stay, to turn back on. */
@@ -1082,4 +1124,4 @@ data class SearchRef(
     }
 }
 
-enum class SyncKind { Off, Server, Folder }
+enum class SyncKind { Off, Server, Folder, Drive }

@@ -1,6 +1,11 @@
 package dev.player.tv.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.FlowRow
@@ -39,7 +44,11 @@ import androidx.tv.material3.Text
 import dev.player.tv.AppModel
 import dev.player.tv.SyncKind
 import dev.player.tv.data.DiscoveredServer
+import dev.player.tv.data.GoogleSignIn
 import dev.player.tv.data.Languages
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private sealed interface Status {
@@ -69,6 +78,11 @@ fun SettingsScreen(model: AppModel, nav: NavSlot) {
     var folderUrl by remember { mutableStateOf(model.folderUrl) }
     var folderUser by remember { mutableStateOf(model.folderUser) }
     var folderPassword by remember { mutableStateOf("") }
+    // While signing in to Google: the code to enter on another device.
+    var driveCode by remember { mutableStateOf<GoogleSignIn.DeviceCode?>(null) }
+    var driveJob by remember { mutableStateOf<Job?>(null) }
+    val driveFocus = remember { FocusRequester() }
+    var driveMoved by remember { mutableStateOf(false) }
     var catalogAddress by remember { mutableStateOf(model.catalogAddress) }
     var catalogToken by remember { mutableStateOf("") }
     var catalogStatus by remember { mutableStateOf<Status>(Status.Idle) }
@@ -111,7 +125,38 @@ fun SettingsScreen(model: AppModel, nav: NavSlot) {
         }
     }
 
+    fun signInToDrive() {
+        syncStatus = Status.Working
+        driveMoved = true
+        driveJob = scope.launch {
+            try {
+                val code = model.googleSignIn.start()
+                driveCode = code
+                model.finishDriveSignIn(code)
+                syncStatus = Status.Idle
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                syncStatus = Status.Failed(e.message ?: e.javaClass.simpleName)
+            } finally {
+                driveCode = null
+                driveJob = null
+            }
+        }
+    }
+
+    fun cancelDriveSignIn() {
+        driveJob?.cancel()
+        syncStatus = Status.Idle
+    }
+
+    // The buttons change as sign-in goes on; keep focus on the one that's there.
+    LaunchedEffect(driveCode, model.driveSignedIn, syncStatus is Status.Working) {
+        if (driveMoved) runCatching { driveFocus.requestFocus() }
+    }
+
     fun chooseSync(kind: SyncKind) {
+        if (driveJob != null) cancelDriveSignIn()
         syncKind = kind
         syncStatus = Status.Idle
         if (kind == SyncKind.Off) scope.launch { model.turnSyncOff() }
@@ -194,11 +239,12 @@ fun SettingsScreen(model: AppModel, nav: NavSlot) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     FilterChip(selected = syncKind == SyncKind.Off, onClick = { chooseSync(SyncKind.Off) }) { Text("Off") }
                     FilterChip(selected = syncKind == SyncKind.Server, onClick = { chooseSync(SyncKind.Server) }) { Text("Sync server") }
+                    FilterChip(selected = syncKind == SyncKind.Drive, onClick = { chooseSync(SyncKind.Drive) }) { Text("Google Drive") }
                     FilterChip(selected = syncKind == SyncKind.Folder, onClick = { chooseSync(SyncKind.Folder) }) { Text("WebDAV folder") }
                 }
                 when (syncKind) {
                     SyncKind.Off -> Text(
-                        "Progress stays on this TV. To share it with your other devices, choose a sync server or a folder in your cloud storage.",
+                        "Progress stays on this TV. To share it with your other devices, choose Google Drive, a sync server, or a folder in your cloud storage.",
                         color = AppColors.secondaryText, style = MaterialTheme.typography.bodySmall,
                     )
                     SyncKind.Server -> {
@@ -211,6 +257,10 @@ fun SettingsScreen(model: AppModel, nav: NavSlot) {
                             color = AppColors.secondaryText, style = MaterialTheme.typography.bodySmall,
                         )
                     }
+                    SyncKind.Drive -> DriveSync(model, driveCode, syncStatus, driveFocus, ::signInToDrive, ::cancelDriveSignIn,
+                        onUse = { scope.launch { model.useDrive() } },
+                        onSignOut = { driveMoved = true; scope.launch { model.signOutOfDrive() } },
+                        onSyncNow = { scope.launch { model.syncNow() } })
                     SyncKind.Folder -> {
                         TvTextField(folderUrl, { folderUrl = it }, "Folder address", "https://cloud.example.com/remote.php/dav/files/me/Player",
                             keyboardType = KeyboardType.Uri)
@@ -289,6 +339,85 @@ private fun SyncButtons(model: AppModel, shown: SyncKind, status: Status, onSave
             }
         )
     }
+}
+
+/** Google Drive: sign in with a code on another device, then sync through a "Player Sync" folder in Drive. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun DriveSync(
+    model: AppModel,
+    code: GoogleSignIn.DeviceCode?,
+    status: Status,
+    focus: FocusRequester,
+    onSignIn: () -> Unit,
+    onCancel: () -> Unit,
+    onUse: () -> Unit,
+    onSignOut: () -> Unit,
+    onSyncNow: () -> Unit,
+) {
+    val inUse = model.syncKind == SyncKind.Drive
+    when {
+        !model.googleSignIn.configured -> Text(
+            "Google Drive isn't available in this copy of the app: it was built without a Google client ID.",
+            color = AppColors.secondaryText, style = MaterialTheme.typography.bodyMedium,
+        )
+        code != null -> {
+            // Focus goes to Cancel, below; scroll back up so the whole code shows.
+            val panel = remember { BringIntoViewRequester() }
+            LaunchedEffect(code) {
+                delay(300)
+                panel.bringIntoView()
+            }
+            Column(
+                Modifier.bringIntoViewRequester(panel).background(AppColors.field, RoundedCornerShape(16.dp)).padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("On your phone or computer, go to", color = AppColors.secondaryText)
+                Text(code.url.removePrefix("https://").removePrefix("www."), style = MaterialTheme.typography.headlineSmall)
+                Text("and enter this code:", color = AppColors.secondaryText)
+                Text(code.userCode, style = MaterialTheme.typography.displaySmall, letterSpacing = 4.sp)
+                Text("Then choose your Google account and allow access. This TV moves on by itself.",
+                    color = AppColors.secondaryText, style = MaterialTheme.typography.bodySmall)
+            }
+            OutlinedButton(onClick = onCancel, modifier = Modifier.focusRequester(focus)) { Text("Cancel") }
+        }
+        model.driveSignedIn -> {
+            Text(
+                if (model.driveEmail.isNotEmpty()) "Signed in as ${model.driveEmail}" else "Signed in to Google",
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (inUse) {
+                    Button(onClick = onSyncNow, modifier = Modifier.focusRequester(focus)) { Text("Sync Now") }
+                } else {
+                    Button(onClick = onUse, modifier = Modifier.focusRequester(focus)) { Text("Use Google Drive") }
+                }
+                Spacer(Modifier.width(12.dp))
+                OutlinedButton(onClick = onSignOut) { Text("Sign Out") }
+                Spacer(Modifier.width(20.dp))
+                StatusText(
+                    when {
+                        status != Status.Idle -> status
+                        inUse -> Status.Ok(model.syncState.description)
+                        else -> Status.Note("Not in use")
+                    }
+                )
+            }
+        }
+        else -> Row(verticalAlignment = Alignment.CenterVertically) {
+            Button(enabled = status != Status.Working, onClick = onSignIn, modifier = Modifier.focusRequester(focus)) {
+                Text("Sign In with Google")
+            }
+            Spacer(Modifier.width(20.dp))
+            StatusText(status)
+        }
+    }
+    if (model.googleSignIn.configured) Text(
+        "Progress is kept in a \"Player Sync\" folder in your Google Drive; no server needed. The app can see only " +
+            "what it made there, not the rest of your Drive. Sign in with the same account on your other devices. " +
+            "Their changes show up within a minute or so.",
+        color = AppColors.secondaryText, style = MaterialTheme.typography.bodySmall,
+    )
 }
 
 private fun catalogOn(model: AppModel) = when {

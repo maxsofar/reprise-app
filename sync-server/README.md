@@ -61,6 +61,35 @@ once. The TV's online library travels the same way.
 To try it without an account, `scripts/webdav_test_server.py` is a tiny WebDAV server for your
 own network.
 
+### Google Drive (TV)
+
+With **Settings → Progress sync → Google Drive**, the TV shows a short code; enter it at
+google.com/device on a phone or computer and pick your Google account. Progress goes into a
+**Player Sync** folder the app makes in your Drive, in the same per-device files as above. The
+app asks only for files it makes itself (the `drive.file` scope), so it can't see the rest of
+your Drive. (Google doesn't allow the hidden app folder, `drive.appdata`, in TV sign-in.)
+
+Whoever builds the app needs a Google OAuth client for it, once:
+
+1. In [Google Cloud console](https://console.cloud.google.com/), create a project.
+2. **APIs & Services → Library**: enable the **Google Drive API**.
+3. **Google Auth Platform**: set it up as an **External** app with a name and a support email.
+   Under **Data access**, add the scopes `openid`, `.../auth/userinfo.email` and
+   `.../auth/drive.file`. All three are non-sensitive, so no review beyond the basic checks.
+4. **Audience**: while the app is in *Testing*, only the test users you add can sign in, and
+   Google ends their sign-in after 7 days. **Publish app** lifts both limits, but first wants a
+   home page and privacy policy on a domain you own (filled in under **Branding**).
+5. **Clients → Create client**, type **TVs and Limited Input devices**. Put its ID and secret in
+   `android/local.properties` (not in git):
+
+   ```
+   google.clientId=1234-abc.apps.googleusercontent.com
+   google.clientSecret=GOCSPX-…
+   ```
+
+Every device that syncs through Drive must use a client from the same Google Cloud project: what
+the app may see in Drive belongs to the project, not to one client.
+
 ## Online catalog (optional, TV)
 
 The same service can also be the TV's online catalog: give it a Lampac provider with

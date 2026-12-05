@@ -1,5 +1,8 @@
 package dev.player.tv.data
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.Inet4Address
@@ -71,6 +74,18 @@ internal object Fetch {
         readTimeoutMs: Int = 20_000,
         onSocket: (Socket) -> Unit = {},
     ): Response = once(url, headers, connectTimeoutMs, readTimeoutMs, onSocket, method, body).let { Response(it.code, it.body) }
+
+    /** [request] off the main thread; cancelling closes the connection, so leaving doesn't leave a request hanging. */
+    suspend fun call(url: String, method: String, headers: Map<String, String> = emptyMap(), body: ByteArray? = null): Response =
+        withContext(Dispatchers.IO) {
+            var socket: Socket? = null
+            val handle = coroutineContext[Job]?.invokeOnCompletion { runCatching { socket?.close() } }
+            try {
+                request(url, method, headers, body, onSocket = { socket = it })
+            } finally {
+                handle?.dispose()
+            }
+        }
 
     private class Raw(val code: Int, val location: String?, val body: ByteArray)
 
