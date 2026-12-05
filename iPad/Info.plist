@@ -31,5 +31,7 @@
 	<array>
 		<string>audio</string>
 	</array>
+	<key>TMDBToken</key>
+	<string>$(TMDB_TOKEN)</string>
 </dict>
 </plist>

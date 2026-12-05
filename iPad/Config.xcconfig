@@ -1,0 +1,5 @@
+// PlayerPad's build settings. The TMDB token (artwork for files) comes from Secrets.xcconfig,
+// which is out of git: scripts/secrets.sh writes it from android/local.properties' tmdb.token.
+// Without it the app builds the same and just doesn't look files up.
+TMDB_TOKEN =
+#include? "Secrets.xcconfig"

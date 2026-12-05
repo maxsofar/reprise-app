@@ -236,12 +236,22 @@ struct ContinueCard: View {
     private let width: CGFloat = 320
     #endif
 
+    /// A file on this device, as the card's record saved it ("file:///…/Show.S01E02.mkv").
+    private var filePath: String? {
+        guard case let .url(string) = item.record.source, let url = URL(string: string), url.isFileURL else { return nil }
+        return url.path
+    }
+
     var body: some View {
         let info = model.titleInfo(for: item)
+        // A local file has no torrent to take artwork from: what TMDB says its name is instead.
+        let art = FileArtStore.shared
+        let path = info == nil ? filePath : nil
+        let guess = path.flatMap { FileArt.guess(path: ($0 as NSString).pathComponents, isFile: true) }
         Button { play(model.playRequest(for: item)) } label: {
             VStack(alignment: .leading, spacing: 8) {
                 ZStack(alignment: .bottomLeading) {
-                    Artwork(info?.cardBackdropURL ?? info?.posterURL)
+                    Artwork(info?.cardBackdropURL ?? info?.posterURL ?? art.artwork(for: guess, path: path))
                     LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .center, endPoint: .bottom)
                     VStack(alignment: .leading, spacing: 7) {
                         Image(systemName: "play.fill")
@@ -257,7 +267,7 @@ struct ContinueCard: View {
                 .clipShape(RoundedRectangle(cornerRadius: 10))
                 .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.hairline))
 
-                Text(info?.title ?? item.record.collectionTitle ?? item.fileName)
+                Text(info?.title ?? art.title(for: guess)?.title ?? item.record.collectionTitle ?? item.fileName)
                     .font(.headline)
                     .lineLimit(1)
                 Text(item.cardLine)
@@ -268,6 +278,7 @@ struct ContinueCard: View {
             .frame(width: width, alignment: .leading)
         }
         .buttonStyle(CardButtonStyle())
+        .task(id: guess) { if let guess { await art.load(guess, path: path) } }
         .contextMenu {
             Button("Remove from Continue Watching", systemImage: "xmark.circle") {
                 Task { await model.forget(item) }

@@ -7,6 +7,10 @@ struct FilesView: View {
     @Binding var folders: [URL]
     let addFolder: () -> Void
     let openFile: () -> Void
+    @State private var guesses: [URL: NameGuess] = [:]
+
+    /// Rows lead with a picture once TMDB knows any of them.
+    private var wide: Bool { guesses.values.contains { FileArtStore.shared.title(for: $0) != nil } }
 
     var body: some View {
         Group {
@@ -23,7 +27,7 @@ struct FilesView: View {
                 List {
                     ForEach(folders, id: \.absoluteString) { folder in
                         NavigationLink(value: FolderRoute(url: folder)) {
-                            Label(folder.lastPathComponent, systemImage: "folder")
+                            FolderRow(url: folder, guess: guesses[folder], wide: wide)
                         }
                         .contextMenu {
                             Button("Remove", systemImage: "minus.circle", role: .destructive) { forget(folder) }
@@ -36,6 +40,14 @@ struct FilesView: View {
             }
         }
         .navigationTitle("Files")
+        .task(id: folders) {
+            guesses = await Task.detached { [folders] in
+                Dictionary(uniqueKeysWithValues: folders.compactMap { f in
+                    LocalAccess.open(f).flatMap { FileArtStore.guess(for: $0, isFolder: true) }.map { (f, $0) }
+                })
+            }.value
+            await loadArt(guesses)
+        }
         .navigationDestination(for: FolderRoute.self) { FolderView(url: $0.url) }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
@@ -60,6 +72,9 @@ private struct FolderView: View {
     let url: URL
     @State private var contents: (folders: [URL], videos: [URL])?
     @State private var missing = false
+    @State private var guesses: [URL: NameGuess] = [:]
+
+    private var wide: Bool { guesses.values.contains { FileArtStore.shared.title(for: $0) != nil } }
 
     var body: some View {
         Group {
@@ -73,12 +88,14 @@ private struct FolderView: View {
                     List {
                         ForEach(contents.folders, id: \.absoluteString) { folder in
                             NavigationLink(value: FolderRoute(url: folder)) {
-                                Label(folder.lastPathComponent, systemImage: "folder")
+                                FolderRow(url: folder, guess: guesses[folder], wide: wide)
                             }
                         }
                         ForEach(contents.videos, id: \.absoluteString) { video in
-                            Button { play(.file(video)) } label: { VideoRow(url: video, progress: progress(of: video)) }
-                                .tint(.primary)
+                            Button { play(.file(video)) } label: {
+                                VideoRow(url: video, progress: progress(of: video), guess: guesses[video], wide: wide)
+                            }
+                            .tint(.primary)
                         }
                     }
                 }
@@ -95,7 +112,16 @@ private struct FolderView: View {
         // The URL is a picked folder, or a folder inside one: either way LocalAccess opens it.
         guard let folder = LocalAccess.open(url) else { missing = true; return }
         missing = false
-        contents = await Task.detached { LocalFiles.contents(of: folder) }.value
+        let found = await Task.detached { LocalFiles.contents(of: folder) }.value
+        contents = found
+        // What TMDB says each name is; rows get pictures as the answers come.
+        guesses = await Task.detached {
+            var out: [URL: NameGuess] = [:]
+            for f in found.folders { out[f] = FileArtStore.guess(for: f, isFolder: true) }
+            for v in found.videos { out[v] = FileArtStore.guess(for: v, isFolder: false) }
+            return out
+        }.value
+        await loadArt(guesses)
     }
 
     private func progress(of video: URL) -> PlaybackProgress? {
@@ -104,13 +130,79 @@ private struct FolderView: View {
     }
 }
 
-private struct VideoRow: View {
+/// Looks up every name at once, each file's episode picture too (a name shared by many files is
+/// asked about once).
+@MainActor
+private func loadArt(_ guesses: [URL: NameGuess]) async {
+    let tasks = guesses.map { url, guess in
+        let path = url.path
+        return Task { await FileArtStore.shared.load(guess, path: path) }
+    }
+    for task in tasks { await task.value }
+}
+
+/// The row's picture: TMDB's artwork for the name, else the item's icon; plain icons until any
+/// row in the list has artwork ([wide]).
+private struct Thumbnail: View {
     let url: URL
-    let progress: PlaybackProgress?
+    let guess: NameGuess?
+    let wide: Bool
+    let systemImage: String
+
+    var body: some View {
+        if wide {
+            ZStack {
+                if let art = FileArtStore.shared.artwork(for: guess, path: url.path) {
+                    Artwork(art)
+                } else {
+                    Rectangle().fill(.quaternary)
+                    Image(systemName: systemImage).font(.title3).foregroundStyle(.secondary)
+                }
+            }
+            .frame(width: 112, height: 63)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+        } else {
+            Image(systemName: systemImage).foregroundStyle(.tint).frame(width: 24)
+        }
+    }
+}
+
+private struct FolderRow: View {
+    let url: URL
+    let guess: NameGuess?
+    let wide: Bool
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: "film").foregroundStyle(.secondary).frame(width: 24)
+            Thumbnail(url: url, guess: guess, wide: wide, systemImage: "folder")
+            VStack(alignment: .leading, spacing: 4) {
+                Text(url.lastPathComponent)
+                // The title TMDB matched, when the folder's name doesn't already say it.
+                if let t = FileArtStore.shared.title(for: guess) {
+                    let name = [Self.norm(url.lastPathComponent).hasPrefix(Self.norm(t.title)) ? nil : t.title, t.year.map(String.init)]
+                        .compactMap { $0 }.joined(separator: " · ")
+                    if !name.isEmpty { Text(name).font(.caption).foregroundStyle(.secondary) }
+                }
+            }
+        }
+    }
+
+    static func norm(_ s: String) -> String { String(s.lowercased().filter { $0.isLetter || $0.isNumber }) }
+}
+
+private struct VideoRow: View {
+    let url: URL
+    let progress: PlaybackProgress?
+    var guess: NameGuess? = nil
+    var wide = false
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if wide {
+                Thumbnail(url: url, guess: guess, wide: true, systemImage: "film")
+            } else {
+                Image(systemName: "film").foregroundStyle(.secondary).frame(width: 24)
+            }
             VStack(alignment: .leading, spacing: 4) {
                 Text(url.deletingPathExtension().lastPathComponent).foregroundStyle(.primary)
                 if let progress, progress.duration > 0 {

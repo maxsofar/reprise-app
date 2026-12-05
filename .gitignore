@@ -7,3 +7,4 @@ scripts/testmedia/
 vendor/
 Frameworks/CFFmpeg.xcframework/
 *.xcodeproj/project.xcworkspace/xcuserdata/
+iPad/Secrets.xcconfig
