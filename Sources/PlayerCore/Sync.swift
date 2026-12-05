@@ -14,12 +14,15 @@ public enum SyncError: LocalizedError, Sendable {
     case unauthorized
     case badStatus(Int)
     case invalidResponse
+    /// The server runs only the online catalog (started with --no-sync).
+    case syncOff
 
     public var errorDescription: String? {
         switch self {
         case .unauthorized: "The sync server rejected the access token."
         case let .badStatus(code): "The sync server returned HTTP \(code)."
         case .invalidResponse: "Unexpected response from the sync server."
+        case .syncOff: "That server doesn't sync progress (it was started with --no-sync)."
         }
     }
 }
@@ -38,6 +41,10 @@ public struct SyncClient: Sendable {
         public let ok: Bool
         public let version: Int
         public let seq: Int
+        /// Whether it syncs progress; a server from before it could be turned off doesn't say (it does).
+        public let sync: Bool?
+        /// Whether it also runs the online catalog (a separate setting, on the TV).
+        public let catalog: Bool?
     }
 
     public func health() async throws -> Health {

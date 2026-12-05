@@ -137,7 +137,9 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun requestFrom(intent: Intent): PlayRequest? {
-        if (intent.action == Intent.ACTION_VIEW) return intent.dataString?.let { externalRequest(it, intent) }
+        // Another app's video (Lampa): an address to play. The TV home screen's cards open this
+        // with the same action but no address, and our own extras instead.
+        if (intent.action == Intent.ACTION_VIEW && intent.data != null) return externalRequest(intent.dataString!!, intent)
         val source = intent.getStringExtra("hash")?.let { MediaSource.TorrentItem(it, intent.getIntExtra("index", 1)) }
             ?: intent.getStringExtra("url")?.let { MediaSource.Url(it) }
             ?: return null
@@ -293,7 +295,7 @@ class PlayerActivity : ComponentActivity() {
         }
         val url: String
         var headers: Map<String, String> = emptyMap()
-        // The catalog's streams: HLS through the sync server at an address with no extension, or a provider's file.
+        // The catalog's streams: HLS through the catalog server at an address with no extension, or a provider's file.
         var hls = false
         val source = request.source
         when {

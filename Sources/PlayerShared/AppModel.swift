@@ -82,11 +82,6 @@ public final class AppModel {
         return SyncServerConfig(baseURL: url, token: syncToken.isEmpty ? nil : syncToken)
     }
 
-    public var catalogClient: CatalogClient? {
-        guard let syncConfig else { return nil }
-        return CatalogClient(config: syncConfig)
-    }
-
     private func startSync() async {
         await store.setHandlers(
             onChange: { await AppModel.shared.refreshContinueWatching() },
@@ -106,7 +101,7 @@ public final class AppModel {
                 throw URLError(.badURL)
             }
             let client = SyncClient(config: SyncServerConfig(baseURL: url, token: token.isEmpty ? nil : token))
-            _ = try await client.health()
+            if try await client.health().sync == false { throw SyncError.syncOff }
             _ = try await client.pull(since: Int.max) // checks the token without downloading anything
         }
         syncAddress = trimmed

@@ -5,10 +5,15 @@ Single file, Python 3.9+ standard library only, data in one SQLite file.
 
     python3 player_sync.py --port 8095 --db /var/lib/player-sync/progress.db [--token SECRET]
 
+Its two features are separate settings in the apps (each has its own address): progress sync,
+on unless --no-sync, and the online catalog, on with --catalog-upstream. One server can run
+both, or two servers one each (a catalog-only one keeps no database).
+
 Environment variables work too: PLAYER_SYNC_PORT, PLAYER_SYNC_DB, PLAYER_SYNC_TOKEN.
 
 API (JSON; send "Authorization: Bearer <token>" when a token is set):
-    GET  /v1/health                     -> {"ok": true, "version": 1, "seq": N}
+    GET  /v1/health                     -> {"ok": true, "version": 1, "seq": N, "sync": bool, "catalog": bool}
+                                           (seq is 0 with sync off)
     GET  /v1/progress?since=N&wait=S    -> {"seq": M, "records": [...]} records changed after N.
                                            With wait>0 and nothing new, waits up to S seconds (max 60)
                                            for another device to write, then answers.
@@ -309,11 +314,14 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         url = urlparse(self.path)
         if url.path == "/v1/health":
-            return self.reply(200, {"ok": True, "version": VERSION, "seq": self.store.seq,
-                                    "auth": bool(self.token)})
+            return self.reply(200, {"ok": True, "version": VERSION, "seq": self.store.seq if self.store else 0,
+                                    "auth": bool(self.token), "sync": self.store is not None,
+                                    "catalog": self.catalog is not None})
         if not self.authorized():
             return
         if url.path == "/v1/progress":
+            if not self.store:
+                return self.reply(404, {"error": "sync not enabled on this server"})
             q = parse_qs(url.query)
             try:
                 since = int(q.get("since", ["0"])[0])
@@ -395,7 +403,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_PUT(self):
         if not self.authorized():
             return
-        if urlparse(self.path).path != "/v1/progress":
+        if urlparse(self.path).path != "/v1/progress" or not self.store:
             return self.reply(404, {"error": "not found"})
         length = int(self.headers.get("Content-Length", "0"))
         if length <= 0 or length > MAX_BODY:
@@ -417,14 +425,20 @@ def main():
     ap.add_argument("--db", default=os.environ.get("PLAYER_SYNC_DB", "progress.db"))
     ap.add_argument("--token", default=os.environ.get("PLAYER_SYNC_TOKEN") or None)
     ap.add_argument("--catalog-upstream", default=os.environ.get("PLAYER_CATALOG_UPSTREAM") or None)
+    ap.add_argument("--no-sync", action="store_true", default=os.environ.get("PLAYER_SYNC_OFF") == "1",
+                    help="serve only the online catalog: no progress sync, no database")
     args = ap.parse_args()
+    if args.no_sync and not args.catalog_upstream:
+        ap.error("--no-sync leaves nothing to serve without --catalog-upstream")
 
-    Handler.store = Store(args.db)
+    Handler.store = None if args.no_sync else Store(args.db)
     Handler.token = args.token
     Handler.catalog = CatalogBridge(args.catalog_upstream) if args.catalog_upstream else None
     server = ThreadingHTTPServer((args.host, args.port), Handler)
     server.daemon_threads = True
-    print(f"player-sync v{VERSION} on {args.host}:{args.port}, db={args.db}, auth={'on' if args.token else 'off'}",
+    features = ", ".join(f for f, on in (("sync", Handler.store), ("catalog", Handler.catalog)) if on)
+    db = "" if args.no_sync else f", db={args.db}"
+    print(f"player-sync v{VERSION} on {args.host}:{args.port} ({features}){db}, auth={'on' if args.token else 'off'}",
           flush=True)
     server.serve_forever()
 

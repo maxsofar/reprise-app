@@ -48,6 +48,23 @@ curl http://<server>:8095/v1/health
 
 Then in the player, go to **Settings → Progress sync**, enter `<server>:8095` and click Save.
 
+## Online catalog (optional, TV)
+
+The same service can also be the TV's online catalog: give it a Lampac provider with
+`--catalog-upstream` (or `PLAYER_CATALOG_UPSTREAM`), for example
+`--catalog-upstream http://127.0.0.1:9118/lite/rezka`. In the TV app it's a separate setting,
+**Settings → Online catalog**, with its own address, so the two can live on different machines:
+
+```bash
+# sync and the catalog on one server
+python3 player_sync.py --port 8095 --db ./progress.db --catalog-upstream http://127.0.0.1:9118/lite/rezka
+# a catalog-only server (no database; progress stays on each device, or syncs elsewhere)
+python3 player_sync.py --port 8096 --no-sync --catalog-upstream http://127.0.0.1:9118/lite/rezka
+```
+
+`/v1/health` says which of the two a server runs (`"sync"`, `"catalog"`). Online titles saved
+to the library stay on the TV, and travel to other devices with progress when sync is set up.
+
 ## Security
 
 - **Access token:** the service has no accounts. It's meant for your home network, like TorrServer.

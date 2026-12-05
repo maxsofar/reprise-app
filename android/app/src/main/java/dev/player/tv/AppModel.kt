@@ -261,6 +261,46 @@ class AppModel private constructor(context: Context) {
     var syncState by mutableStateOf<SyncState>(SyncState.Off)
         private set
 
+    // The online catalog: a setting of its own, apart from sync (another server, or none). A TV
+    // set up before the two were apart used the sync server for both; it keeps doing so.
+    init {
+        if (!prefs.contains("catalogAddress")) {
+            prefs.edit().putString("catalogAddress", syncAddress)
+                .putString("catalogToken", prefs.getString("syncToken", "") ?: "").apply()
+        }
+    }
+    var catalogAddress by mutableStateOf(prefs.getString("catalogAddress", "") ?: "")
+        private set
+    private var catalogToken = secret("catalogToken")
+
+    val catalogConfig: SyncServerConfig?
+        get() = TorrServerConfig.normalizedUrl(catalogAddress, DEFAULT_SYNC_PORT)
+            ?.let { SyncServerConfig(it, catalogToken.ifEmpty { null }) }
+
+    /**
+     * Checks the server answers and runs the catalog before saving. An empty address turns
+     * watching online off (titles saved earlier stay in the library).
+     */
+    suspend fun updateCatalog(address: String, token: String) {
+        val trimmed = address.trim()
+        if (trimmed.isNotEmpty()) {
+            val url = TorrServerConfig.normalizedUrl(trimmed, DEFAULT_SYNC_PORT)
+                ?: throw IllegalArgumentException("Enter an address like 192.168.1.10:8095")
+            val headers = token.takeIf { it.isNotEmpty() }?.let { mapOf("Authorization" to "Bearer $it") } ?: emptyMap()
+            val health = JSONObject(dev.player.tv.data.Http.send("$url/v1/health", headers = headers, timeoutMs = 10_000))
+            // A server from before the two were apart doesn't say; it's taken at its word.
+            if (health.has("catalog") && !health.optBoolean("catalog")) {
+                throw IllegalStateException("That server has no online catalog: start it with --catalog-upstream.")
+            }
+        }
+        catalogAddress = trimmed
+        catalogToken = token
+        prefs.edit().putString("catalogAddress", trimmed).putString("catalogToken", dev.player.tv.data.Secrets.encrypt(token)).apply()
+        catalogRefs.clear()
+    }
+
+    fun currentCatalogToken(): String = catalogToken
+
     /** Set once the store knows the sync server; the activity starts syncing before then on a cold start. */
     private val storeReady = CompletableDeferred<Unit>()
     private var liveWanted = false
@@ -442,7 +482,9 @@ class AppModel private constructor(context: Context) {
         val entry = onlineFor(torrent) ?: throw IllegalStateException("This title has no online version.")
         if (entry.hash == torrent.hash) return catalogStream(entry.hash, fileIndex)
         val id = if (!entry.isSeries) CatalogEpisodes.movieFile.id else {
-            // The file's whole path: some releases number the season only in a folder's name.
+            // The file's whole path: some releases number the season only in a folder's name. A
+            // torrent TorrServer only has stored hasn't listed its files yet: they're fetched first.
+            if (files(torrent).none { it.id == fileIndex }) loadDetails(torrent.hash)
             val path = files(torrent).firstOrNull { it.id == fileIndex }?.path ?: fileName
             val n = dev.player.tv.data.Release.episodeNumber(path)
                 ?: throw IllegalStateException("Can't tell which episode this is, to find it online.")
@@ -456,7 +498,7 @@ class AppModel private constructor(context: Context) {
     /** Saved catalog titles by record key, removed ones included (so an older copy can't bring one back). */
     private val catalogEntries = mutableStateMapOf<String, CatalogEntry>()
 
-    val catalogClient: CatalogClient? get() = syncConfig?.let(::CatalogClient)
+    val catalogClient: CatalogClient? get() = catalogConfig?.let(::CatalogClient)
     private val catalogLibrary: CatalogLibraryClient? get() = syncConfig?.let(::CatalogLibraryClient)
 
     /** An episode's (or a film's) catalog address, by title hash and file id. */
@@ -486,6 +528,11 @@ class AppModel private constructor(context: Context) {
         }
         fresh.forEach { (k, v) -> if ((catalogEntries[k]?.updatedAt ?: -1) <= v.updatedAt) catalogEntries[k] = v }
         saveCatalogCache()
+        // Titles saved here that the sync server hasn't got (saved before sync was set up, or
+        // while it was out of reach) go up now.
+        catalogEntries.filter { (k, v) -> (fresh[k]?.updatedAt ?: -1) < v.updatedAt }.values.forEach { entry ->
+            try { lib.put(entry) } catch (e: Exception) { if (e is CancellationException) throw e; return }
+        }
     }
 
     fun catalogEntry(hash: String): CatalogEntry? =
@@ -493,7 +540,7 @@ class AppModel private constructor(context: Context) {
 
     /** The catalog's providers to look in for [title], as Lampa lists them. Throws when it can't be reached. */
     suspend fun catalogSources(title: TmdbTitle): List<CatalogSource> {
-        val client = catalogClient ?: throw IllegalStateException("Set the sync server in Settings to watch online.")
+        val client = catalogClient ?: throw IllegalStateException("Set the online catalog in Settings to watch online.")
         return try {
             client.sources(title.title, title.year, title.originalTitle, title.isSeries, title.id)
         } catch (e: Exception) {
@@ -508,7 +555,7 @@ class AppModel private constructor(context: Context) {
      * one to save. Throws when it can't be reached.
      */
     suspend fun catalogVoices(title: TmdbTitle, source: CatalogSource? = null): CatalogMatch {
-        val client = catalogClient ?: throw IllegalStateException("Set the sync server in Settings to watch online.")
+        val client = catalogClient ?: throw IllegalStateException("Set the online catalog in Settings to watch online.")
         val search = SearchRef(title.title, title.year, source?.id, title.originalTitle, title.isSeries)
         var r = search.run(client)
         // Where the answer came from: a show with one unnamed voice is saved by this, to find all its seasons again.
@@ -534,14 +581,15 @@ class AppModel private constructor(context: Context) {
 
     /** Saves [title] with [voice] to the library; returns its hash, to open its page. */
     suspend fun addToLibrary(title: TmdbTitle, voice: CatalogOption, isSeries: Boolean, source: CatalogSource? = null): String {
-        val lib = catalogLibrary ?: throw IllegalStateException("Set the sync server in Settings to watch online.")
         val now = System.currentTimeMillis()
         val entry = CatalogEntry(
             tmdbId = title.id, isSeries = isSeries, title = title.title, year = title.year, overview = title.overview,
             posterUrl = title.posterUrl, backdropUrl = title.backdropUrl, voice = voice.name, ref = voice.ref, addedAt = now,
             source = source?.id, sourceName = source?.name, originalTitle = title.originalTitle,
         )
-        lib.put(entry)
+        // Kept on this TV first; with sync set up it goes to the other devices too (or on the next
+        // refresh, if the sync server can't be reached now).
+        runCatching { catalogLibrary?.put(entry) }.onFailure { if (it is CancellationException) throw it }
         catalogEntries[entry.key] = entry
         catalogRefs.remove(entry.hash)
         details.remove(entry.hash)
@@ -559,7 +607,7 @@ class AppModel private constructor(context: Context) {
 
     private suspend fun removeCatalog(entry: CatalogEntry) {
         val gone = entry.copy(deleted = true, updatedAt = System.currentTimeMillis())
-        catalogLibrary?.put(gone)
+        runCatching { catalogLibrary?.put(gone) }.onFailure { if (it is CancellationException) throw it }
         catalogEntries[gone.key] = gone
         details.remove(entry.hash)
         saveCatalogCache()
@@ -594,7 +642,7 @@ class AppModel private constructor(context: Context) {
 
     /** The stream to play for a catalog title's file, with the headers it needs. */
     suspend fun catalogStream(hash: String, fileId: Int): CatalogStream {
-        val client = catalogClient ?: throw IllegalStateException("Set the sync server in Settings to watch online.")
+        val client = catalogClient ?: throw IllegalStateException("Set the online catalog in Settings to watch online.")
         val entry = catalogEntry(hash) ?: throw IllegalStateException("This title is no longer in the library.")
         if (catalogRefs[hash] == null) loadCatalogFiles(entry)
         val ref = catalogRefs[hash]?.get(fileId) ?: throw IllegalStateException("The catalog doesn't have this episode now.")

@@ -39,6 +39,12 @@ class DiscoveryTest {
         assertNull(ServerDiscovery.parseHealth("""{"status": "up"}"""))
     }
 
+    @Test fun tellsSyncFromCatalog() {
+        assertEquals(setOf(DiscoveredServer.Kind.Sync), ServerDiscovery.features("""{"ok": true, "version": 1, "seq": 24}"""))
+        assertEquals(setOf(DiscoveredServer.Kind.Sync, DiscoveredServer.Kind.Catalog), ServerDiscovery.features("""{"ok": true, "seq": 1, "sync": true, "catalog": true}"""))
+        assertEquals(setOf(DiscoveredServer.Kind.Catalog), ServerDiscovery.features("""{"ok": true, "seq": 0, "sync": false, "catalog": true}"""))
+    }
+
     @Test fun findsServersAmongHosts() = runBlocking {
         val found = ServerDiscovery.scan(listOf("10.0.0.2", "10.0.0.3", "10.0.0.4")) { url ->
             when (url) {

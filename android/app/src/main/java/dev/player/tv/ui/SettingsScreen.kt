@@ -60,6 +60,9 @@ fun SettingsScreen(model: AppModel, nav: NavSlot) {
     var syncAddress by remember { mutableStateOf(model.syncAddress) }
     var syncToken by remember { mutableStateOf("") }
     var syncStatus by remember { mutableStateOf<Status>(Status.Idle) }
+    var catalogAddress by remember { mutableStateOf(model.catalogAddress) }
+    var catalogToken by remember { mutableStateOf("") }
+    var catalogStatus by remember { mutableStateOf<Status>(Status.Idle) }
     val firstFocus = remember { FocusRequester() }
 
     fun connect() {
@@ -87,10 +90,23 @@ fun SettingsScreen(model: AppModel, nav: NavSlot) {
         }
     }
 
+    fun saveCatalog() {
+        catalogStatus = Status.Working
+        scope.launch {
+            catalogStatus = try {
+                model.updateCatalog(catalogAddress, catalogToken.ifEmpty { model.currentCatalogToken() })
+                if (catalogAddress.isBlank()) Status.Ok("Off") else Status.Ok("Connected")
+            } catch (e: Exception) {
+                Status.Failed(e.message ?: e.javaClass.simpleName)
+            }
+        }
+    }
+
     fun pick(server: DiscoveredServer) {
         when (server.kind) {
             DiscoveredServer.Kind.TorrServer -> { address = server.address; connect() }
             DiscoveredServer.Kind.Sync -> { syncAddress = server.address; saveSync() }
+            DiscoveredServer.Kind.Catalog -> { catalogAddress = server.address; saveCatalog() }
         }
     }
 
@@ -101,12 +117,14 @@ fun SettingsScreen(model: AppModel, nav: NavSlot) {
             ?.takeIf { address.isBlank() }?.let(::pick)
         found.filter { it.kind == DiscoveredServer.Kind.Sync }.singleOrNull()
             ?.takeIf { syncAddress.isBlank() }?.let(::pick)
+        found.filter { it.kind == DiscoveredServer.Kind.Catalog }.singleOrNull()
+            ?.takeIf { catalogAddress.isBlank() }?.let(::pick)
     }
 
     LaunchedEffect(Unit) {
         runCatching { firstFocus.requestFocus() }
         // Nothing set up yet: look for the servers right away.
-        if ((model.serverAddress.isEmpty() || model.syncAddress.isEmpty()) && !model.hasScanned) findServers()
+        if ((model.serverAddress.isEmpty() || model.syncAddress.isEmpty() || model.catalogAddress.isEmpty()) && !model.hasScanned) findServers()
     }
 
     LazyColumn(
@@ -170,6 +188,32 @@ fun SettingsScreen(model: AppModel, nav: NavSlot) {
             }
         }
 
+        item { Text("Online catalog", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 12.dp)) }
+        item {
+            Column(Modifier.widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                TvTextField(catalogAddress, { catalogAddress = it }, "Address", "192.168.1.10:8095", keyboardType = KeyboardType.Ascii)
+                TvTextField(catalogToken, { catalogToken = it }, "Access token (optional)", "unchanged if left empty", password = true)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Button(
+                        enabled = catalogStatus != Status.Working,
+                        onClick = ::saveCatalog,
+                    ) { Text("Save") }
+                    Spacer(Modifier.width(20.dp))
+                    StatusText(
+                        if (catalogStatus != Status.Idle) catalogStatus
+                        else Status.Ok(if (model.catalogConfig != null) "On" else "Off")
+                    )
+                }
+                FinderRow(model, DiscoveredServer.Kind.Catalog, catalogAddress, { scope.launch { findServers() } }, ::pick)
+                Text(
+                    "To find and watch titles online: the same player-sync service, started with --catalog-upstream " +
+                        "(it can be another server than sync's). Port 8095 is assumed when none is given. " +
+                        "Leave the address empty to turn watching online off.",
+                    color = AppColors.secondaryText, style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+
         item { Text("Languages", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 12.dp)) }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -228,7 +272,11 @@ private fun FinderRow(
         when {
             model.isScanning -> Text("Searching the network…", color = AppColors.secondaryText)
             model.hasScanned && found.isEmpty() -> Text(
-                if (kind == DiscoveredServer.Kind.TorrServer) "No TorrServer found on port 8090." else "No sync server found on port 8095.",
+                when (kind) {
+                    DiscoveredServer.Kind.TorrServer -> "No TorrServer found on port 8090."
+                    DiscoveredServer.Kind.Sync -> "No sync server found on port 8095."
+                    DiscoveredServer.Kind.Catalog -> "No online catalog found on port 8095."
+                },
                 color = AppColors.secondaryText,
             )
         }

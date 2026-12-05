@@ -6,8 +6,9 @@ import java.net.URI
 import java.net.URLEncoder
 
 /*
- * The online catalog the sync server passes through (the `/v1/catalog` endpoints, see sync-server/player_sync.py
- * and the Apple apps' CatalogClient): streams that don't go through TorrServer.
+ * The online catalog player-sync passes through when started with --catalog-upstream (the
+ * `/v1/catalog` endpoints, see sync-server/player_sync.py): streams that don't go through
+ * TorrServer. Its address is a setting of its own, apart from sync's.
  *
  * A film answers a search with its voices ("variants"), each opening to streams. A show answers
  * with its voices and the seasons of the current one; a season opens to its episodes, an episode
@@ -93,7 +94,7 @@ data class CatalogResponse(
     val bestUrl: String? get() = best?.url
 }
 
-/** Client for the sync server's catalog endpoints. */
+/** Client for the catalog server's `/v1/catalog` endpoints. */
 class CatalogClient(val config: SyncServerConfig) {
     val headers: Map<String, String>
         get() = config.token?.takeIf { it.isNotEmpty() }?.let { mapOf("Authorization" to "Bearer $it") } ?: emptyMap()
@@ -133,8 +134,9 @@ class CatalogClient(val config: SyncServerConfig) {
 }
 
 /**
- * A catalog title saved to the library. Kept as a record in the sync server's store (which reads
- * only "key" and "updatedAt"), so every device has it; the apps skip records they don't know.
+ * A catalog title saved to the library. Kept on the TV, and with sync set up also as a record in
+ * the sync server's store (which reads only "key" and "updatedAt"), so every device has it; the
+ * apps skip records they don't know.
  */
 data class CatalogEntry(
     val tmdbId: Int,
