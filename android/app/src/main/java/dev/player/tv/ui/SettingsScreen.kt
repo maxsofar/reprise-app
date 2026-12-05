@@ -122,7 +122,7 @@ fun SettingsScreen(model: AppModel, nav: NavSlot) {
         scope.launch {
             catalogStatus = try {
                 model.updateCatalog(catalogAddress, catalogToken.ifEmpty { model.currentCatalogToken() })
-                if (catalogAddress.isBlank()) Status.Ok("Off") else Status.Ok("Connected")
+                Status.Ok(catalogOn(model))
             } catch (e: Exception) {
                 Status.Failed(e.message ?: e.javaClass.simpleName)
             }
@@ -231,7 +231,7 @@ fun SettingsScreen(model: AppModel, nav: NavSlot) {
         item { Text("Online catalog", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 12.dp)) }
         item {
             Column(Modifier.widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                TvTextField(catalogAddress, { catalogAddress = it }, "Address", "192.168.1.10:8095", keyboardType = KeyboardType.Ascii)
+                TvTextField(catalogAddress, { catalogAddress = it }, "Address", "192.168.1.10:9118", keyboardType = KeyboardType.Ascii)
                 TvTextField(catalogToken, { catalogToken = it }, "Access token (optional)", "unchanged if left empty", password = true)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Button(
@@ -241,14 +241,13 @@ fun SettingsScreen(model: AppModel, nav: NavSlot) {
                     Spacer(Modifier.width(20.dp))
                     StatusText(
                         if (catalogStatus != Status.Idle) catalogStatus
-                        else Status.Ok(if (model.catalogConfig != null) "On" else "Off")
+                        else Status.Ok(catalogOn(model))
                     )
                 }
                 FinderRow(model, DiscoveredServer.Kind.Catalog, catalogAddress, { scope.launch { findServers() } }, ::pick)
                 Text(
-                    "To find and watch titles online: the same player-sync service, started with --catalog-upstream " +
-                        "(it can be another server than sync's). Port 8095 is assumed when none is given. " +
-                        "Leave the address empty to turn watching online off.",
+                    "To find and watch titles online: your Lampac's address (port 9118 is assumed when none is given), " +
+                        "or a player-sync service started with --catalog-upstream. Leave it empty to turn watching online off.",
                     color = AppColors.secondaryText, style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -290,6 +289,12 @@ private fun SyncButtons(model: AppModel, shown: SyncKind, status: Status, onSave
             }
         )
     }
+}
+
+private fun catalogOn(model: AppModel) = when {
+    model.catalogClient == null -> "Off"
+    model.catalogIsLampac -> "On · Lampac"
+    else -> "On · player-sync"
 }
 
 /** A row of language chips; the first one means "none chosen". */
@@ -336,7 +341,7 @@ private fun FinderRow(
                 when (kind) {
                     DiscoveredServer.Kind.TorrServer -> "No TorrServer found on port 8090."
                     DiscoveredServer.Kind.Sync -> "No sync server found on port 8095."
-                    DiscoveredServer.Kind.Catalog -> "No online catalog found on port 8095."
+                    DiscoveredServer.Kind.Catalog -> "No Lampac (port 9118) or online catalog (port 8095) found."
                 },
                 color = AppColors.secondaryText,
             )

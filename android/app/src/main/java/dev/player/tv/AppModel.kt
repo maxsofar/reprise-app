@@ -41,6 +41,8 @@ import dev.player.tv.data.UpNextItem
 import dev.player.tv.data.TorrServerConfig
 import dev.player.tv.data.TorrentFile
 import dev.player.tv.data.CatalogClient
+import dev.player.tv.data.CatalogServerClient
+import dev.player.tv.data.LampacClient
 import dev.player.tv.data.CatalogEntry
 import dev.player.tv.data.CatalogEpisodes
 import dev.player.tv.data.CatalogOption
@@ -286,29 +288,67 @@ class AppModel private constructor(context: Context) {
         private set
     private var catalogToken = secret("catalogToken")
 
+    /** Whether the catalog's address is Lampac's own, or a player-sync passing Lampac through. */
+    var catalogIsLampac by mutableStateOf(prefs.getString("catalogKind", null) == "lampac")
+        private set
+
     val catalogConfig: SyncServerConfig?
-        get() = TorrServerConfig.normalizedUrl(catalogAddress, DEFAULT_SYNC_PORT)
+        get() = if (catalogIsLampac) null else TorrServerConfig.normalizedUrl(catalogAddress, DEFAULT_SYNC_PORT)
             ?.let { SyncServerConfig(it, catalogToken.ifEmpty { null }) }
 
+    val catalogClient: CatalogClient?
+        get() = if (catalogIsLampac) lampacOrigin(catalogAddress, LampacClient.DEFAULT_PORT)?.let(::LampacClient)
+        else catalogConfig?.let(::CatalogServerClient)
+
+    /** Scheme, host and port of an address as typed: Lampac's own address, whatever path was pasted with it. */
+    private fun lampacOrigin(address: String, port: Int): String? =
+        TorrServerConfig.normalizedUrl(address, port)?.let { runCatching { java.net.URI(it) }.getOrNull() }
+            ?.let { u -> "${u.scheme}://${u.host}${if (u.port > 0) ":${u.port}" else ""}" }
+
     /**
-     * Checks the server answers and runs the catalog before saving. An empty address turns
-     * watching online off (titles saved earlier stay in the library).
+     * Finds what answers at [address] (Lampac, or player-sync running the catalog) before saving;
+     * with no port given, Lampac's 9118 is tried first, then player-sync's 8095. An empty address
+     * turns watching online off (titles saved earlier stay in the library).
      */
     suspend fun updateCatalog(address: String, token: String) {
         val trimmed = address.trim()
+        var lampac = false
         if (trimmed.isNotEmpty()) {
-            val url = TorrServerConfig.normalizedUrl(trimmed, DEFAULT_SYNC_PORT)
-                ?: throw IllegalArgumentException("Enter an address like 192.168.1.10:8095")
-            val headers = token.takeIf { it.isNotEmpty() }?.let { mapOf("Authorization" to "Bearer $it") } ?: emptyMap()
-            val health = JSONObject(dev.player.tv.data.Http.send("$url/v1/health", headers = headers, timeoutMs = 10_000))
-            // A server from before the two were apart doesn't say; it's taken at its word.
-            if (health.has("catalog") && !health.optBoolean("catalog")) {
-                throw IllegalStateException("That server has no online catalog: start it with --catalog-upstream.")
+            TorrServerConfig.normalizedUrl(trimmed, DEFAULT_SYNC_PORT)
+                ?: throw IllegalArgumentException("Enter an address like 192.168.1.10:9118")
+            var failure: Exception? = null
+            suspend fun tryLampac(port: Int): Boolean = try {
+                lampacOrigin(trimmed, port)?.let { LampacClient.check(it) } == true
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                failure = failure ?: e
+                false
+            }
+            suspend fun trySync(): Boolean = try {
+                val url = TorrServerConfig.normalizedUrl(trimmed, DEFAULT_SYNC_PORT)!!
+                val headers = token.takeIf { it.isNotEmpty() }?.let { mapOf("Authorization" to "Bearer $it") } ?: emptyMap()
+                val health = JSONObject(dev.player.tv.data.Http.send("$url/v1/health", headers = headers, timeoutMs = 10_000))
+                // A server from before the two were apart doesn't say; it's taken at its word.
+                if (health.has("catalog") && !health.optBoolean("catalog")) {
+                    throw IllegalStateException("That server has no online catalog: start it with --catalog-upstream.")
+                }
+                true
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                failure = if (e is IllegalStateException) e else failure ?: e
+                false
+            }
+            lampac = when {
+                tryLampac(LampacClient.DEFAULT_PORT) -> true
+                trySync() -> false
+                else -> throw failure ?: IllegalStateException("Neither Lampac nor player-sync answers there.")
             }
         }
         catalogAddress = trimmed
         catalogToken = token
-        prefs.edit().putString("catalogAddress", trimmed).putString("catalogToken", dev.player.tv.data.Secrets.encrypt(token)).apply()
+        catalogIsLampac = lampac
+        prefs.edit().putString("catalogAddress", trimmed).putString("catalogToken", dev.player.tv.data.Secrets.encrypt(token))
+            .putString("catalogKind", if (lampac) "lampac" else "server").apply()
         catalogRefs.clear()
     }
 
@@ -516,7 +556,6 @@ class AppModel private constructor(context: Context) {
     /** Saved catalog titles by record key, removed ones included (so an older copy can't bring one back). */
     private val catalogEntries = mutableStateMapOf<String, CatalogEntry>()
 
-    val catalogClient: CatalogClient? get() = catalogConfig?.let(::CatalogClient)
 
     /** An episode's (or a film's) catalog address, by title hash and file id. */
     private val catalogRefs = HashMap<String, Map<Int, String>>()
@@ -657,9 +696,7 @@ class AppModel private constructor(context: Context) {
         val r = client.item(ref)
         val best = r.best ?: throw IllegalStateException(r.message ?: "The catalog has no stream for this now.")
         val url = client.resolve(best.url)
-        // Our own server's address needs the token; a provider's own (Filmix's files) must not get it.
-        val ours = url.startsWith(client.config.baseUrl)
-        return CatalogStream(url, if (ours) client.headers else emptyMap(), best.isHls)
+        return CatalogStream(url, client.headersFor(url), best.isHls)
     }
 
     suspend fun loadDetails(hash: String) {

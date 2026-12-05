@@ -1,6 +1,6 @@
 package dev.player.tv
 
-import dev.player.tv.data.CatalogClient
+import dev.player.tv.data.CatalogServerClient
 import dev.player.tv.data.CatalogEntry
 import dev.player.tv.data.CatalogEpisodes
 import dev.player.tv.data.CatalogResponse
@@ -44,11 +44,14 @@ class CatalogTest {
     }
 
     @Test fun resolvesServerPaths() {
-        val c = CatalogClient(SyncServerConfig("http://192.168.3.230:8095"))
+        val c = CatalogServerClient(SyncServerConfig("http://192.168.3.230:8095"))
         assertEquals("http://192.168.3.230:8095/v1/catalog/asset?ref=abc", c.resolve("/v1/catalog/asset?ref=abc"))
         assertEquals("https://cdn.example/x.m3u8", c.resolve("https://cdn.example/x.m3u8"))
-        assertTrue(c.headers.isEmpty())
-        assertEquals(mapOf("Authorization" to "Bearer t"), CatalogClient(SyncServerConfig("http://h:1", "t")).headers)
+        assertTrue(c.headersFor("http://192.168.3.230:8095/v1/catalog/asset?ref=abc").isEmpty())
+        val withToken = CatalogServerClient(SyncServerConfig("http://h:1", "t"))
+        assertEquals(mapOf("Authorization" to "Bearer t"), withToken.headersFor("http://h:1/v1/catalog/asset?ref=abc"))
+        // A provider's own file server mustn't get the token.
+        assertTrue(withToken.headersFor("https://cdn.example/x.mp4").isEmpty())
     }
 
     @Test fun entryRoundTripsAndLatestWins() {

@@ -23,13 +23,14 @@ data class DiscoveredServer(val kind: Kind, val host: String, val port: Int, val
 }
 
 /**
- * Finds TorrServer and player-sync on the TV's own network. Neither server announces itself, so
+ * Finds TorrServer, player-sync and Lampac on the TV's own network. Neither server announces itself, so
  * this asks every address in the subnet (at most a /24) on the default ports. Same rules as the
- * Apple apps' ServerDiscovery.
+ * Apple apps' ServerDiscovery (which doesn't look for Lampac: only the TV watches online).
  */
 object ServerDiscovery {
     const val TORRSERVER_PORT = 8090
     const val SYNC_PORT = 8095
+    const val LAMPAC_PORT = 9118
     private const val CONNECT_TIMEOUT_MS = 1_200
     private const val READ_TIMEOUT_MS = 1_500
 
@@ -46,15 +47,17 @@ object ServerDiscovery {
                     coroutineScope {
                         val torr = async { probeTorrServer(host, fetch) }
                         val sync = async { probeSync(host, fetch) }
+                        val lampac = async { probeLampac(host, fetch) }
                         torr.await()?.let { send(it) }
                         sync.await().forEach { send(it) }
+                        lampac.await()?.let { send(it) }
                     }
                 }
             }
         }
     }.flowOn(probeDispatcher)
 
-    /** Probes block a thread each (two per host); give them their own pool rather than
+    /** Probes block a thread each (three per host); give them their own pool rather than
      *  crowding the shared IO threads that sync and playback use. */
     private val probeDispatcher = Dispatchers.IO.limitedParallelism(128)
 
@@ -68,6 +71,14 @@ object ServerDiscovery {
         val detail = parseHealth(body) ?: return emptyList()
         return features(body).map { DiscoveredServer(it, host, SYNC_PORT, detail) }
     }
+
+    /** Lampac lists its online providers for a title; that's the catalog too, asked directly. */
+    private fun probeLampac(host: String, fetch: (String) -> String?): DiscoveredServer? =
+        fetch("http://$host:$LAMPAC_PORT/lite/events?title=test")?.takeIf(::isLampacEvents)
+            ?.let { DiscoveredServer(DiscoveredServer.Kind.Catalog, host, LAMPAC_PORT, "Lampac") }
+
+    /** The start of Lampac's provider list (the answer is cut at 4 KB, so not parsed whole). */
+    fun isLampacEvents(body: String): Boolean = body.trimStart().startsWith("[") && "\"balanser\"" in body
 
     /** Body of a 200 response, or null for anything else (refused, timeout, other status). */
     private fun get(url: String): String? = runCatching {

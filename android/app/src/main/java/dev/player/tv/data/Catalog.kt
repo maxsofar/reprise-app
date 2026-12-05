@@ -6,9 +6,10 @@ import java.net.URI
 import java.net.URLEncoder
 
 /*
- * The online catalog player-sync passes through when started with --catalog-upstream (the
- * `/v1/catalog` endpoints, see sync-server/player_sync.py): streams that don't go through
- * TorrServer. Its address is a setting of its own, apart from sync's.
+ * The online catalog: Lampac's online providers (Rezka, Filmix…), asked directly (Lampac.kt) or
+ * through player-sync started with --catalog-upstream (the `/v1/catalog` endpoints, see
+ * sync-server/player_sync.py): streams that don't go through TorrServer. Its address is a
+ * setting of its own, apart from sync's.
  *
  * A film answers a search with its voices ("variants"), each opening to streams. A show answers
  * with its voices and the seasons of the current one; a season opens to its episodes, an episode
@@ -94,18 +95,40 @@ data class CatalogResponse(
     val bestUrl: String? get() = best?.url
 }
 
-/** Client for the catalog server's `/v1/catalog` endpoints. */
-class CatalogClient(val config: SyncServerConfig) {
-    val headers: Map<String, String>
-        get() = config.token?.takeIf { it.isNotEmpty() }?.let { mapOf("Authorization" to "Bearer $it") } ?: emptyMap()
-
-    /** A title from one provider ([source] null: the server's own one). */
-    suspend fun search(
-        query: String, year: Int? = null, source: String? = null, original: String? = null, serial: Boolean? = null,
-    ): CatalogResponse = get("${config.baseUrl}/v1/catalog/search?" + params(query, year, original, serial, "source" to source))
+/**
+ * Where online titles come from: Lampac itself, or player-sync passing Lampac through. Both
+ * answer in [CatalogResponse]'s terms, and with the same refs, so a title saved through one
+ * opens through the other.
+ */
+interface CatalogClient {
+    /** A title from one provider ([source] null: the default one, Rezka). */
+    suspend fun search(query: String, year: Int? = null, source: String? = null, original: String? = null, serial: Boolean? = null): CatalogResponse
 
     /** The providers to look in for a title, in Lampac's order. */
-    suspend fun sources(query: String, year: Int?, original: String?, serial: Boolean?, tmdbId: Int?): List<CatalogSource> {
+    suspend fun sources(query: String, year: Int?, original: String?, serial: Boolean?, tmdbId: Int?): List<CatalogSource>
+
+    /** What a ref from an answer opens to. */
+    suspend fun item(ref: String): CatalogResponse
+
+    /** A stream's address from an answer, made whole. */
+    fun resolve(pathOrUrl: String): String
+
+    /** The headers a stream at [url] needs (a token for our own server; none for anyone else's). */
+    fun headersFor(url: String): Map<String, String>
+}
+
+internal fun catalogQuery(vararg pairs: Pair<String, String?>): String =
+    pairs.filter { it.second != null }.joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, "UTF-8")}" }
+
+/** Client for player-sync's `/v1/catalog` endpoints. */
+class CatalogServerClient(val config: SyncServerConfig) : CatalogClient {
+    private val headers: Map<String, String>
+        get() = config.token?.takeIf { it.isNotEmpty() }?.let { mapOf("Authorization" to "Bearer $it") } ?: emptyMap()
+
+    override suspend fun search(query: String, year: Int?, source: String?, original: String?, serial: Boolean?): CatalogResponse =
+        get("${config.baseUrl}/v1/catalog/search?" + params(query, year, original, serial, "source" to source))
+
+    override suspend fun sources(query: String, year: Int?, original: String?, serial: Boolean?, tmdbId: Int?): List<CatalogSource> {
         val o = JSONObject(Http.send(
             "${config.baseUrl}/v1/catalog/sources?" + params(query, year, original, serial, "tmdb" to tmdbId?.toString()),
             headers = headers, timeoutMs = 30_000,
@@ -116,18 +139,19 @@ class CatalogClient(val config: SyncServerConfig) {
     }
 
     private fun params(query: String, year: Int?, original: String?, serial: Boolean?, extra: Pair<String, String?>): String =
-        listOf("q" to query, "year" to year?.toString(), "original" to original?.takeIf { it != query },
+        catalogQuery("q" to query, "year" to year?.toString(), "original" to original?.takeIf { it != query },
             "serial" to serial?.let { if (it) "1" else "0" }, extra)
-            .filter { it.second != null }
-            .joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, "UTF-8")}" }
 
-    suspend fun item(ref: String): CatalogResponse =
+    override suspend fun item(ref: String): CatalogResponse =
         get("${config.baseUrl}/v1/catalog/item?ref=${URLEncoder.encode(ref, "UTF-8")}")
 
     /** A path the server returned (`/v1/catalog/asset?ref=…`) as a full address. */
-    fun resolve(pathOrUrl: String): String =
+    override fun resolve(pathOrUrl: String): String =
         if (Regex("^[a-zA-Z][a-zA-Z0-9+.-]*://").containsMatchIn(pathOrUrl)) pathOrUrl
         else URI(config.baseUrl + "/").resolve(pathOrUrl.removePrefix("/")).toString()
+
+    // Our own server's address needs the token; a provider's own (Filmix's files) must not get it.
+    override fun headersFor(url: String) = if (url.startsWith(config.baseUrl)) headers else emptyMap()
 
     private suspend fun get(url: String): CatalogResponse =
         CatalogResponse.parse(JSONObject(Http.send(url, headers = headers, timeoutMs = 30_000)))
@@ -233,9 +257,9 @@ object CatalogEpisodes {
     val movieFile = TorrentFile(1, "Movie.mp4", 0)
 }
 
-private fun JSONArray?.catObjects(): List<JSONObject> = this?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
+internal fun JSONArray?.catObjects(): List<JSONObject> = this?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
 
-private fun JSONObject.catString(key: String): String? =
+internal fun JSONObject.catString(key: String): String? =
     if (isNull(key)) null else optString(key).trim().takeIf { it.isNotEmpty() && it != "null" }
 
-private fun JSONObject.catInt(key: String): Int? = if (has(key) && !isNull(key)) (opt(key) as? Number)?.toInt() else null
+internal fun JSONObject.catInt(key: String): Int? = if (has(key) && !isNull(key)) (opt(key) as? Number)?.toInt() else null
