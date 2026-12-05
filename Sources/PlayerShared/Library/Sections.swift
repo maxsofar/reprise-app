@@ -3,13 +3,14 @@ import SwiftUI
 
 /// The library's top-level places, as a floating bar or a sidebar.
 public enum LibrarySection: String, CaseIterable, Hashable, Sendable {
-    case home, shows, movies, search
+    case home, shows, movies, files, search
 
     public var title: String {
         switch self {
         case .home: "Home"
         case .shows: "Shows"
         case .movies: "Movies"
+        case .files: "Files"
         case .search: "Search"
         }
     }
@@ -19,6 +20,7 @@ public enum LibrarySection: String, CaseIterable, Hashable, Sendable {
         case .home: "house"
         case .shows: "tv"
         case .movies: "film"
+        case .files: "folder"
         case .search: "magnifyingglass"
         }
     }

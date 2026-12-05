@@ -16,6 +16,13 @@ struct LibraryView: View {
     @State private var showingSettings = false
     @State private var showingAdd = false
     @State private var showingOpenURL = false
+    /// What the file picker is choosing, while it's open.
+    @State private var picking = false
+    /// Kept after the picker closes: it reports what was chosen after it's dismissed.
+    @State private var pickMode = Pick.file
+    @State private var folders = LocalAccess.folders
+
+    private enum Pick { case file, folder }
 
     var body: some View {
         TabView(selection: $section) {
@@ -28,6 +35,9 @@ struct LibraryView: View {
             Tab(LibrarySection.movies.title, systemImage: LibrarySection.movies.systemImage, value: .movies) {
                 stack { BrowseView(kind: .movies) }
             }
+            Tab(LibrarySection.files.title, systemImage: LibrarySection.files.systemImage, value: .files) {
+                stack { FilesView(folders: $folders, addFolder: { pick(.folder) }, openFile: { pick(.file) }) }
+            }
             Tab(value: .search, role: .search) {
                 stack { SearchView(query: query) }
                     .searchable(text: $query, prompt: "Shows and movies")
@@ -39,6 +49,23 @@ struct LibraryView: View {
         .sheet(isPresented: $showingSettings) { SettingsView().preferredColorScheme(nil) }
         .sheet(isPresented: $showingAdd) { AddTorrentSheet() }
         .sheet(isPresented: $showingOpenURL) { OpenURLSheet { playing = $0 } }
+        // One picker for both: two fileImporters in one view tree don't open.
+        .fileImporter(isPresented: $picking, allowedContentTypes: pickMode == .folder ? [.folder] : VideoTypes.all) { result in
+            guard case let .success(url) = result else { return }
+            if pickMode == .folder {
+                LocalAccess.remember(url, asFolder: true)
+                folders = LocalAccess.folders
+            } else {
+                LocalAccess.remember(url)
+                playing = .file(url)
+            }
+        }
+        .onOpenURL { url in
+            // A video shared or opened from the Files app.
+            guard url.isFileURL else { return }
+            LocalAccess.remember(url)
+            playing = .file(url)
+        }
         .fullScreenCover(item: $playing) { request in
             PlayerScreen(request: request)
         }
@@ -51,6 +78,11 @@ struct LibraryView: View {
                     .padding()
             }
         }
+    }
+
+    private func pick(_ mode: Pick) {
+        pickMode = mode
+        picking = true
     }
 
     /// Each tab keeps its own place, with the same toolbar.
@@ -66,6 +98,7 @@ struct LibraryView: View {
                             Button { showingAdd = true } label: { Label("Add Torrent", systemImage: "plus") }
                                 .disabled(!model.isConfigured)
                             Button { showingOpenURL = true } label: { Label("Open Stream URL", systemImage: "link") }
+                            Button { pick(.file) } label: { Label("Open File…", systemImage: "doc") }
                         } label: {
                             Label("Add", systemImage: "plus")
                         }

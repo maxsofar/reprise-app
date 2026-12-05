@@ -9,6 +9,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    /// Files opened with Player from Finder ("Open With", or dropped on its Dock icon).
+    func application(_ application: NSApplication, open urls: [URL]) {
+        OpenFiles.request(urls.filter(\.isFileURL))
+    }
+
     func applicationDidBecomeActive(_ notification: Notification) {
         // Catch up with what other devices did while this Mac was asleep or in the background.
         Task { await AppModel.shared.syncNow() }
@@ -29,6 +34,7 @@ struct PlayerMacApp: App {
         .commands {
             SidebarCommands()
             CommandGroup(after: .newItem) {
+                OpenFileCommand()
                 OpenURLCommand()
             }
             CommandMenu("Tracks") {
@@ -65,6 +71,32 @@ private struct TrackCommands: View {
     }
 }
 
+private struct OpenFileCommand: View {
+    var body: some View {
+        Button("Open…") {
+            NotificationCenter.default.post(name: .showOpenFile, object: nil)
+        }
+        .keyboardShortcut("o", modifiers: [.command])
+    }
+}
+
+/// Files Finder asked us to open, held until the library window is there to open them (the app
+/// may be launching because of them).
+@MainActor enum OpenFiles {
+    static var pending: [URL] = []
+
+    static func request(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        pending += urls
+        NotificationCenter.default.post(name: .openFiles, object: nil)
+    }
+
+    static func take() -> [URL] {
+        defer { pending = [] }
+        return pending
+    }
+}
+
 private struct OpenURLCommand: View {
     var body: some View {
         Button("Open Stream URL…") {
@@ -76,4 +108,6 @@ private struct OpenURLCommand: View {
 
 extension Notification.Name {
     static let showOpenURL = Notification.Name("Player.showOpenURL")
+    static let showOpenFile = Notification.Name("Player.showOpenFile")
+    static let openFiles = Notification.Name("Player.openFiles")
 }

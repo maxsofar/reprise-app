@@ -12,13 +12,18 @@ data class NextEpisode(val fileIndex: Int, val title: String) {
             NextEpisode(o.getInt("fileIndex"), o.getString("title"))
         }.getOrNull()
 
-        /** The video after [file] in [files], in library order. Only for episodes, not films. */
+        /**
+         * The episode after [file] in [files], by season and episode (read from the folders too, for
+         * "Season 2/Серия 04.avi"), then by path. Only for episodes, not films or extras.
+         */
         fun after(file: TorrentFile, files: List<TorrentFile>): NextEpisode? {
-            if (TitleInfo.episodeLabel(file.name) == null) return null
-            val videos = files.filter { it.isVideo }.sortedNaturally { it.path }
-            val i = videos.indexOfFirst { it.id == file.id }
-            val next = videos.getOrNull(i + 1)?.takeIf { i >= 0 } ?: return null
-            if (TitleInfo.episodeLabel(next.name) == null) return null
+            if (Release.episodeNumber(file.path) == null) return null
+            val episodes = files.filter { it.isVideo }
+                .mapNotNull { f -> Release.episodeNumber(f.path)?.let { f to it } }
+                .sortedNaturally { it.first.path }
+                .sortedBy { it.second }
+            val i = episodes.indexOfFirst { it.first.id == file.id }
+            val next = episodes.getOrNull(i + 1)?.takeIf { i >= 0 }?.first ?: return null
             return NextEpisode(next.id, next.name)
         }
     }

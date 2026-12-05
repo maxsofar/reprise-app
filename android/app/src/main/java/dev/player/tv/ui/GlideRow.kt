@@ -16,6 +16,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
@@ -199,6 +204,7 @@ fun <T> GlideRow(
         },
         modifier = modifier
             .fillMaxWidth()
+            .keepsSidewaysFocus()
             .onSizeChanged { state.viewport = it.width; state.laidOut() }
             .graphicsLayer { translationX = -state.offset },
     ) { measurables, constraints ->
@@ -212,3 +218,12 @@ fun <T> GlideRow(
         }
     }
 }
+
+/**
+ * Left and Right stay in this row: at its ends they do nothing, as on the Apple TV, instead of
+ * jumping to whatever card of the next row lies that way.
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+fun Modifier.keepsSidewaysFocus(): Modifier = focusProperties {
+    exit = { dir -> if (dir == FocusDirection.Left || dir == FocusDirection.Right) FocusRequester.Cancel else FocusRequester.Default }
+}.focusGroup()

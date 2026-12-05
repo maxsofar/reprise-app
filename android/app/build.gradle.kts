@@ -55,6 +55,11 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-hls:$media3")
     implementation("androidx.media3:media3-ui:$media3")
 
+    // SMB network shares (the Files section): Android has no SMB client of its own.
+    implementation("com.hierynomus:smbj:0.14.0")
+    // Lists a server's shares (Windows' SRVSVC), which smbj alone can't.
+    implementation("com.rapid7.client:dcerpc:0.12.13")
+
     testImplementation("junit:junit:4.13.2")
     // Android's org.json is a stub in local unit tests; use the real one there.
     testImplementation("org.json:json:20250517")

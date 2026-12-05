@@ -190,7 +190,7 @@ internal fun RelatedSheet(model: AppModel, item: TmdbTitle, onDismiss: () -> Uni
                     if (voices.isNotEmpty()) {
                         val isSeries = match?.isSeries ?: item.isSeries
                         LazyRow(
-                            Modifier.fillMaxWidth().padding(top = 10.dp).focusRequester(voicesFocus),
+                            Modifier.fillMaxWidth().padding(top = 10.dp).focusRequester(voicesFocus).keepsSidewaysFocus(),
                             contentPadding = PaddingValues(horizontal = 36.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {

@@ -49,6 +49,9 @@ data class TmdbVideo(val name: String, /** YouTube's video id. */ val key: Strin
 data class CastMember(val name: String, val character: String?, val photoUrl: String?)
 
 /** One episode as TMDB describes it. */
+/** A TMDB picture at 1280 px, for the whole screen (cards ask for smaller ones). */
+fun tmdbLarge(url: String?): String? = url?.replace(Regex("/t/p/w\\d+/"), "/t/p/w1280/")
+
 data class TmdbEpisode(
     val number: Int,
     val name: String?,

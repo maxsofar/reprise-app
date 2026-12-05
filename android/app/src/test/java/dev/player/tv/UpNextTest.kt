@@ -34,6 +34,26 @@ class UpNextTest {
         assertNull(NextEpisode.after(film, listOf(film, files[1])))
     }
 
+    @Test fun nextEpisodeWithTheSeasonInTheFolder() {
+        val root = "Ханна Монтана/Ханна Монтана 1-4 сезоны"
+        val files = listOf(
+            TorrentFile(1, "Ханна Монтана/MTV Special HANNAH MONTANA.avi", 1),
+            TorrentFile(26, "$root/Hannah Montana season 1/Hannah.Montana.1x26.Rus.Eng.HR.DVDrip.avi", 1),
+            TorrentFile(27, "$root/Hannah Montana season 2/Серия 01.avi", 1),
+            TorrentFile(30, "$root/Hannah Montana season 2/Серия 04.avi", 1),
+            TorrentFile(31, "$root/Hannah Montana season 2/Серия 05.avi", 1),
+            TorrentFile(56, "$root/Hannah Montana season 2/Серия 30.avi", 1),
+            TorrentFile(57, "$root/Hannah Montana season 3/s3e01.avi", 1),
+        )
+        fun after(id: Int) = NextEpisode.after(files.first { it.id == id }, files)?.fileIndex
+        assertEquals(31, after(30))
+        // Across seasons, though the names don't sort that way.
+        assertEquals(27, after(26))
+        assertEquals(57, after(56))
+        // The special isn't an episode.
+        assertNull(after(1))
+    }
+
     @Test fun oneCardPerShowNewestFirst() {
         val items = UpNext.items(listOf(ep("a", 1, 0, 1000.0), ep("a", 2, 10, 1500.0), ep("b", 1, 5, 600.0)))
         assertEquals(listOf("torrent:a:2", "torrent:b:1"), items.map { it.record.key })

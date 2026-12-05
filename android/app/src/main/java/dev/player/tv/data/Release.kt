@@ -42,6 +42,9 @@ object Release {
         return EpisodeNumber(season, episode)
     }
 
+    /** "S1 · E2" for a file's path, its season read from the folders when the name hasn't got one. */
+    fun episodeLabel(path: String): String? = episodeNumber(path)?.let { "S${it.season} · E${it.episode}" }
+
     /** "4K", "Dolby Vision", "HDR10+", "Atmos", from the release and file names. */
     fun qualityBadges(names: List<String>): List<String> {
         val text = names.joinToString(" ")

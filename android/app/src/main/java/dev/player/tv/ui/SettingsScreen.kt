@@ -125,7 +125,7 @@ fun SettingsScreen(model: AppModel, nav: NavSlot) {
         item {
             Column(Modifier.widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 TvTextField(address, { address = it }, "Address", "192.168.1.10:8090",
-                    Modifier.focusRequester(firstFocus), keyboardType = KeyboardType.Uri)
+                    Modifier.focusRequester(firstFocus), keyboardType = KeyboardType.Ascii)
                 TvTextField(username, { username = it }, "Username (optional)", "only if the server uses --httpauth")
                 TvTextField(password, { password = it }, "Password (optional)",
                     if (model.username.isNotEmpty()) "unchanged" else "", password = true)
@@ -146,7 +146,7 @@ fun SettingsScreen(model: AppModel, nav: NavSlot) {
         item { Text("Progress sync", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 12.dp)) }
         item {
             Column(Modifier.widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                TvTextField(syncAddress, { syncAddress = it }, "Address", "192.168.1.10:8095", keyboardType = KeyboardType.Uri)
+                TvTextField(syncAddress, { syncAddress = it }, "Address", "192.168.1.10:8095", keyboardType = KeyboardType.Ascii)
                 TvTextField(syncToken, { syncToken = it }, "Access token (optional)", "unchanged if left empty", password = true)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Button(
@@ -193,7 +193,7 @@ fun SettingsScreen(model: AppModel, nav: NavSlot) {
 private fun LanguageRow(label: String, noneLabel: String, selected: String?, onSelect: (String?) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(label, style = MaterialTheme.typography.bodyMedium, color = AppColors.secondaryText)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
+        LazyRow(Modifier.keepsSidewaysFocus(), horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
             item {
                 FilterChip(selected = selected == null, onClick = { onSelect(null) }) { Text(noneLabel) }
             }

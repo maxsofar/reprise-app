@@ -23,6 +23,21 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import androidx.tv.material3.Icon
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -92,12 +107,15 @@ class PlayerActivity : ComponentActivity() {
     companion object {
         private const val SAVE_INTERVAL_MS = 10_000L
         private const val NEXT_COUNTDOWN = 10
+        /** "Up Next" is in the overlay for an episode's last 15 minutes. */
+        private const val UP_NEXT_WINDOW_MS = 15 * 60_000L
         /** A tap of Left or Right. */
         private const val JUMP_MS = 10_000L
-        /** After the last tap, or letting go of a held key, the jump is made (OK makes it at once). */
-        private const val TAP_SETTLE_MS = 700L
-        private const val HOLD_SETTLE_MS = 1_200L
-        private const val HIDE_AFTER_MS = 4_000L
+        /** After the last tap the jump is made (OK makes it at once). */
+        private const val TAP_SETTLE_MS = 650L
+        /** The bar alone, after a jump; the whole overlay, untouched while playing. */
+        private const val MINI_HIDE_MS = 2_000L
+        private const val FULL_HIDE_MS = 6_000L
 
         fun intent(context: Context, request: PlayRequest): Intent =
             Intent(context, PlayerActivity::class.java).apply {
@@ -187,21 +205,32 @@ class PlayerActivity : ComponentActivity() {
     private var serverStatus by mutableStateOf<String?>(null)
     private var resumeNotice by mutableStateOf<String?>(null)
     private var mediaInfo by mutableStateOf<String?>(null)
-    /** Our transport bar (Media3's own controls are off). */
-    private var controlsVisible by mutableStateOf(false)
+    /** Our controls (Media3's own are off): nothing, the bar alone, or the whole overlay. */
+    private enum class Overlay { Hidden, Mini, Full }
+    private var overlay by mutableStateOf(Overlay.Hidden)
+    private val controlsVisible get() = overlay != Overlay.Hidden
+    /** Where the remote is in the whole overlay, and on which tab or button. */
+    private var overlayRow by mutableStateOf(OverlayRow.Bar)
+    private var overlayIndex by mutableStateOf(0)
     private var transport by mutableStateOf(Transport())
     /** Where Left and Right have moved to, before playback jumps there; null when not seeking. */
     private var seekTarget by mutableStateOf<Long?>(null)
-    /** Where playback was when seeking started, for the "+1:30" over the marker. */
+    /** Where playback was when seeking started, for the "+1:30" by the time. */
     private var seekFrom by mutableStateOf<Long?>(null)
     private var seekJob: Job? = null
     private var hideJob: Job? = null
-    private var holdStart = 0L
-    private var lastRepeat = 0L
-    /** The audio and subtitles menu (Up). */
-    private var tracksOpen by mutableStateOf(false)
-    /** The show's episodes, over the video (Down opens it, Back closes it). */
-    private var episodesOpen by mutableStateOf(false)
+    /** Scanning (Left or Right held): its direction and speed; null when not. */
+    private var scan by mutableStateOf<BarState.Scanning?>(null)
+    private var scanJob: Job? = null
+    /** Whether it was playing when scanning started, to carry on after. */
+    private var scanResume = false
+    /** A Left/Right press held long enough to repeat: it scans, so letting go doesn't jump. */
+    private var arrowHeld = false
+
+    /** What's open over the overlay. */
+    private enum class Popup { Info, Episodes, Audio, Subtitles, Speed }
+    private var popup by mutableStateOf<Popup?>(null)
+    private val episodesOpen get() = popup == Popup.Episodes
     private var streamUrl: String? = null
 
     private var pendingResume: PlaybackProgress? = null
@@ -212,6 +241,10 @@ class PlayerActivity : ComponentActivity() {
 
     /** Seconds left before the next episode plays; the card shows while this is set. */
     private var nextCountdown by mutableStateOf<Int?>(null)
+    /** Seconds before the end Up Next was opened by hand (long credits), this episode. */
+    private var upNextAt: Double? = null
+    /** For a local or shared file: the next video in its folder. */
+    private var folderNext: dev.player.tv.data.FileEntry? = null
     /** At the end, after "Watch Credits": the card waits for OK instead of counting down. */
     private var nextWaiting by mutableStateOf(false)
     private var nextDismissed = false
@@ -306,7 +339,14 @@ class PlayerActivity : ComponentActivity() {
                 next = request.next
                 if (next == null) lifecycleScope.launch { next = model.nextEpisode(source.hash, source.fileIndex) }
             }
-            source is MediaSource.Url -> url = source.url
+            source is MediaSource.Url -> {
+                url = source.url
+                // A local or shared file: the next one in its folder.
+                lifecycleScope.launch {
+                    folderNext = model.folderNext(source.url)
+                    folderNext?.let { next = NextEpisode(0, it.name) }
+                }
+            }
             else -> return
         }
         streamUrl = url
@@ -315,13 +355,16 @@ class PlayerActivity : ComponentActivity() {
         pendingResume = model.store.progress(request.source.key)?.takeIf { it.isResumable }
         if (isFinishing) return
 
-        val dataSource = DefaultHttpDataSource.Factory()
+        val http = DefaultHttpDataSource.Factory()
             .setDefaultRequestProperties(headers)
             .setUserAgent("Player/0.1 (Android TV)")
             .setConnectTimeoutMs(30_000)
             // Torrent streams can pause while the server waits for pieces.
             .setReadTimeoutMs(60_000)
             .setAllowCrossProtocolRedirects(true)
+        // Shared files through SMB; local ones (content://) and streams through Android's own.
+        val dataSource = if (url.startsWith("smb://", ignoreCase = true)) dev.player.tv.data.SmbDataSource.Factory()
+            else androidx.media3.datasource.DefaultDataSource.Factory(this, http)
         val loadControl = DefaultLoadControl.Builder()
             // Buffer further ahead than for a CDN, but cap memory: 4K remuxes run 60+ Mbit/s.
             .setBufferDurationsMs(30_000, 90_000, 2_500, 5_000)
@@ -404,74 +447,202 @@ class PlayerActivity : ComponentActivity() {
         )
     }
 
-    /** Shows the bar; it hides itself after a while if playing (a paused video keeps it). */
-    private fun showControls() {
-        controlsVisible = true
+    private val isSeries get() = request.source is MediaSource.TorrentItem &&
+        (TitleInfo.episodeLabel(request.fileName) != null || model.torrent((request.source as MediaSource.TorrentItem).hash)?.info?.isSeries == true)
+
+    private val tabs: List<String>
+        get() {
+            val t = transport
+            val nearEnd = next != null && t.duration > 0 && t.duration - t.position in 1..UP_NEXT_WINDOW_MS
+            return listOf("Info") + (if (isSeries) listOf("Episodes") else emptyList()) + (if (nearEnd) listOf("Up Next") else emptyList())
+        }
+    private val buttons = listOf(
+        OverlayButton(Glyphs.Subtitles, "Subtitles"), OverlayButton(Glyphs.Audio, "Audio"), OverlayButton(Glyphs.Speed, "Speed"),
+    )
+
+    /** The whole overlay, the remote on [row]; it hides itself while playing and left alone. */
+    private fun showFull(row: OverlayRow = OverlayRow.Bar, index: Int = 0) {
+        overlay = Overlay.Full
+        overlayRow = row
+        overlayIndex = index
         refreshTransport()
+        touchOverlay()
+    }
+
+    /** Keeps the overlay up a while longer; the bar alone goes soon after a jump. */
+    private fun touchOverlay() {
         hideJob?.cancel()
+        val after = if (overlay == Overlay.Mini) MINI_HIDE_MS else FULL_HIDE_MS
         hideJob = lifecycleScope.launch {
-            delay(HIDE_AFTER_MS)
-            if (player?.playWhenReady == true && seekTarget == null) controlsVisible = false
+            delay(after)
+            if (seekTarget != null || scan != null || popup != null) return@launch
+            // The whole overlay stays while paused: it was asked for.
+            if (overlay == Overlay.Full && player?.playWhenReady != true) return@launch
+            overlay = Overlay.Hidden
         }
     }
 
     private fun hideControls() {
         hideJob?.cancel()
-        controlsVisible = false
+        overlay = Overlay.Hidden
     }
 
-    /** Moves the seek marker by [deltaMs]; playback jumps there once the keys rest for [settleMs]. */
-    private fun nudge(deltaMs: Long, settleMs: Long) {
+    /** Moves where playback will jump by [deltaMs]; the jump is made once the taps stop. */
+    private fun nudge(deltaMs: Long) {
         val p = player ?: return
         val start = seekTarget ?: p.currentPosition
         if (seekFrom == null) seekFrom = p.currentPosition
-        val end = transport.duration.takeIf { it > 0 }?.minus(1_000) ?: Long.MAX_VALUE
-        seekTarget = (start + deltaMs).coerceIn(0, maxOf(0, end))
-        showControls()
+        seekTarget = clampSeek(start + deltaMs)
+        if (overlay == Overlay.Hidden) overlay = Overlay.Mini
+        touchOverlay()
         seekJob?.cancel()
         seekJob = lifecycleScope.launch {
-            delay(settleMs)
+            delay(TAP_SETTLE_MS)
             commitSeek()
         }
     }
 
+    private fun clampSeek(ms: Long): Long {
+        val end = transport.duration.takeIf { it > 0 }?.minus(1_000) ?: Long.MAX_VALUE
+        return ms.coerceIn(0, maxOf(0, end))
+    }
+
+    /** Jumps to where taps or scanning got to, and plays on if it was playing. */
     private fun commitSeek() {
         val target = seekTarget ?: return
         seekJob?.cancel()
+        scanJob?.cancel()
+        val resume = scan != null && scanResume
+        scan = null
         player?.seekTo(target)
+        if (resume) player?.play()
         seekTarget = null
         seekFrom = null
-        showControls()
         transport = transport.copy(position = target)
+        touchOverlay()
     }
 
     private fun cancelSeek() {
         seekJob?.cancel()
+        scanJob?.cancel()
+        if (scan != null && scanResume) player?.play()
+        scan = null
         seekTarget = null
         seekFrom = null
-        showControls()
+        touchOverlay()
     }
 
-    /** Left or Right: a tap jumps 10 s; holding scrubs, faster the longer it's held. */
-    private fun onArrow(event: KeyEvent, forward: Boolean) {
-        if (event.action != KeyEvent.ACTION_DOWN) return
-        val sign = if (forward) 1 else -1
-        if (event.repeatCount == 0) {
-            holdStart = event.eventTime
-            lastRepeat = event.eventTime
-            nudge(sign * JUMP_MS, TAP_SETTLE_MS)
-            return
+    /** Starts scanning (a held Left or Right), or changes its speed (each press after). */
+    private fun scanPress(forward: Boolean) {
+        val p = player ?: return
+        val now = scan
+        scan = when {
+            now == null -> {
+                scanResume = p.playWhenReady
+                p.pause()
+                seekJob?.cancel()
+                if (seekTarget == null) seekTarget = p.currentPosition
+                if (seekFrom == null) seekFrom = p.currentPosition
+                BarState.Scanning(forward, 0)
+            }
+            // The same way: faster. The other way: slower, then the other way round.
+            now.forward == forward -> now.copy(level = minOf(now.level + 1, Scan.top))
+            now.level > 0 -> now.copy(level = now.level - 1)
+            else -> BarState.Scanning(forward, 0)
         }
-        val step = scrubStep(event.eventTime - holdStart, event.eventTime - lastRepeat)
-        lastRepeat = event.eventTime
-        nudge(sign * step, HOLD_SETTLE_MS)
+        if (overlay == Overlay.Hidden) overlay = Overlay.Mini
+        touchOverlay()
+        if (scanJob?.isActive != true) {
+            scanJob = lifecycleScope.launch {
+                var last = android.os.SystemClock.uptimeMillis()
+                while (isActive) {
+                    delay(50)
+                    val t = android.os.SystemClock.uptimeMillis()
+                    val s = scan ?: break
+                    val step = Scan.rate(s.level).toLong() * (t - last)
+                    last = t
+                    seekTarget = clampSeek((seekTarget ?: 0) + if (s.forward) step else -step)
+                }
+            }
+        }
+    }
+
+    /** Left or Right with no menu up: a tap jumps 10 s, holding scans, presses while scanning change speed. */
+    private fun onArrow(event: KeyEvent, forward: Boolean) {
+        when (event.action) {
+            KeyEvent.ACTION_DOWN -> when {
+                event.repeatCount == 0 -> {
+                    arrowHeld = false
+                    if (scan != null) { scanPress(forward); arrowHeld = true }
+                }
+                // Held: it scans (once; the repeats after that change nothing).
+                !arrowHeld -> { arrowHeld = true; scanPress(forward) }
+            }
+            KeyEvent.ACTION_UP -> if (!arrowHeld) nudge(if (forward) JUMP_MS else -JUMP_MS)
+        }
     }
 
     private fun togglePlay() {
         val p = player ?: return
         if (p.playbackState == Player.STATE_ENDED) p.seekTo(0)
         p.playWhenReady = !p.playWhenReady
-        showControls()
+        refreshTransport()
+        if (overlay == Overlay.Full) touchOverlay()
+    }
+
+    /** What the bar's time is doing. */
+    private val barState: BarState
+        get() = scan
+            ?: seekTarget?.let { t -> BarState.Jump(t - (seekFrom ?: t)) }
+            ?: if (transport.paused) BarState.Paused else BarState.Playing
+
+    private fun openTab(i: Int) {
+        when (tabs.getOrNull(i)) {
+            "Info" -> { popup = Popup.Info; loadEpisodeInfo() }
+            "Episodes" -> { popup = Popup.Episodes; hideControls() }
+            "Up Next" -> upNextNow()
+        }
+    }
+
+    private fun openButton(i: Int) {
+        popup = when (i) { 0 -> Popup.Subtitles; 1 -> Popup.Audio; else -> Popup.Speed }
+        hideJob?.cancel()
+    }
+
+    /** Up Next now, chosen in the overlay: for credits that start well before the last minute. */
+    private fun upNextNow() {
+        val p = player ?: return
+        val duration = p.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: return
+        upNextAt = (duration - p.currentPosition).coerceAtLeast(0) / 1000.0
+        nextDismissed = false
+        nextCountdown = NEXT_COUNTDOWN
+        popup = null
+        hideControls()
+    }
+
+    /** The episode's TMDB details (name, picture, overview), for the overlay and Info. */
+    private fun loadEpisodeInfo() {
+        val src = request.source as? MediaSource.TorrentItem ?: return
+        val info = model.torrent(src.hash)?.info ?: return
+        val n = episodeNumber() ?: return
+        lifecycleScope.launch { model.loadSeason(info, n.season) }
+    }
+
+    private fun episodeNumber(): dev.player.tv.data.EpisodeNumber? {
+        val src = request.source as? MediaSource.TorrentItem
+        val path = src?.let { model.torrent(it.hash) }?.let { model.files(it) }?.firstOrNull { it.id == src.fileIndex }?.path
+        return dev.player.tv.data.Release.episodeNumber(path ?: request.fileName)
+    }
+
+    private val speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+
+    private fun speedChoices(): List<TrackChoice> {
+        val p = player ?: return emptyList()
+        val now = p.playbackParameters.speed
+        return speeds.map { v ->
+            val label = if (v == 1f) "Normal" else "${v.toString().trimEnd('0').trimEnd('.')}×"
+            TrackChoice(label, null, kotlin.math.abs(now - v) < 0.01f) { p.setPlaybackSpeed(v) }
+        }
     }
 
     /** The menu's choices, from the tracks the file has. */
@@ -581,16 +752,23 @@ class PlayerActivity : ComponentActivity() {
     private fun tickNextEpisode() {
         val p = player ?: return
         if (next == null || phase != Phase.Playing || nextWaiting) return
-        val duration = p.duration.takeIf { it != C.TIME_UNSET }?.div(1000.0) ?: return
-        if (duration <= 120) return
-        val lead = (duration * 0.02).coerceIn(30.0, 60.0)
-        val remaining = duration - p.currentPosition / 1000.0
+        // The file can run out before the countdown does (a jump near the end, short credits):
+        // Up Next stays and counts down all the same, as the Apple TV's does.
+        val ended = p.playbackState == Player.STATE_ENDED
+        if (ended && nextDismissed) return
+        if (!ended) {
+            val duration = p.duration.takeIf { it != C.TIME_UNSET }?.div(1000.0) ?: return
+            if (duration <= 120) return
+            // The last 2%, or earlier if Up Next was chosen in the overlay.
+            val lead = maxOf((duration * 0.02).coerceIn(30.0, 60.0), upNextAt ?: 0.0)
+            val remaining = duration - p.currentPosition / 1000.0
+            if (remaining > lead + 5) { nextCountdown = null; nextDismissed = false; upNextAt = null; return } // seeked back
+            if (remaining > lead || nextDismissed) return
+        }
         val countdown = nextCountdown
         when {
-            remaining > lead + 5 -> { nextCountdown = null; nextDismissed = false } // seeked back
-            remaining > lead || nextDismissed -> {}
             countdown == null -> nextCountdown = NEXT_COUNTDOWN
-            !p.isPlaying -> {}
+            !p.isPlaying && !ended -> {} // paused: so is the countdown
             countdown <= 1 -> playNext()
             else -> nextCountdown = countdown - 1
         }
@@ -599,7 +777,7 @@ class PlayerActivity : ComponentActivity() {
     /** Plays another of this title's files (from the episodes panel). */
     private fun playFile(file: TorrentFile) {
         val source = request.source as? MediaSource.TorrentItem ?: return
-        episodesOpen = false
+        popup = null
         if (file.id == source.fileIndex) return
         saveProgress(force = true)
         release()
@@ -611,6 +789,14 @@ class PlayerActivity : ComponentActivity() {
 
     private fun playNext() {
         val next = next ?: return
+        folderNext?.let { file ->
+            val url = file.url ?: return
+            saveProgress(force = true)
+            release()
+            startActivity(intent(this, PlayRequest(MediaSource.Url(url), file.name, request.collectionTitle)))
+            finish()
+            return
+        }
         val source = request.source as? MediaSource.TorrentItem ?: return
         saveProgress(force = true)
         // Free this player's buffer before the next one fills its own: two 4K buffers don't fit.
@@ -626,7 +812,8 @@ class PlayerActivity : ComponentActivity() {
                 Player.STATE_ENDED -> when {
                     next == null -> { saveProgress(force = true); finish() }
                     nextDismissed -> { saveProgress(force = true); nextCountdown = null; nextWaiting = true }
-                    else -> playNext()
+                    // Up Next counts down to it (tickNextEpisode); started now if it wasn't showing yet.
+                    else -> if (nextCountdown == null) nextCountdown = NEXT_COUNTDOWN
                 }
                 else -> {}
             }
@@ -650,8 +837,8 @@ class PlayerActivity : ComponentActivity() {
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             refreshTransport()
-            // Paused: the bar stays up until playing again.
-            if (!playWhenReady) { hideJob?.cancel(); controlsVisible = true } else if (controlsVisible) showControls()
+            // Playing again: an overlay left up while paused hides in a while.
+            if (playWhenReady && controlsVisible) touchOverlay()
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -670,7 +857,7 @@ class PlayerActivity : ComponentActivity() {
         mediaInfo = describeMedia(p)
         pendingResume?.let { resume ->
             val from = if (resume.deviceID == model.deviceID) "" else " (watched on ${resume.deviceName})"
-            resumeNotice = "Resumed at ${formatTime(resume.position)}$from  ·  Press ▲ to start over"
+            resumeNotice = "Resumed at ${formatTime(resume.position)}$from  ·  ▼ Info to start from the beginning"
             pendingResume = null
         }
         lifecycleScope.launch {
@@ -685,6 +872,8 @@ class PlayerActivity : ComponentActivity() {
 
     private fun startOver() {
         resumeNotice = null
+        popup = null
+        hideControls()
         player?.seekTo(0)
         player?.play()
     }
@@ -712,7 +901,9 @@ class PlayerActivity : ComponentActivity() {
             PlaybackProgress(
                 source = request.source, title = request.fileName, collectionTitle = request.collectionTitle,
                 position = position, duration = duration,
-                deviceID = model.deviceID, deviceName = model.deviceName, next = next,
+                deviceID = model.deviceID, deviceName = model.deviceName,
+                // Continue Watching offers a torrent's next episode; a folder's isn't one it can find.
+                next = next.takeIf { request.source is MediaSource.TorrentItem },
                 audio = audioPick, subtitles = subtitlePick,
             )
         )
@@ -781,44 +972,68 @@ class PlayerActivity : ComponentActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (phase != Phase.Playing || player == null) return super.dispatchKeyEvent(event)
         val down = event.action == KeyEvent.ACTION_DOWN
+        val first = down && event.repeatCount == 0
         val key = event.keyCode
 
         // Back goes to handleBack, through the dispatcher.
         if (key == KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event)
 
-        // A panel over the video has focus: keys move around it.
-        if (episodesOpen || tracksOpen) return super.dispatchKeyEvent(event)
+        // A menu over the video has focus: keys move around it.
+        if (popup != null) return super.dispatchKeyEvent(event)
 
         val ok = key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER || key == KeyEvent.KEYCODE_NUMPAD_ENTER
 
-        // Seeking: OK jumps now.
-        if (seekTarget != null && ok) {
-            if (down) commitSeek()
+        // Jumping or scanning: OK goes there now.
+        if ((seekTarget != null || scan != null) && ok) {
+            if (first) commitSeek()
             return true
         }
 
         // Next-episode card: OK plays it now.
         if ((nextCountdown != null || nextWaiting) && !controlsVisible && ok) {
-            if (down) playNext()
+            if (first) playNext()
+            return true
+        }
+
+        // On the overlay's tabs or round buttons: the arrows move between them, OK opens one.
+        if (overlay == Overlay.Full && overlayRow != OverlayRow.Bar) {
+            val count = if (overlayRow == OverlayRow.Tabs) tabs.size else buttons.size
+            if (down) touchOverlay()
+            when (key) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> if (down) overlayIndex = (overlayIndex - 1).coerceAtLeast(0)
+                KeyEvent.KEYCODE_DPAD_RIGHT -> if (down) overlayIndex = (overlayIndex + 1).coerceAtMost(count - 1)
+                KeyEvent.KEYCODE_DPAD_UP -> if (first && overlayRow == OverlayRow.Tabs) overlayRow = OverlayRow.Bar
+                KeyEvent.KEYCODE_DPAD_DOWN -> if (first && overlayRow == OverlayRow.Buttons) overlayRow = OverlayRow.Bar
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER ->
+                    if (first) { if (overlayRow == OverlayRow.Tabs) openTab(overlayIndex) else openButton(overlayIndex) }
+                else -> return super.dispatchKeyEvent(event)
+            }
             return true
         }
 
         when (key) {
-            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> { onArrow(event, forward = false); return true }
-            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { onArrow(event, forward = true); return true }
+            KeyEvent.KEYCODE_DPAD_LEFT -> { onArrow(event, forward = false); return true }
+            KeyEvent.KEYCODE_DPAD_RIGHT -> { onArrow(event, forward = true); return true }
+            KeyEvent.KEYCODE_MEDIA_REWIND -> { if (first) scanPress(forward = false); return true }
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { if (first) scanPress(forward = true); return true }
+            // Pause and play: nothing over the picture (Up shows the overlay).
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
-            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_SPACE -> { if (down && event.repeatCount == 0) togglePlay(); return true }
-            KeyEvent.KEYCODE_MEDIA_PLAY -> { if (down) { player?.play(); showControls() }; return true }
-            KeyEvent.KEYCODE_MEDIA_PAUSE -> { if (down) { player?.pause(); showControls() }; return true }
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_SPACE -> { if (first) togglePlay(); return true }
+            KeyEvent.KEYCODE_MEDIA_PLAY -> { if (first) { player?.play(); refreshTransport() }; return true }
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> { if (first) { player?.pause(); refreshTransport() }; return true }
             KeyEvent.KEYCODE_DPAD_UP -> {
-                if (down && event.repeatCount == 0) {
-                    if (resumeNotice != null && !controlsVisible) startOver() else { hideControls(); tracksOpen = true }
+                if (first) {
+                    when {
+                        overlay != Overlay.Full -> { showFull(OverlayRow.Bar); loadEpisodeInfo() }
+                        else -> { overlayRow = OverlayRow.Buttons; overlayIndex = 0; touchOverlay() }
+                    }
                 }
                 return true
             }
             KeyEvent.KEYCODE_DPAD_DOWN -> {
-                if (down && event.repeatCount == 0) {
-                    if (request.source is MediaSource.TorrentItem) { hideControls(); episodesOpen = true } else showControls()
+                if (first) {
+                    if (overlay != Overlay.Full) loadEpisodeInfo()
+                    showFull(OverlayRow.Tabs, 0)
                 }
                 return true
             }
@@ -830,13 +1045,18 @@ class PlayerActivity : ComponentActivity() {
     private fun handleBack(): Boolean {
         if (phase != Phase.Playing) return false
         when {
-            episodesOpen || tracksOpen -> { episodesOpen = false; tracksOpen = false }
-            // Seeking: stay where playback was.
-            seekTarget != null -> cancelSeek()
+            popup != null -> {
+                val was = popup
+                popup = null
+                // Back to where it was opened from.
+                if (was == Popup.Episodes) showFull(OverlayRow.Tabs, tabs.indexOf("Episodes").coerceAtLeast(0))
+                else if (overlay == Overlay.Full) touchOverlay()
+            }
+            // Jumping or scanning: stay where playback was.
+            seekTarget != null || scan != null -> cancelSeek()
             // Next-episode card: keep watching the credits.
             nextCountdown != null && !controlsVisible -> { nextCountdown = null; nextDismissed = true }
-            // The bar while playing: hide it (paused, Back leaves).
-            controlsVisible && player?.playWhenReady == true -> hideControls()
+            controlsVisible -> hideControls()
             else -> return false
         }
         return true
@@ -844,24 +1064,65 @@ class PlayerActivity : ComponentActivity() {
 
     // UI
 
-    /**
-     * The line above the controls: the file's name; for a catalog title (whose files are only
-     * named for their numbers) "S1 · E2 · Its name", or the film's title.
-     */
-    private fun heading(): String {
-        val src = request.source as? MediaSource.TorrentItem
-        if (src == null || !CatalogEntry.isCatalogHash(src.hash)) return request.fileName
-        val label = TitleInfo.episodeLabel(request.fileName) ?: return request.collectionTitle ?: request.fileName
-        val number = dev.player.tv.data.Release.episodeNumber(request.fileName)
-        val name = model.torrent(src.hash)?.info?.let { info -> number?.let { model.tmdbEpisode(info, it.season, it.episode)?.name } }
-        return listOfNotNull(label, name).joinToString(" · ")
+    private val torrentSource get() = request.source as? MediaSource.TorrentItem
+    private val titleInfo get() = torrentSource?.let { model.torrent(it.hash) }?.info
+
+    /** A file of this title's path (some releases number the season only in a folder). */
+    private fun filePath(id: Int): String? {
+        val src = torrentSource ?: return null
+        return model.torrent(src.hash)?.let { model.files(it) }?.firstOrNull { it.id == id }?.path
+    }
+
+    /** "S2 · E5" for the next episode, from its path. */
+    private fun nextLabel(n: NextEpisode): String? =
+        filePath(n.fileIndex)?.let(dev.player.tv.data.Release::episodeLabel) ?: TitleInfo.episodeLabel(n.title)
+
+    /** "S2, E3 · “Its name”", or null for a film. */
+    private fun episodeLine(number: dev.player.tv.data.EpisodeNumber?, name: String?): String? {
+        number ?: return null
+        val n = "S${number.season}, E${number.episode}"
+        return if (name.isNullOrBlank()) n else "$n · \u201C$name\u201D"
+    }
+
+    /** "4K", "HD", "HDR", "5.1" for the Info panel, from what's playing. */
+    private fun badges(): List<String> {
+        val p = player ?: return emptyList()
+        val v = p.videoFormat
+        val out = mutableListOf<String>()
+        when {
+            v == null -> {}
+            v.height >= 2000 || v.width >= 3800 -> out += "4K"
+            v.height >= 700 -> out += "HD"
+        }
+        val transfer = v?.colorInfo?.colorTransfer
+        if (transfer == C.COLOR_TRANSFER_ST2084 || transfer == C.COLOR_TRANSFER_HLG) out += "HDR"
+        when (p.audioFormat?.channelCount) { 6 -> out += "5.1"; 8 -> out += "7.1" }
+        return out
     }
 
     @Composable
     private fun PlayerScreen() {
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
+        val info = titleInfo
+        val number = remember(request) { episodeNumber() }
+        val episode = info?.let { i -> number?.let { model.tmdbEpisode(i, it.season, it.episode) } }
+        val title = info?.title ?: request.collectionTitle ?: request.fileName
+        val line = episodeLine(number, episode?.name) ?: if (info == null && request.collectionTitle != null) request.fileName else null
+        LaunchedEffect(info) { info?.let { model.loadExtras(it) } }
+
+        val nextUp = next
+        val upNext = (nextCountdown != null || nextWaiting) && nextUp != null && !controlsVisible && popup == null
+
+        BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+            if (upNext && nextUp != null) UpNext(nextUp, info)
+
+            // The picture: the whole screen, or a small window over Up Next while the credits roll.
+            val smallW = maxWidth * 0.34f
+            val w by animateDpAsState(if (upNext) smallW else maxWidth, tween(500), label = "w")
+            val h by animateDpAsState(if (upNext) smallW * 9f / 16f else maxHeight, tween(500), label = "h")
+            val x by animateDpAsState(if (upNext) maxWidth - smallW - 56.dp else 0.dp, tween(500), label = "x")
+            val y by animateDpAsState(if (upNext) 44.dp else 0.dp, tween(500), label = "y")
             AndroidView(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.offset(x, y).size(w, h),
                 factory = { ctx ->
                     // Just the picture and subtitles: the controls are ours (PlayerControls.kt).
                     PlayerView(ctx).apply {
@@ -873,52 +1134,62 @@ class PlayerActivity : ComponentActivity() {
                 },
             )
 
-            AnimatedVisibility(controlsVisible && phase == Phase.Playing, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
-                PlayerBar(heading(), request.collectionTitle, transport, seekTarget, seekFrom)
+            val bar = barState
+            AnimatedVisibility(overlay == Overlay.Mini && phase == Phase.Playing, enter = fadeIn(), exit = fadeOut(),
+                modifier = Modifier.fillMaxSize()) {
+                MiniOverlay(transport, seekTarget, bar)
+            }
+            AnimatedVisibility(overlay == Overlay.Full && phase == Phase.Playing && popup != Popup.Info,
+                enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
+                FullOverlay(
+                    episodeLine = line, title = title, ageRating = info?.let { model.extras(it)?.ageRating },
+                    t = transport, target = seekTarget, state = bar, tabs = tabs, buttons = buttons,
+                    row = overlayRow, index = overlayIndex, tabsDimmed = popup != null,
+                )
             }
 
             // Waiting for data (a torrent fetching pieces after a jump).
-            AnimatedVisibility(transport.loading && phase == Phase.Playing && !episodesOpen && !tracksOpen,
+            AnimatedVisibility(transport.loading && phase == Phase.Playing && popup == null && scan == null && !upNext,
                 enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.Center)) {
-                Panel { Text("Loading…", style = MaterialTheme.typography.titleMedium, color = Color.White) }
+                Spinner(Modifier.size(56.dp))
             }
 
-            AnimatedVisibility(mediaInfo != null && !controlsVisible, enter = fadeIn(), exit = fadeOut(),
+            AnimatedVisibility(mediaInfo != null && !controlsVisible && !upNext, enter = fadeIn(), exit = fadeOut(),
                 modifier = Modifier.align(Alignment.TopStart).padding(start = 48.dp, top = 36.dp)) {
                 Panel { Text(mediaInfo ?: "", style = MaterialTheme.typography.bodyMedium, color = Color.White) }
             }
 
-            AnimatedVisibility(resumeNotice != null && !controlsVisible, enter = fadeIn(), exit = fadeOut(),
+            AnimatedVisibility(resumeNotice != null && !controlsVisible && !upNext, enter = fadeIn(), exit = fadeOut(),
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 56.dp)) {
                 Panel { Text(resumeNotice ?: "", style = MaterialTheme.typography.bodyLarge, color = Color.White) }
             }
 
-            val nextUp = next
-            AnimatedVisibility((nextCountdown != null || nextWaiting) && nextUp != null && !controlsVisible,
-                enter = fadeIn(), exit = fadeOut(),
-                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 48.dp)) {
-                Panel(Modifier.widthIn(max = 440.dp)) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(nextCountdown?.let { "NEXT EPISODE IN $it" } ?: "NEXT EPISODE",
-                            style = MaterialTheme.typography.labelMedium, color = AppColors.secondaryText)
-                        Text(nextUp?.let { TitleInfo.episodeLabel(it.title) } ?: "Next episode",
-                            style = MaterialTheme.typography.titleLarge, color = Color.White)
-                        Text(nextUp?.title ?: "", style = MaterialTheme.typography.bodySmall, color = AppColors.secondaryText,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(if (nextCountdown != null) "OK  Play now   ·   Back  Watch credits" else "OK  Play now",
-                            style = MaterialTheme.typography.bodyMedium, color = Color.White,
-                            modifier = Modifier.padding(top = 6.dp))
-                    }
-                }
-            }
-
-            val src = request.source as? MediaSource.TorrentItem
+            val src = torrentSource
             AnimatedVisibility(episodesOpen && src != null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
                 if (src != null) PlayerEpisodes(model, src.hash, src.fileIndex, ::playFile)
             }
 
-            if (tracksOpen) {
-                TrackMenu(trackChoices(C.TRACK_TYPE_AUDIO), trackChoices(C.TRACK_TYPE_TEXT)) { tracksOpen = false }
+            when (popup) {
+                Popup.Info -> Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.4f to Color.Transparent, 1f to Color(0xB3000000)))) {
+                    val meta = listOfNotNull(
+                        episode?.airDate?.take(4) ?: info?.year?.toString(),
+                        (episode?.runtime?.takeIf { it > 0 }?.let { "$it min" })
+                            ?: transport.duration.takeIf { it > 0 }?.let { "${it / 60_000} min" },
+                        info?.let { model.extras(it)?.ageRating },
+                    ).joinToString(" · ")
+                    InfoPanel(
+                        picture = episode?.stillUrl ?: info?.backdropUrl,
+                        heading = episode?.name ?: line ?: title,
+                        overview = episode?.overview?.takeIf { it.isNotBlank() } ?: info?.overview,
+                        meta = meta, badges = badges(),
+                        onFromBeginning = ::startOver,
+                        onGoToShow = if (info != null) ({ finish() }) else null,
+                    )
+                }
+                Popup.Subtitles -> ChoicePopup("Subtitles", null, trackChoices(C.TRACK_TYPE_TEXT)) { closeChoice() }
+                Popup.Audio -> ChoicePopup("Audio", player?.audioFormat?.let(::audioName), trackChoices(C.TRACK_TYPE_AUDIO)) { closeChoice() }
+                Popup.Speed -> ChoicePopup("Speed", null, speedChoices()) { closeChoice() }
+                Popup.Episodes, null -> {}
             }
 
             when (val ph = phase) {
@@ -932,6 +1203,64 @@ class PlayerActivity : ComponentActivity() {
                 }
                 is Phase.Failed -> FailurePanel(ph.message, Modifier.align(Alignment.Center))
                 Phase.Playing -> {}
+            }
+        }
+    }
+
+    /** A choice made (or Back): the menu closes, the overlay stays a while. */
+    private fun closeChoice() {
+        popup = null
+        if (overlay == Overlay.Full) touchOverlay()
+    }
+
+    /**
+     * Up Next, as the Apple TV shows it: the next episode's picture fills the screen, the credits
+     * carry on in a small window, and a Next Episode button counts down to it.
+     */
+    @Composable
+    private fun UpNext(n: NextEpisode, info: TitleInfo?) {
+        val number = remember(n) { dev.player.tv.data.Release.episodeNumber(filePath(n.fileIndex) ?: n.title) }
+        LaunchedEffect(n, info) { if (info != null && number != null) model.loadSeason(info, number.season) }
+        val episode = info?.let { i -> number?.let { model.tmdbEpisode(i, it.season, it.episode) } }
+        val countdown = nextCountdown
+        val progress by animateFloatAsState(
+            if (countdown == null) 0f else 1f - (countdown - 1).coerceAtLeast(0) / NEXT_COUNTDOWN.toFloat(),
+            tween(if (countdown == null) 0 else 1_000, easing = LinearEasing), label = "countdown",
+        )
+        Box(Modifier.fillMaxSize()) {
+            RemoteImage(dev.player.tv.data.tmdbLarge(episode?.stillUrl ?: info?.backdropUrl), Modifier.fillMaxSize(), ContentScale.Crop, placeholder = Color(0xFF15171C))
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0x66000000), 0.35f to Color.Transparent,
+                0.55f to Color.Transparent, 1f to Color(0xD9000000))))
+            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color(0x99000000), 0.55f to Color.Transparent)))
+            Text("Up Next", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White,
+                modifier = Modifier.align(Alignment.TopStart).padding(start = 56.dp, top = 52.dp))
+            Column(Modifier.align(Alignment.BottomStart).padding(start = 56.dp, bottom = 52.dp, end = 56.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (info != null) TitleArt(info.title, model.extras(info)?.logo, maxWidth = 460.dp, maxHeight = 110.dp)
+                else Text(request.collectionTitle ?: "", fontSize = 40.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Text(episodeLine(number, episode?.name) ?: nextLabel(n) ?: n.title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+                    color = Color(0xE6FFFFFF), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 720.dp))
+                episode?.overview?.takeIf { it.isNotBlank() }?.let {
+                    Text(it, fontSize = 15.sp, lineHeight = 20.sp, color = Color(0xB3FFFFFF), maxLines = 2,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 720.dp))
+                }
+                Row(
+                    Modifier.padding(top = 10.dp).clip(RoundedCornerShape(50)).background(Color.White)
+                        .padding(start = 10.dp, end = 22.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
+                        Canvas(Modifier.fillMaxSize()) {
+                            val stroke = 3.dp.toPx()
+                            drawCircle(Color(0x33000000), radius = size.minDimension / 2 - stroke / 2, style = Stroke(stroke))
+                            drawArc(Color.Black, -90f, 360f * progress, false, style = Stroke(stroke, cap = StrokeCap.Round),
+                                topLeft = androidx.compose.ui.geometry.Offset(stroke / 2, stroke / 2),
+                                size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke))
+                        }
+                        Icon(Glyphs.Play, contentDescription = null, tint = Color.Black, modifier = Modifier.size(18.dp))
+                    }
+                    Text("Next Episode", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Color.Black)
+                }
             }
         }
     }

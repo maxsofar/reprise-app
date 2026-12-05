@@ -621,7 +621,7 @@ private fun SeasonTabs(seasons: List<Int>, selected: Int?, select: (Int) -> Unit
     LazyRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         contentPadding = PaddingValues(horizontal = Gutter - 14.dp, vertical = 4.dp),
-        modifier = Modifier.focusProperties { enter = { selectedTab } },
+        modifier = Modifier.focusProperties { enter = { selectedTab } }.keepsSidewaysFocus(),
     ) {
         items(seasons) { s ->
             val on = s == selected

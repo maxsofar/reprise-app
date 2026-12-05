@@ -235,8 +235,10 @@ public final class AppModel {
     public func refreshContinueWatching() async {
         let records = (try? await store.recent(limit: 2000)) ?? []
         progressRecords = records
-        continueWatching = records.filter(\.isResumable)
-        upNext = UpNext.items(from: records)
+        // Leaving out what this device can't open: the TV's own files and shares, another computer's files.
+        let openable = records.filter { LocalAccess.isOpenable($0.source) }
+        continueWatching = openable.filter(\.isResumable)
+        upNext = UpNext.items(from: openable)
     }
 
     /// What to play for a torrent file, with the episode after it.

@@ -14,6 +14,7 @@ struct LibraryView: View {
     @State private var query = ""
     @State private var showingAdd = false
     @State private var showingOpenURL = false
+    @State private var showingOpenFile = false
     @State private var sidebarWidth: CGFloat = 0
 
     private var columns: Binding<NavigationSplitViewVisibility> {
@@ -62,12 +63,26 @@ struct LibraryView: View {
         .sheet(isPresented: $showingAdd) { AddTorrentSheet() }
         .sheet(isPresented: $showingOpenURL) { OpenURLSheet { openWindow(id: "player", value: $0) } }
         .onReceive(NotificationCenter.default.publisher(for: .showOpenURL)) { _ in showingOpenURL = true }
+        .onReceive(NotificationCenter.default.publisher(for: .showOpenFile)) { _ in showingOpenFile = true }
+        // From Finder, including the file the app was launched to open.
+        .onReceive(NotificationCenter.default.publisher(for: .openFiles)) { _ in openFiles(OpenFiles.take()) }
+        .onAppear { openFiles(OpenFiles.take()) }
+        .fileImporter(isPresented: $showingOpenFile, allowedContentTypes: VideoTypes.all) { result in
+            if case let .success(url) = result { openFiles([url]) }
+        }
         .task { await model.refresh() }
         .overlay(alignment: .bottom) {
             if let error = model.errorMessage {
                 ErrorBanner(message: error) { model.errorMessage = nil }
                     .padding()
             }
+        }
+    }
+
+    /// Each video in its own player window.
+    private func openFiles(_ urls: [URL]) {
+        for url in urls where LocalFiles.isVideo(url) {
+            openWindow(id: "player", value: PlayRequest.file(url))
         }
     }
 
@@ -88,6 +103,9 @@ struct LibraryView: View {
         switch section {
         case .shows: BrowseView(kind: .shows)
         case .movies: BrowseView(kind: .movies)
+        case .files:
+            // The Mac opens files from Finder and File > Open; there's no Files page.
+            BrowseView(kind: .movies)
         case .search:
             SearchView(query: query)
                 .searchable(text: $query, placement: .toolbar, prompt: "Shows and movies")

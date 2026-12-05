@@ -63,13 +63,15 @@ fun AppModel.orderedVideos(torrent: Torrent): List<TorrentFile> {
 /** Resume where the viewer is, start the next episode, or play from the beginning. */
 fun AppModel.mainAction(torrent: Torrent): MainAction? {
     upNext(torrent)?.let { item ->
-        val episode = TitleInfo.episodeLabel(item.fileName)
+        val index = (item.source as? MediaSource.TorrentItem)?.fileIndex
+        val episode = files(torrent).firstOrNull { it.id == index }?.let { Release.episodeLabel(it.path) }
+            ?: TitleInfo.episodeLabel(item.fileName)
         if (item.isNextEpisode) return MainAction("Play", episode, playRequest(item))
         val left = Release.timeLeft(item.record.duration - item.record.position)
         return MainAction("Resume", listOfNotNull(episode, left).joinToString(" · "), playRequest(item))
     }
     val first = orderedVideos(torrent).firstOrNull() ?: return null
-    return MainAction("Play", TitleInfo.episodeLabel(first.name), playRequest(torrent, first))
+    return MainAction("Play", Release.episodeLabel(first.path), playRequest(torrent, first))
 }
 
 /**

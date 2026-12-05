@@ -79,6 +79,19 @@ public final class PlayerController {
         }
     }
 
+    /// For a file on this device: the video after it in its folder.
+    private var nextFile: URL?
+
+    private func findNextFile(after file: URL) {
+        Task.detached(priority: .utility) { [weak self] in
+            guard let found = LocalFiles.next(after: file) else { return }
+            await MainActor.run {
+                self?.nextFile = found
+                self?.next = NextEpisode(fileIndex: 0, title: found.lastPathComponent)
+            }
+        }
+    }
+
     public func start() async {
         guard !started else { return }
         started = true
@@ -100,7 +113,18 @@ public final class PlayerController {
                 phase = .failed("Invalid URL: \(string)")
                 return
             }
-            url = parsed
+            if parsed.isFileURL {
+                // A file on this device: readable again (iPad), and the next video in its folder.
+                guard let local = LocalAccess.open(parsed) else {
+                    phase = .failed("“\(request.fileName)” isn't available. Its drive or network share may be disconnected, " +
+                                    "or the file was moved.")
+                    return
+                }
+                url = local
+                if next == nil { findNextFile(after: local) }
+            } else {
+                url = parsed
+            }
         }
         streamURL = url
 
@@ -349,7 +373,16 @@ public final class PlayerController {
     }
 
     public func playNext() {
-        guard let next, case let .torrent(hash, _) = request.source, nextRequest == nil else { return }
+        guard let next, nextRequest == nil else { return }
+        if let nextFile {
+            cancelCountdown()
+            nextPrompt = nil
+            saveProgress(force: true)
+            nextRequest = PlayRequest(source: .url(LocalAccess.address(of: nextFile)), fileName: nextFile.lastPathComponent,
+                                      collectionTitle: request.collectionTitle)
+            return
+        }
+        guard case let .torrent(hash, _) = request.source else { return }
         cancelCountdown()
         nextPrompt = nil
         saveProgress(force: true)
@@ -442,7 +475,8 @@ public final class PlayerController {
                                         collectionTitle: request.collectionTitle,
                                         position: position, duration: duration,
                                         deviceID: model.deviceID, deviceName: model.deviceName,
-                                        next: next, audio: audioPick, subtitles: subtitlePick)
+                                        // Continue Watching offers a torrent's next episode; a folder's isn't one it can find.
+                                        next: nextFile == nil ? next : nil, audio: audioPick, subtitles: subtitlePick)
         let store = model.store
         Task {
             try? await store.save(progress)

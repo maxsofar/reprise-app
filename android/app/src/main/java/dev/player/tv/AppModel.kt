@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.player.tv.data.DiscoveredServer
 import dev.player.tv.data.MediaSource
+import dev.player.tv.data.Openable
 import dev.player.tv.data.TitleInfo
 import dev.player.tv.data.TmdbExtras
 import dev.player.tv.data.TmdbTitle
@@ -77,6 +78,47 @@ class AppModel private constructor(context: Context) {
     /** Audio language to pick when a file has it (ISO 639-1); null: the TV's language, else the file's default. */
     var audioLanguage by mutableStateOf(prefs.getString("audioLanguage", null))
         private set
+
+    // Files: the TV's own videos and USB drives, and SMB shares
+
+    val localVideos = dev.player.tv.data.LocalVideos(context)
+
+    /** The computers and NAS boxes added in Files (on this TV only; passwords encrypted when saved). */
+    var smbServers by mutableStateOf(
+        dev.player.tv.data.SmbServer.listFromJson(prefs.getString("smbServers", null))
+            .map { it.copy(password = dev.player.tv.data.Secrets.decrypt(it.password) ?: "") }
+            .also { dev.player.tv.data.SmbPool.servers = it }
+    )
+        private set
+
+    /** Signs in to a server and lists its shares; once that works, it's added (or its details updated). */
+    suspend fun addSmbServer(server: dev.player.tv.data.SmbServer) {
+        withContext(Dispatchers.IO) { dev.player.tv.data.SmbPool.shares(server, fresh = true) }
+        saveSmbServers(smbServers.filter { it.id != server.id } + server)
+    }
+
+    fun removeSmbServer(server: dev.player.tv.data.SmbServer) {
+        dev.player.tv.data.SmbPool.forget(server)
+        saveSmbServers(smbServers.filter { it.id != server.id })
+    }
+
+    private fun saveSmbServers(list: List<dev.player.tv.data.SmbServer>) {
+        smbServers = list
+        dev.player.tv.data.SmbPool.servers = list
+        val sealed = list.map { it.copy(password = dev.player.tv.data.Secrets.encrypt(it.password)) }
+        prefs.edit().putString("smbServers", dev.player.tv.data.SmbServer.listToJson(sealed)).apply()
+    }
+
+    /** The video after [url] in its folder (a local or shared file), for Up Next. */
+    suspend fun folderNext(url: String): dev.player.tv.data.FileEntry? = withContext(Dispatchers.IO) {
+        runCatching {
+            when {
+                url.startsWith("smb://", ignoreCase = true) -> dev.player.tv.data.SmbPool.next(url)
+                url.startsWith("content://") -> localVideos.next(url)
+                else -> null
+            }
+        }.getOrNull()
+    }
     /** Subtitles to show when a file has them (ISO 639-1); null: none, apart from forced ones. */
     var subtitleLanguage by mutableStateOf(prefs.getString("subtitleLanguage", null))
         private set
@@ -688,8 +730,11 @@ class AppModel private constructor(context: Context) {
     suspend fun refreshContinueWatching() {
         val records = store.recent(2000)
         progressRecords = records
-        continueWatching = records.filter { it.isResumable }
-        allUpNext = UpNext.items(records)
+        // Leaving out what this TV can't open: a Mac's or iPad's files, another TV's storage.
+        val hosts = smbServers.map { it.id }.toSet()
+        val openable = records.filter { Openable.check(it, deviceID, hosts) }
+        continueWatching = openable.filter { it.isResumable }
+        allUpNext = UpNext.items(openable)
     }
 
     fun progress(source: MediaSource): PlaybackProgress? = continueWatching.firstOrNull { it.key == source.key }

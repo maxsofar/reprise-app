@@ -72,7 +72,7 @@ fun PlayerEpisodes(model: AppModel, hash: String, currentFileId: Int, onPick: (T
             Text(info?.title ?: "Episodes", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White,
                 modifier = Modifier.padding(start = 58.dp))
             if (seasons.size > 1) {
-                LazyRow(contentPadding = PaddingValues(horizontal = 58.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                LazyRow(Modifier.keepsSidewaysFocus(), contentPadding = PaddingValues(horizontal = 58.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     itemsIndexed(seasons) { _, s ->
                         PillButton("Season $s", { season = s }, primary = s == season)
                     }
@@ -82,7 +82,7 @@ fun PlayerEpisodes(model: AppModel, hash: String, currentFileId: Int, onPick: (T
                 Text(if (torrent == null || model.details[hash] == null) "Loading episodes…" else "No episodes",
                     color = Color(0xB3FFFFFF), modifier = Modifier.padding(start = 58.dp))
             } else {
-                LazyRow(state = list, contentPadding = PaddingValues(horizontal = 58.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                LazyRow(Modifier.keepsSidewaysFocus(), state = list, contentPadding = PaddingValues(horizontal = 58.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                     itemsIndexed(episodes, key = { _, e -> e.first.id }) { i, (file, number) ->
                         val ep = info?.let { model.tmdbEpisode(it, number.season, number.episode) }
                         Column(Modifier.width(232.dp)) {

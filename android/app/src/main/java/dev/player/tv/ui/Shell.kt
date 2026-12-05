@@ -1,5 +1,8 @@
 package dev.player.tv.ui
 
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -84,11 +87,25 @@ object Glyphs {
     val Tv = glyph("Tv", "M21,3H3c-1.1,0 -2,0.9 -2,2v12c0,1.1 0.9,2 2,2h5v2h8v-2h5c1.1,0 1.99,-0.9 1.99,-2L23,5c0,-1.1 -0.9,-2 -2,-2zM21,17H3V5h18v12z")
     val Movie = glyph("Movie", "M18,4l2,4h-3l-2,-4h-2l2,4h-3l-2,-4H8l2,4H7L5,4H4c-1.1,0 -1.99,0.9 -1.99,2L2,18c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V4h-4z")
 
+    /** Material's Folder, Storage and Computer: the Files section's folders, drives and shares. */
+    val Folder = glyph("Folder", "M10,4H4c-1.1,0 -1.99,0.9 -1.99,2L2,18c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V8c0,-1.1 -0.9,-2 -2,-2h-8l-2,-2z")
+    val Storage = glyph("Storage", "M2,20h20v-4H2v4zM4,17h2v2H4v-2zM2,4v4h20V4H2zM6,7H4V5h2v2zM2,14h20v-4H2v4zM4,11h2v2H4v-2z")
+    val Computer = glyph("Computer", "M20,18c1.1,0 1.99,-0.9 1.99,-2L22,6c0,-1.1 -0.9,-2 -2,-2H4c-1.1,0 -2,0.9 -2,2v10c0,1.1 0.9,2 2,2H0v2h24v-2h-4zM4,6h16v10H4V6z")
+
     /** Material's Replay: start over. */
     val Replay = glyph("Replay", "M12,5V1L7,6l5,5V7c3.31,0 6,2.69 6,6s-2.69,6 -6,6 -6,-2.69 -6,-6H4c0,4.42 3.58,8 8,8s8,-3.58 8,-8 -3.58,-8 -8,-8z")
 
     /** Three dots: more about this title. */
     val More = glyph("More", "M6,10.25a1.75,1.75 0,1 0,0 3.5a1.75,1.75 0,1 0,0 -3.5zM12,10.25a1.75,1.75 0,1 0,0 3.5a1.75,1.75 0,1 0,0 -3.5zM18,10.25a1.75,1.75 0,1 0,0 3.5a1.75,1.75 0,1 0,0 -3.5z")
+
+    // The player's (Material's paths).
+    val Subtitles = glyph("Subtitles", "M20,4H4c-1.1,0 -2,0.9 -2,2v12c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V6c0,-1.1 -0.9,-2 -2,-2zM4,12h4v2H4v-2zM14,18H4v-2h10v2zM20,18h-4v-2h4v2zM20,14H10v-2h10v2z")
+    val Audio = glyph("Audio", "M7,18h2V6H7v12zM11,22h2V2h-2v20zM3,14h2v-4H3v4zM15,18h2V6h-2v12zM19,10v4h2v-4h-2z")
+    val Speed = glyph("Speed", "M20.38,8.57l-1.23,1.85a8,8 0,0 1,-0.22 7.58H5.07A8,8 0,0 1,15.58 6.85l1.85,-1.23A10,10 0,0 0,3.35 19a2,2 0,0 0,1.72 1h13.85a2,2 0,0 0,1.74 -1,10 10,0 0,0 -0.27,-10.44zM10.59,15.41a2,2 0,0 0,2.83 0l5.66,-8.49 -8.49,5.66a2,2 0,0 0,0 2.83z")
+    val Pause = glyph("Pause", "M6,19h4V5H6v14zM14,5v14h4V5h-4z")
+    val Play = glyph("Play", "M8,5v14l11,-7z")
+    val FastForward = glyph("FastForward", "M4,18l8.5,-6L4,6v12zM13,6v12l8.5,-6L13,6z")
+    val FastRewind = glyph("FastRewind", "M11,18V6l-8.5,6 8.5,6zM11.5,12l8.5,6V6l-8.5,6z")
 
     private fun glyph(name: String, path: String) =
         ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).addPath(addPathNodes(path), fill = SolidColor(Color.Black)).build()
@@ -100,6 +117,7 @@ enum class Tab(val label: String, val icon: ImageVector) {
     Home("Home", Icons.Filled.Home),
     Shows("Shows", Glyphs.Tv),
     Movies("Movies", Glyphs.Movie),
+    Files("Files", Glyphs.Folder),
     Settings("Settings", Icons.Filled.Settings),
 }
 
@@ -211,8 +229,10 @@ private fun TabShell(
     val pageFocus = remember { FocusRequester() }
     val pages = rememberSaveableStateHolder()
 
-    // Back on a page opens the menu, as in the TV app; Back again (menu open) leaves the app.
-    BackHandler(enabled = active && !menuOpen) { menuOpen = true }
+    // As in the TV app: Back on a page opens the menu, Back in the menu goes to Home, and Back on
+    // Home (menu open or not) leaves the app, as this handler is off there.
+    BackHandler(enabled = active && tab != Tab.Home) { if (!menuOpen) menuOpen = true else onTab(Tab.Home) }
+    val focusManager = LocalFocusManager.current
     LaunchedEffect(menuOpen) {
         if (!menuOpen && active) {
             withFrameNanos { }
@@ -230,12 +250,26 @@ private fun TabShell(
                 .focusRequester(pageFocus)
                 .focusProperties { enter = { if (menuOpen) FocusRequester.Cancel else FocusRequester.Default } }
                 .focusRestorer()
+                // Left with nothing further left, or Up from the top row: the menu. (Rows keep
+                // Left in themselves, so this is the start of a row; the hero steps instead.)
+                .onKeyEvent { e ->
+                    if (e.type != KeyEventType.KeyDown || menuOpen || !active) return@onKeyEvent false
+                    val dir = when (e.key) {
+                        Key.DirectionLeft -> FocusDirection.Left
+                        Key.DirectionUp -> FocusDirection.Up
+                        else -> return@onKeyEvent false
+                    }
+                    // Held down, it runs to the start of the row and stops there.
+                    if (!focusManager.moveFocus(dir) && e.nativeKeyEvent.repeatCount == 0) menuOpen = true
+                    true
+                }
         ) {
             pages.SaveableStateProvider(tab.name) {
                 when (tab) {
                     Tab.Home -> HomePage(model, active && !menuOpen, nav, open, onPlay, onTab)
                     Tab.Shows -> LibraryGrid("Shows", model.shows, model, nav, open, "Shows from TorrServer appear here.")
                     Tab.Movies -> LibraryGrid("Movies", model.movies, model, nav, open, "Movies from TorrServer appear here.")
+                    Tab.Files -> FilesPage(model, active && !menuOpen, nav, onPlay)
                     Tab.Search -> SearchPage(model, nav, open)
                     Tab.Settings -> SettingsScreen(model, nav)
                 }
@@ -276,7 +310,8 @@ private fun Menu(model: AppModel, current: Tab, onSelect: (Tab) -> Unit, onClose
             value = System.currentTimeMillis()
         }
     }
-    LaunchedEffect(Unit) {
+    // On the section shown, and on Home when Back goes there.
+    LaunchedEffect(current) {
         withFrameNanos { }
         runCatching { currentItem.requestFocus() }
     }
