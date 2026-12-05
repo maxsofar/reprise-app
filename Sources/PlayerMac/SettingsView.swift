@@ -48,7 +48,8 @@ struct SettingsView: View {
                 Picker("Sync with", selection: Binding(get: { syncKind }, set: { choose($0) })) {
                     Text("Off").tag(SyncKind.off)
                     Text("Sync server").tag(SyncKind.server)
-                    Text("WebDAV folder").tag(SyncKind.folder)
+                    Text("Google Drive").tag(SyncKind.drive)
+                    Text("WebDAV").tag(SyncKind.folder)
                 }
                 .pickerStyle(.segmented)
                 switch syncKind {
@@ -62,6 +63,8 @@ struct SettingsView: View {
                     TextField("Folder", text: $folderAddress, prompt: Text("https://cloud.example.com/remote.php/dav/files/me/Player"))
                     TextField("User name", text: $folderUser)
                     SecureField("Password", text: $folderPassword, prompt: Text("unchanged if left empty"))
+                case .drive:
+                    DriveSyncRows()
                 }
             } header: {
                 Text("Progress sync")
@@ -69,17 +72,20 @@ struct SettingsView: View {
                 Group {
                     switch syncKind {
                     case .off:
-                        Text("Progress stays on this Mac. To share it with your other devices, choose a sync server or a folder in your cloud storage.")
+                        Text("Progress stays on this Mac. To share it with your other devices, choose Google Drive, a sync server, or a folder in your cloud storage.")
                     case .server:
                         Text("The player-sync service from this project's sync-server folder. Port 8095 is assumed when none is given.")
                     case .folder:
                         Text("A folder in your own cloud storage, over WebDAV: Nextcloud, ownCloud, Yandex Disk, Koofr, a NAS. It's made if it isn't there, and each device keeps one small file in it. Use an app password where the service offers them. Other devices' changes show up within a minute or so.")
+                    case .drive:
+                        Text(DriveSyncRows.footer)
                     }
                 }
                 .foregroundStyle(.secondary)
             }
 
-            if syncKind != .off {
+            // Google Drive has its own buttons.
+            if syncKind == .server || syncKind == .folder {
                 HStack {
                     switch syncTest {
                     case .testing: ProgressView().controlSize(.small)

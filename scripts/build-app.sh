@@ -64,6 +64,12 @@ TMDB="${TMDB_TOKEN:-$(sed -n 's/^tmdb\.token=//p' "$ROOT/android/local.propertie
 if [ -n "$TMDB" ]; then
     /usr/libexec/PlistBuddy -c "Add :TMDBToken string $TMDB" "$APP/Contents/Info.plist"
 fi
+# The Google OAuth client for Drive sync (see sync-server/README.md), from the same file.
+GID="${GOOGLE_CLIENT_ID:-$(sed -n 's/^google\.clientId=//p' "$ROOT/android/local.properties" 2>/dev/null | head -1)}"
+GSECRET="${GOOGLE_CLIENT_SECRET:-$(sed -n 's/^google\.clientSecret=//p' "$ROOT/android/local.properties" 2>/dev/null | head -1)}"
+if [ -n "$GID" ]; then
+    /usr/libexec/PlistBuddy -c "Add :GoogleClientID string $GID" -c "Add :GoogleClientSecret string $GSECRET" "$APP/Contents/Info.plist"
+fi
 
 codesign --force --sign - "$APP" >/dev/null
 echo "Built $APP"

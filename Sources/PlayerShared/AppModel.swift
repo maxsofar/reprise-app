@@ -52,6 +52,14 @@ public final class AppModel {
     public private(set) var folderAddress: String
     public private(set) var folderUser: String
     private var folderPassword: String
+    /// Google sign-in for Drive sync, with the OAuth client this app was built with (none: Drive isn't offered).
+    public let googleSignIn = GoogleSignIn(
+        clientID: Bundle.main.object(forInfoDictionaryKey: "GoogleClientID") as? String ?? "",
+        clientSecret: Bundle.main.object(forInfoDictionaryKey: "GoogleClientSecret") as? String ?? "")
+    /// The Google account progress syncs through, when signed in; empty if Google didn't say.
+    public private(set) var driveEmail: String
+    private var driveRefresh: String
+    public var driveSignedIn: Bool { !driveRefresh.isEmpty }
     public private(set) var syncState: SyncState = .off
     public let deviceID: String
     public let deviceName: String
@@ -77,6 +85,8 @@ public final class AppModel {
         folderAddress = defaults.string(forKey: "folderAddress") ?? ""
         folderUser = defaults.string(forKey: "folderUser") ?? ""
         folderPassword = Keychain.password(account: "folder", service: Keychain.syncFolder) ?? ""
+        driveEmail = defaults.string(forKey: "driveEmail") ?? ""
+        driveRefresh = Keychain.password(account: "refresh", service: Keychain.googleDrive) ?? ""
         let savedKind = defaults.string(forKey: "syncKind").flatMap(SyncKind.init(rawValue:))
         syncKind = savedKind ?? (savedSyncAddress.isEmpty ? .off : .server)
         audioLanguage = defaults.string(forKey: "audioLanguage")
@@ -103,7 +113,14 @@ public final class AppModel {
         case .off: nil
         case .server: syncConfig.map { SyncClient(config: $0) }
         case .folder: folderConfig.map { WebDavTransport(config: $0, deviceID: deviceID, deviceName: deviceName) }
+        case .drive: driveTransport(refreshToken: driveRefresh, email: driveEmail)
         }
+    }
+
+    private func driveTransport(refreshToken: String, email: String) -> FolderSyncTransport? {
+        guard !refreshToken.isEmpty, googleSignIn.configured else { return nil }
+        return FolderSyncTransport(signIn: googleSignIn, refreshToken: refreshToken, account: email.isEmpty ? "account" : email,
+                                   deviceID: deviceID, deviceName: deviceName)
     }
 
     public var syncOn: Bool { syncTransport != nil }
@@ -153,6 +170,36 @@ public final class AppModel {
         defaults.set(name, forKey: "folderUser")
         Keychain.setPassword(password, account: "folder", service: Keychain.syncFolder)
         await apply(trimmed.isEmpty ? .off : .folder)
+    }
+
+    /// Waits for the viewer to enter `code` at Google, checks the Drive folder can be read, and
+    /// syncs through it.
+    public func finishDriveSignIn(_ code: GoogleSignIn.DeviceCode) async throws {
+        let account = try await googleSignIn.finish(code)
+        try await driveTransport(refreshToken: account.refreshToken, email: account.email ?? "")?.check()
+        let previous = driveRefresh
+        driveRefresh = account.refreshToken
+        driveEmail = account.email ?? ""
+        Keychain.setPassword(driveRefresh, account: "refresh", service: Keychain.googleDrive)
+        defaults.set(driveEmail, forKey: "driveEmail")
+        if !previous.isEmpty, previous != driveRefresh { await googleSignIn.revoke(previous) }
+        await apply(.drive)
+    }
+
+    /// Syncs through Google Drive again, signed in as before.
+    public func useDrive() async {
+        await apply(.drive)
+    }
+
+    /// Forgets the Google account here and at Google; sync turns off if it went through Drive.
+    public func signOutOfDrive() async {
+        let token = driveRefresh
+        driveRefresh = ""
+        driveEmail = ""
+        Keychain.setPassword("", account: "refresh", service: Keychain.googleDrive)
+        defaults.removeObject(forKey: "driveEmail")
+        if syncKind == .drive { await apply(.off) }
+        await googleSignIn.revoke(token)
     }
 
     /// Keeps progress on this device only; the server's and the folder's settings stay, to turn back on.
@@ -383,5 +430,5 @@ public final class AppModel {
 
 /// How progress syncs between devices.
 public enum SyncKind: String, Sendable, CaseIterable {
-    case off, server, folder
+    case off, server, folder, drive
 }

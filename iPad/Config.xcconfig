@@ -2,4 +2,7 @@
 // which is out of git: scripts/secrets.sh writes it from android/local.properties' tmdb.token.
 // Without it the app builds the same and just doesn't look files up.
 TMDB_TOKEN =
+// The Google OAuth client for Drive sync, also from Secrets.xcconfig. Without it Drive isn't offered.
+GOOGLE_CLIENT_ID =
+GOOGLE_CLIENT_SECRET =
 #include? "Secrets.xcconfig"

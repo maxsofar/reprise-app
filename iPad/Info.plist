@@ -33,5 +33,9 @@
 	</array>
 	<key>TMDBToken</key>
 	<string>$(TMDB_TOKEN)</string>
+	<key>GoogleClientID</key>
+	<string>$(GOOGLE_CLIENT_ID)</string>
+	<key>GoogleClientSecret</key>
+	<string>$(GOOGLE_CLIENT_SECRET)</string>
 </dict>
 </plist>
