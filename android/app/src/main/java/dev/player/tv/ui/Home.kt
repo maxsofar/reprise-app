@@ -193,18 +193,20 @@ fun HomePage(
                     .graphicsLayer { translationY = -glider.offset.coerceIn(0f, glider.end).roundToInt().toFloat() }
                     .drawWithContent {
                         val o = glider.offset.coerceIn(0f, glider.end).roundToInt().toFloat()
-                        val t = (o / firstStop).coerceIn(0f, 1f)
-                        // The foot, on screen: from the bottom edge to above the first row, then with the page.
-                        val foot = if (o < firstStop) lerp(size.height, heroPx - firstStop, t) else heroPx - o
+                        // How far the foot has let go of the screen's bottom edge: at rest the picture
+                        // fills the screen behind the rows; early in the glide down its foot joins the
+                        // banner's (just above the first row) and from then on moves with the page, so
+                        // picture, foot and rows travel as one and stop together.
+                        val joined = (o / (firstStop * 0.25f)).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
+                        val foot = lerp(size.height, heroPx - o, joined)
                         // In the artwork's own place, which moves up by o; on a whole pixel, or the
                         // last row of the picture is cut at a different fraction each frame and flickers.
                         val edge = (foot + o).roundToInt().toFloat()
                         if (edge <= 0f) return@drawWithContent
                         clipRect(bottom = edge) { this@drawWithContent.drawContent() }
-                        // Softly into the page: a long fade over the whole screen, a short one at the banner's foot.
-                        // At rest the picture fades into the page at the screen's foot; going down, the
-                        // fade shrinks away and the picture ends in a sharp line, as in the TV app.
-                        val fade = lerp(size.height * 0.3f, 0f, t).roundToInt().toFloat()
+                        // At rest the picture fades into the page at the screen's foot; the fade goes
+                        // as the foot joins the banner's, which then ends in a sharp line, as in the TV app.
+                        val fade = lerp(size.height * 0.3f, 0f, joined).roundToInt().toFloat()
                         if (fade >= 1f) drawRect(
                             Brush.verticalGradient(0f to Color.Transparent, 1f to AppColors.background, startY = edge - fade, endY = edge),
                             topLeft = Offset(0f, edge - fade),
