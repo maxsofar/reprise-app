@@ -153,7 +153,8 @@ fun NavPill(label: String, icon: ImageVector, onOpenMenu: () -> Unit, modifier: 
         modifier = modifier,
         shape = ClickableSurfaceDefaults.shape(shape = pill),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = AppColors.glass,
+            // Grey glass, as in the TV app: lighter than the page, darker than a bright picture.
+            containerColor = Color(0x8C3A3D44),
             contentColor = Color.White,
             focusedContainerColor = Color.White,
             focusedContentColor = Color.Black,
@@ -184,7 +185,7 @@ fun Chip(text: String) {
         color = Color.White,
         modifier = Modifier
             .clip(RoundedCornerShape(7.dp))
-            .background(Color(0x40FFFFFF))
+            .background(Color(0x66202226))
             .border(BorderStroke(1.dp, Color(0x40FFFFFF)), RoundedCornerShape(7.dp))
             .padding(horizontal = 8.dp, vertical = 3.dp),
     )
@@ -218,7 +219,7 @@ fun MetaLine(info: TitleInfo, badges: List<String>, extras: TmdbExtras? = null) 
                 info.rating?.let { "★ %.1f".format(it) },
             )
         // The words give way (ellipsis) before the badges do.
-        Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
+        Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodyMedium.copy(shadow = WordShadow), fontWeight = FontWeight.SemiBold,
             color = Color(0xE6FFFFFF), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
         extras?.ageRating?.let { QualityBadge(it) }
         badges.forEach { QualityBadge(it) }
@@ -242,6 +243,23 @@ fun Modifier.artworkScrim(bottomFrom: Float = 0.55f): Modifier = this
             1f to AppColors.background,
         )
     )
+
+/**
+ * The Home banner's shade, faint like the TV app's: a little darker toward the lower left, behind
+ * the words, and the picture left as it is elsewhere.
+ */
+fun Modifier.heroScrim(): Modifier = this
+    .background(
+        Brush.horizontalGradient(
+            0f to Color(0x59000000),
+            0.25f to Color(0x33000000),
+            0.55f to Color.Transparent,
+        )
+    )
+    .background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color(0x33000000)))
+
+/** Keeps words readable on a bright picture with no shade behind them. */
+val WordShadow = androidx.compose.ui.graphics.Shadow(Color(0x99000000), androidx.compose.ui.geometry.Offset(0f, 1f), blurRadius = 6f)
 
 /** Eased, unhurried scrolling for every page and row (the system's is a quick jump). */
 /**

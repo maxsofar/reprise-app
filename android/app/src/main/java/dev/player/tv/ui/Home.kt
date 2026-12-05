@@ -74,6 +74,7 @@ import androidx.tv.material3.Text
 import dev.player.tv.AppModel
 import dev.player.tv.PlayRequest
 import dev.player.tv.carousel
+import dev.player.tv.data.heroBackdropUrl
 import dev.player.tv.data.Torrent
 import dev.player.tv.data.UpNextItem
 import dev.player.tv.data.cardBackdropUrl
@@ -85,6 +86,7 @@ import dev.player.tv.shows
 import dev.player.tv.upNext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /**
  * Home, like the TV app's: a full-screen carousel of what you're watching and what's new, with
@@ -130,7 +132,9 @@ fun HomePage(
     }
     val focusManager = LocalFocusManager.current
 
-    val heroHeight = LocalConfiguration.current.screenHeightDp.dp - 116.dp
+    // The banner reaches nearly to the foot of the screen, as in the TV app: only the first row's
+    // title and the top of its cards show beneath it.
+    val heroHeight = LocalConfiguration.current.screenHeightDp.dp - 94.dp
     val heroPx = with(density) { heroHeight.toPx() }
     val rowTop = with(density) { 18.dp.toPx() }
     // The first row, coming down from the banner, stops a third of the way down, under the
@@ -138,7 +142,7 @@ fun HomePage(
     val firstRowTop = LocalConfiguration.current.screenHeightDp * 0.38f * density.density
     // Where the page stops when the first row comes up under the banner.
     val firstStop = heroPx + with(density) { 8.dp.toPx() } - firstRowTop
-    val shortFade = with(density) { 56.dp.toPx() }
+    val dotsLift = with(density) { 22.dp.toPx() }
 
     // Land on Play as the library loads (the banner can arrive, or its button change, after the
     // system has focused something else), until the viewer moves; after that only if focus is
@@ -164,7 +168,7 @@ fun HomePage(
         if (glider.offset < 40) advance()
     }
     LaunchedEffect(index, features) {
-        if (features.isNotEmpty()) ImageLoader.prefetch(context, features[(index + 1) % features.size].info.backdropUrl)
+        if (features.isNotEmpty()) ImageLoader.prefetch(context, features[(index + 1) % features.size].info.heroBackdropUrl)
     }
 
     Box(
@@ -180,22 +184,28 @@ fun HomePage(
         // the plain page colour; further down, it goes up with the page.
         if (current != null) {
             Crossfade(
-                targetState = current.info.backdropUrl ?: current.info.posterUrl,
+                targetState = current.info.heroBackdropUrl ?: current.info.posterUrl,
                 animationSpec = tween(700),
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer { translationY = -glider.offset.coerceIn(0f, glider.end) }
+                    // Whole pixels only: a large photo moved by fractions is resampled every frame and
+                    // shimmers as the glide slows down (the rows, mostly flat colour, don't show it).
+                    .graphicsLayer { translationY = -glider.offset.coerceIn(0f, glider.end).roundToInt().toFloat() }
                     .drawWithContent {
-                        val o = glider.offset.coerceIn(0f, glider.end)
+                        val o = glider.offset.coerceIn(0f, glider.end).roundToInt().toFloat()
                         val t = (o / firstStop).coerceIn(0f, 1f)
                         // The foot, on screen: from the bottom edge to above the first row, then with the page.
                         val foot = if (o < firstStop) lerp(size.height, heroPx - firstStop, t) else heroPx - o
-                        val edge = foot + o // in the artwork's own place, which moves up by o
+                        // In the artwork's own place, which moves up by o; on a whole pixel, or the
+                        // last row of the picture is cut at a different fraction each frame and flickers.
+                        val edge = (foot + o).roundToInt().toFloat()
                         if (edge <= 0f) return@drawWithContent
                         clipRect(bottom = edge) { this@drawWithContent.drawContent() }
                         // Softly into the page: a long fade over the whole screen, a short one at the banner's foot.
-                        val fade = lerp(size.height * 0.45f, shortFade, t)
-                        drawRect(
+                        // At rest the picture fades into the page at the screen's foot; going down, the
+                        // fade shrinks away and the picture ends in a sharp line, as in the TV app.
+                        val fade = lerp(size.height * 0.3f, 0f, t).roundToInt().toFloat()
+                        if (fade >= 1f) drawRect(
                             Brush.verticalGradient(0f to Color.Transparent, 1f to AppColors.background, startY = edge - fade, endY = edge),
                             topLeft = Offset(0f, edge - fade),
                             size = Size(size.width, fade),
@@ -203,10 +213,14 @@ fun HomePage(
                     },
                 label = "banner",
             ) { url ->
-                Box(Modifier.fillMaxSize()) {
+                // Drawn once into its own layer and then only moved: the picture and its shading
+                // would otherwise be painted again each frame of a glide, more than this TV's
+                // graphics keep up with (frames get dropped, and the picture judders).
+                Box(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
                     RemoteImage(url, Modifier.matchParentSize(), placeholder = Color.Transparent)
-                    // Darkened behind the words; the foot's fade is drawn above, where the foot is.
-                    Box(Modifier.matchParentSize().artworkScrim(bottomFrom = 1f))
+                    // A faint shade behind the words, as in the TV app (they carry a soft shadow
+                    // too); the foot's fade is drawn above, where the foot is.
+                    Box(Modifier.matchParentSize().heroScrim())
                 }
             }
         }
@@ -234,7 +248,10 @@ fun HomePage(
                             onStep = ::step,
                             modifier = Modifier.align(Alignment.BottomStart))
                         if (features.size > 1) {
-                            PageDots(features.size, index, Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp))
+                            // Going down to the rows they rise off the banner's foot, so some picture stays under
+                            // them, as in the TV app (at rest they sit just above the rows).
+                            PageDots(features.size, index, Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp)
+                                .graphicsLayer { translationY = -dotsLift * (glider.offset / firstStop).coerceIn(0f, 1f) })
                         }
                     } else {
                         EmptyHome(model, playFocus, onTab, Modifier.align(Alignment.CenterStart))
@@ -332,10 +349,10 @@ private fun Banner(
         TitleArt(info.title, model.extras(info)?.logo)
         MetaLine(info, model.qualityBadges(torrent), model.extras(info))
         action?.detail?.let {
-            Text(it, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Color.White)
+            Text(it, style = MaterialTheme.typography.bodyMedium.copy(shadow = WordShadow), fontWeight = FontWeight.SemiBold, color = Color.White)
         }
         info.overview?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = Color(0xCCFFFFFF), maxLines = 3,
+            Text(it, style = MaterialTheme.typography.bodySmall.copy(shadow = WordShadow), color = Color(0xE6FFFFFF), maxLines = 3,
                 overflow = TextOverflow.Ellipsis)
         }
         // Left past the first button, or right past the arrow, turns the carousel; so does the arrow.

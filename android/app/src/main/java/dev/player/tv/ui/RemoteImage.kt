@@ -64,10 +64,16 @@ object ImageLoader {
      * would cost a frame or two each and make the glide stutter.
      */
     private fun decode(bytes: ByteArray, keepAlpha: Boolean): Bitmap? {
-        val hardware = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.HARDWARE }
+        // A 4K original is halved (by whole steps, which stay sharp) to about the screen's width:
+        // the UI draws at 1920, and a full-size one would take a quarter of the memory cache.
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) >= 1920) sample *= 2
+        val hardware = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.HARDWARE; inSampleSize = sample }
         runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, hardware) }.getOrNull()?.let { return it }
         // Artwork has no transparency: half the memory, which the 32-bit TVs feel. Logos do.
-        val plain = BitmapFactory.Options().apply { inPreferredConfig = if (keepAlpha) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565 }
+        val plain = BitmapFactory.Options().apply { inPreferredConfig = if (keepAlpha) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565; inSampleSize = sample }
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, plain)?.also { it.prepareToDraw() }
     }
 

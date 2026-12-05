@@ -71,6 +71,12 @@ val Torrent.isShow: Boolean
 /** Backdrop at card size: TMDB serves w780 as well as w1280. */
 val TitleInfo.cardBackdropUrl: String? get() = backdropUrl?.replace("/w1280/", "/w780/")
 
+/**
+ * Backdrop for the whole screen: TMDB's largest (w1280 stretched to the screen looks soft), which
+ * the loader brings down to about the screen's width.
+ */
+val TitleInfo.heroBackdropUrl: String? get() = backdropUrl?.replace("/w1280/", "/original/")
+
 /** Where a file stands for the viewer. */
 sealed interface WatchState {
     data object Unwatched : WatchState
