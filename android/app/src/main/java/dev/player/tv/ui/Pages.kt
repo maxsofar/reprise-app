@@ -1,5 +1,9 @@
 package dev.player.tv.ui
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import dev.player.tv.data.TmdbTitle
+import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -74,17 +78,56 @@ fun LibraryGrid(title: String, torrents: List<Torrent>, model: AppModel, nav: Na
     }
 }
 
-/** Search as you type, with the TV's own keyboard; the library's newest titles until then. */
+/**
+ * Search as you type, with the TV's own keyboard; the library's newest titles until then. Under
+ * what the library has, TMDB's films and shows by that name that it doesn't, to find in Lampa.
+ */
 @Composable
 fun SearchPage(model: AppModel, nav: NavSlot, onOpen: OpenTitle) {
     var query by rememberSaveable { mutableStateOf("") }
-    val words = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
-    val results = if (words.isEmpty()) model.torrents else model.torrents.filter { t ->
-        val haystack = listOfNotNull(t.info.title, t.info.originalTitle, t.title).joinToString(" ").lowercase()
-        words.all { it in haystack }
+    val q = query.trim()
+    val words = q.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    var found by remember { mutableStateOf<Pair<String, List<TmdbTitle>>?>(null) }
+    var searchFailed by remember { mutableStateOf(false) }
+    var sheet by remember { mutableStateOf<TmdbTitle?>(null) }
+    // Asked once typing pauses, not on every letter; a newer query cancels an older one's request.
+    LaunchedEffect(q) {
+        searchFailed = false
+        if (q.length < 2) { found = null; return@LaunchedEffect }
+        delay(450)
+        try {
+            found = q to model.searchTmdb(q)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("Tmdb", "search failed: $e")
+            searchFailed = true
+        }
     }
+    val tmdbHits = found?.takeIf { it.first == q }?.second.orEmpty()
 
-    PosterGrid(results, model, onOpen) {
+    val results = if (words.isEmpty()) model.torrents else {
+        val byName = model.torrents.filter { t ->
+            val haystack = listOfNotNull(t.info.title, t.info.originalTitle, t.title).joinToString(" ").lowercase()
+            words.all { it in haystack }
+        }
+        // Titles in the library TMDB found by another name (its English one, say) count too.
+        val byTmdb = tmdbHits.mapNotNull { model.torrentFor(it.id, it.isSeries) }
+        (byName + byTmdb).distinctBy { it.hash }
+    }
+    val elsewhere = if (words.isEmpty()) emptyList() else tmdbHits.filter { model.torrentFor(it.id, it.isSeries) == null }
+
+    PosterGrid(results, model, onOpen, more = {
+        if (elsewhere.isNotEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }, key = "elsewhere") {
+                Text("Not in Your Library", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = 18.dp))
+            }
+            items(elsewhere, key = { (if (it.isSeries) "tv" else "movie") + it.id }) { t ->
+                TmdbPosterTile(t) { sheet = t }
+            }
+        }
+    }) {
         Column {
             nav(Modifier.padding(top = 24.dp).offset(x = 34.dp - Gutter))
             Spacer(Modifier.height(14.dp))
@@ -93,19 +136,33 @@ fun SearchPage(model: AppModel, nav: NavSlot, onOpen: OpenTitle) {
             Text(
                 when {
                     words.isEmpty() -> "Browse"
-                    results.isEmpty() -> "Nothing matches “${query.trim()}”"
-                    else -> "Results"
+                    results.isNotEmpty() -> "In Your Library"
+                    elsewhere.isNotEmpty() -> "Nothing in your library matches “$q”"
+                    searchFailed -> "Nothing in your library matches “$q”, and TMDB couldn't be reached"
+                    else -> "Nothing matches “$q”"
                 },
                 style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(top = 18.dp),
             )
         }
     }
+    sheet?.let { t ->
+        RelatedSheet(model, t, onDismiss = { sheet = null }, onAdded = { hash ->
+            sheet = null
+            model.torrent(hash)?.let { onOpen(it, emptyList()) }
+        })
+    }
 }
 
-/** Posters in a grid under a header that scrolls with them. */
+/** Posters in a grid under a header that scrolls with them; [more] adds items after them. */
 @Composable
-private fun PosterGrid(torrents: List<Torrent>, model: AppModel, onOpen: OpenTitle, header: @Composable () -> Unit) {
+private fun PosterGrid(
+    torrents: List<Torrent>,
+    model: AppModel,
+    onOpen: OpenTitle,
+    more: LazyGridScope.() -> Unit = {},
+    header: @Composable () -> Unit,
+) {
     CalmScrolling(lead = 40.dp) {
         LazyVerticalGrid(
             columns = GridCells.Adaptive(120.dp),
@@ -118,6 +175,7 @@ private fun PosterGrid(torrents: List<Torrent>, model: AppModel, onOpen: OpenTit
             items(torrents, key = { it.hash }) { torrent ->
                 PosterTile(torrent.info, posterLabel(model, torrent), onClick = { onOpen(torrent, torrents) }, width = null)
             }
+            more()
         }
     }
 }

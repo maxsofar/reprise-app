@@ -15,6 +15,21 @@ class ReleaseTest {
         assertEquals(EpisodeNumber(1, 2), Release.episodeNumber("The.White.Lotus.S01E02.2160p.mkv"))
         assertEquals(EpisodeNumber(3, 10), Release.episodeNumber("Show 3x10 Name.mkv"))
         assertNull(Release.episodeNumber("Movie.2021.1080p.mkv"))
+    }
+
+    @Test fun seasonFromFolder() {
+        val root = "Ханна Монтана/Ханна Монтана 1-4 сезоны"
+        assertEquals(EpisodeNumber(2, 4), Release.episodeNumber("$root/Hannah Montana season 2/Серия 04.avi"))
+        assertEquals(EpisodeNumber(3, 4), Release.episodeNumber("$root/Hannah Montana season 3/s3e04.avi"))
+        assertEquals(EpisodeNumber(1, 1), Release.episodeNumber("$root/Hannah Montana season 1/Hannah.Montana.1x01.Rus.Eng.HR.DVDrip.avi"))
+        assertEquals(EpisodeNumber(4, 4), Release.episodeNumber("$root/Hannah Montana season 4/Hannah.Montana.4x04.WEB-DLRip.Rus.Eng.avi"))
+        assertEquals(EpisodeNumber(2, 7), Release.episodeNumber("Show/Сезон 2/07. Название.mkv"))
+        assertEquals(EpisodeNumber(1, 12), Release.episodeNumber("Show/S01/Episode 12.mkv"))
+        // No season anywhere, or nothing that numbers the episode: not an episode.
+        assertNull(Release.episodeNumber("Ханна Монтана/MTV Special HANNAH MONTANA.avi"))
+        assertNull(Release.episodeNumber("Show/Season 2/Making of.mkv"))
+        // 1080p and 2160p in a folder aren't seasons.
+        assertNull(Release.episodeNumber("Movie.2160p.BluRay/Movie.mkv"))
         assertTrue(EpisodeNumber(1, 10) > EpisodeNumber(1, 9))
         assertTrue(EpisodeNumber(2, 1) > EpisodeNumber(1, 9))
     }

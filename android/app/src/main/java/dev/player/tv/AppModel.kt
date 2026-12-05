@@ -16,6 +16,7 @@ import dev.player.tv.data.DiscoveredServer
 import dev.player.tv.data.MediaSource
 import dev.player.tv.data.TitleInfo
 import dev.player.tv.data.TmdbExtras
+import dev.player.tv.data.TmdbTitle
 import dev.player.tv.data.TmdbClient
 import dev.player.tv.data.TmdbEpisode
 import dev.player.tv.data.NextEpisode
@@ -31,6 +32,12 @@ import dev.player.tv.data.UpNext
 import dev.player.tv.data.UpNextItem
 import dev.player.tv.data.TorrServerConfig
 import dev.player.tv.data.TorrentFile
+import dev.player.tv.data.CatalogClient
+import dev.player.tv.data.CatalogEntry
+import dev.player.tv.data.CatalogEpisodes
+import dev.player.tv.data.CatalogLibraryClient
+import dev.player.tv.data.CatalogOption
+import dev.player.tv.data.CatalogSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.MainScope
@@ -263,23 +270,259 @@ class AppModel private constructor(context: Context) {
     }
 
     suspend fun refresh() {
-        val client = client ?: return
+        val client = client
         isRefreshing = true
         try {
-            if (serverVersion == null) serverVersion = runCatching { client.echo() }.getOrNull()
-            torrents = client.list().sortedByDescending { it.timestamp ?: 0 }
-            prefetchExtras(torrents.map { it.info })
-            errorMessage = null
+            refreshCatalog()
+            if (client != null) {
+                if (serverVersion == null) serverVersion = runCatching { client.echo() }.getOrNull()
+                serverTorrents = client.list()
+                errorMessage = null
+            }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             errorMessage = "Can't reach TorrServer: ${e.message ?: e.javaClass.simpleName}"
         } finally {
             isRefreshing = false
+            mergeLibrary()
         }
+        prefetchExtras(torrents.map { it.info })
         refreshContinueWatching()
     }
 
+    // The library is TorrServer's torrents and the catalog titles saved to it, newest first.
+
+    private var serverTorrents: List<Torrent> = emptyList()
+
+    private fun mergeLibrary() {
+        // An online version of a title TorrServer has too belongs to that torrent, not a card of its own.
+        val onServer = serverTorrents.mapNotNullTo(HashSet()) { t -> t.info.tmdbId?.let { it to t.info.isSeries } }
+        val catalog = catalogEntries.values
+            .filter { !it.deleted && (it.tmdbId to it.isSeries) !in onServer }
+            .map { it.torrent() }
+        torrents = (serverTorrents + catalog).sortedByDescending { it.timestamp ?: 0 }
+    }
+
+    // Online versions of library titles
+
+    /** The online version of [torrent]: itself for an online-only title, else the one saved for the same TMDB title. */
+    fun onlineFor(torrent: Torrent): CatalogEntry? {
+        catalogEntry(torrent.hash)?.let { return it }
+        val id = torrent.info.tmdbId ?: return null
+        return catalogEntries.values.firstOrNull { !it.deleted && it.tmdbId == id && it.isSeries == torrent.info.isSeries }
+    }
+
+    /** Torrents set to play online, by hash; kept on this device. */
+    private val playOnline = mutableStateMapOf<String, Boolean>().apply {
+        prefs.getStringSet("playOnline", emptySet())?.forEach { put(it, true) }
+    }
+
+    /** Whether [torrent] plays from its online version: always for an online-only title. */
+    fun usesOnline(torrent: Torrent): Boolean =
+        CatalogEntry.isCatalogHash(torrent.hash) || (playOnline[torrent.hash] == true && onlineFor(torrent) != null)
+
+    fun setUsesOnline(torrent: Torrent, online: Boolean) {
+        if (online) playOnline[torrent.hash] = true else playOnline.remove(torrent.hash)
+        prefs.edit().putStringSet("playOnline", playOnline.keys.toSet()).apply()
+    }
+
+    /** The TMDB title a library title is, for looking it up in the catalog. */
+    fun tmdbTitle(torrent: Torrent): TmdbTitle? {
+        val info = torrent.info
+        return TmdbTitle(
+            id = info.tmdbId ?: return null, title = info.title, isSeries = info.isSeries, year = info.year,
+            overview = info.overview, backdropUrl = info.backdropUrl, posterUrl = info.posterUrl,
+            originalTitle = info.originalTitle,
+        )
+    }
+
+    /**
+     * The online stream for one of a torrent's files: the same episode (by its season and episode
+     * numbers) from its online version, or the film. Progress stays under the torrent's file.
+     */
+    suspend fun onlineStream(torrent: Torrent, fileName: String, fileIndex: Int): CatalogStream {
+        val entry = onlineFor(torrent) ?: throw IllegalStateException("This title has no online version.")
+        if (entry.hash == torrent.hash) return catalogStream(entry.hash, fileIndex)
+        val id = if (!entry.isSeries) CatalogEpisodes.movieFile.id else {
+            // The file's whole path: some releases number the season only in a folder's name.
+            val path = files(torrent).firstOrNull { it.id == fileIndex }?.path ?: fileName
+            val n = dev.player.tv.data.Release.episodeNumber(path)
+                ?: throw IllegalStateException("Can't tell which episode this is, to find it online.")
+            CatalogEpisodes.fileId(n.season, n.episode)
+        }
+        return catalogStream(entry.hash, id)
+    }
+
+    // Catalog titles
+
+    /** Saved catalog titles by record key, removed ones included (so an older copy can't bring one back). */
+    private val catalogEntries = mutableStateMapOf<String, CatalogEntry>()
+
+    val catalogClient: CatalogClient? get() = syncConfig?.let(::CatalogClient)
+    private val catalogLibrary: CatalogLibraryClient? get() = syncConfig?.let(::CatalogLibraryClient)
+
+    /** An episode's (or a film's) catalog address, by title hash and file id. */
+    private val catalogRefs = HashMap<String, Map<Int, String>>()
+
+    private fun loadCatalogCache() {
+        val raw = prefs.getString("catalogLibrary", null) ?: return
+        runCatching {
+            val a = org.json.JSONArray(raw)
+            CatalogEntry.latest((0 until a.length()).mapNotNull { a.optJSONObject(it) }).forEach { (k, v) -> catalogEntries[k] = v }
+        }
+    }
+
+    private fun saveCatalogCache() {
+        val a = org.json.JSONArray()
+        catalogEntries.values.forEach { a.put(it.toJson()) }
+        prefs.edit().putString("catalogLibrary", a.toString()).apply()
+    }
+
+    private suspend fun refreshCatalog() {
+        if (catalogEntries.isEmpty()) loadCatalogCache()
+        val lib = catalogLibrary ?: return
+        val fresh = try { lib.all() } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            android.util.Log.w("Catalog", "library failed: $e")
+            return
+        }
+        fresh.forEach { (k, v) -> if ((catalogEntries[k]?.updatedAt ?: -1) <= v.updatedAt) catalogEntries[k] = v }
+        saveCatalogCache()
+    }
+
+    fun catalogEntry(hash: String): CatalogEntry? =
+        if (!CatalogEntry.isCatalogHash(hash)) null else catalogEntries.values.firstOrNull { it.hash == hash && !it.deleted }
+
+    /** The catalog's providers to look in for [title], as Lampa lists them. Throws when it can't be reached. */
+    suspend fun catalogSources(title: TmdbTitle): List<CatalogSource> {
+        val client = catalogClient ?: throw IllegalStateException("Set the sync server in Settings to watch online.")
+        return try {
+            client.sources(title.title, title.year, title.originalTitle, title.isSeries, title.id)
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            // A sync server from before providers: just its own, which is Rezka.
+            if ((e as? dev.player.tv.data.HttpException)?.code == 404) listOf(CatalogSource("rezka", "Rezka")) else throw e
+        }
+    }
+
+    /**
+     * What one provider ([source]; null: the server's own) has for [title]: its voices, to choose
+     * one to save. Throws when it can't be reached.
+     */
+    suspend fun catalogVoices(title: TmdbTitle, source: CatalogSource? = null): CatalogMatch {
+        val client = catalogClient ?: throw IllegalStateException("Set the sync server in Settings to watch online.")
+        val search = SearchRef(title.title, title.year, source?.id, title.originalTitle, title.isSeries)
+        var r = search.run(client)
+        // Where the answer came from: a show with one unnamed voice is saved by this, to find all its seasons again.
+        var address = search.encode()
+        if (r.kind == "list") {
+            // An ambiguous name: the one from the same year, else the first.
+            val pick = r.items.firstOrNull { it.year == title.year && it.title.contains(title.title, ignoreCase = true) }
+                ?: r.items.firstOrNull { it.year == title.year } ?: r.items.firstOrNull()
+                ?: return CatalogMatch(emptyList(), title.isSeries, r.message, source)
+            r = client.item(pick.ref)
+            address = pick.ref
+        }
+        return when (r.kind) {
+            "movie" -> CatalogMatch(r.variants.distinctBy { it.name }, isSeries = false, source = source)
+            "series" -> CatalogMatch(r.voices.ifEmpty {
+                // One voice, unnamed: the seasons are its own, and the address that listed them is its address.
+                if (r.seasons.isEmpty() && r.episodes.isEmpty()) emptyList()
+                else listOf(CatalogOption(address, OnlyVoice, true))
+            }, isSeries = true, source = source)
+            else -> CatalogMatch(emptyList(), title.isSeries, r.message, source)
+        }
+    }
+
+    /** Saves [title] with [voice] to the library; returns its hash, to open its page. */
+    suspend fun addToLibrary(title: TmdbTitle, voice: CatalogOption, isSeries: Boolean, source: CatalogSource? = null): String {
+        val lib = catalogLibrary ?: throw IllegalStateException("Set the sync server in Settings to watch online.")
+        val now = System.currentTimeMillis()
+        val entry = CatalogEntry(
+            tmdbId = title.id, isSeries = isSeries, title = title.title, year = title.year, overview = title.overview,
+            posterUrl = title.posterUrl, backdropUrl = title.backdropUrl, voice = voice.name, ref = voice.ref, addedAt = now,
+            source = source?.id, sourceName = source?.name, originalTitle = title.originalTitle,
+        )
+        lib.put(entry)
+        catalogEntries[entry.key] = entry
+        catalogRefs.remove(entry.hash)
+        details.remove(entry.hash)
+        saveCatalogCache()
+        mergeLibrary()
+        return entry.hash
+    }
+
+    /** Drops a torrent's online version (to choose another voice, say); the torrent plays from TorrServer again. */
+    suspend fun removeOnline(torrent: Torrent) {
+        val entry = onlineFor(torrent)?.takeIf { it.hash != torrent.hash } ?: return
+        try { removeCatalog(entry) } catch (e: Exception) { errorMessage = "Couldn't remove the online version: ${e.message}" }
+        setUsesOnline(torrent, false)
+    }
+
+    private suspend fun removeCatalog(entry: CatalogEntry) {
+        val gone = entry.copy(deleted = true, updatedAt = System.currentTimeMillis())
+        catalogLibrary?.put(gone)
+        catalogEntries[gone.key] = gone
+        details.remove(entry.hash)
+        saveCatalogCache()
+        mergeLibrary()
+    }
+
+    /** A catalog title's episodes, as files: one per episode of its voice, or the one film. */
+    private suspend fun loadCatalogFiles(entry: CatalogEntry) {
+        val client = catalogClient ?: return
+        val refs = HashMap<Int, String>()
+        if (!entry.isSeries) {
+            refs[CatalogEpisodes.movieFile.id] = entry.ref
+        } else {
+            val top = SearchRef.decode(entry.ref)?.run(client) ?: client.item(entry.ref)
+            fun take(episodes: List<CatalogOption>, season: Int?) = episodes.forEach { e ->
+                val s = e.season ?: season ?: 1
+                val n = e.episode ?: return@forEach
+                refs[CatalogEpisodes.fileId(s, n)] = e.ref
+            }
+            take(top.episodes, null)
+            for (season in top.seasons) {
+                val number = SeasonNumber.find(season.name)?.value?.toIntOrNull()
+                take(client.item(season.ref).episodes, number)
+            }
+        }
+        catalogRefs[entry.hash] = refs
+        val files = refs.keys.sorted().map { id ->
+            if (!entry.isSeries) CatalogEpisodes.movieFile else CatalogEpisodes.file(id / 1000, id % 1000)
+        }
+        details[entry.hash] = entry.torrent(files)
+    }
+
+    /** The stream to play for a catalog title's file, with the headers it needs. */
+    suspend fun catalogStream(hash: String, fileId: Int): CatalogStream {
+        val client = catalogClient ?: throw IllegalStateException("Set the sync server in Settings to watch online.")
+        val entry = catalogEntry(hash) ?: throw IllegalStateException("This title is no longer in the library.")
+        if (catalogRefs[hash] == null) loadCatalogFiles(entry)
+        val ref = catalogRefs[hash]?.get(fileId) ?: throw IllegalStateException("The catalog doesn't have this episode now.")
+        val r = client.item(ref)
+        val best = r.best ?: throw IllegalStateException(r.message ?: "The catalog has no stream for this now.")
+        val url = client.resolve(best.url)
+        // Our own server's address needs the token; a provider's own (Filmix's files) must not get it.
+        val ours = url.startsWith(client.config.baseUrl)
+        return CatalogStream(url, if (ours) client.headers else emptyMap(), best.isHls)
+    }
+
     suspend fun loadDetails(hash: String) {
+        catalogEntry(hash)?.let { entry ->
+            if (hash in loadingDetails) return
+            loadingDetails = loadingDetails + hash
+            scope.launch {
+                try {
+                    loadCatalogFiles(entry)
+                } catch (e: Exception) {
+                    if (e !is CancellationException) errorMessage = "Couldn't load episodes: ${e.message}"
+                } finally {
+                    loadingDetails = loadingDetails - hash
+                }
+            }.join()
+            return
+        }
         val client = client ?: return
         if (hash in loadingDetails) return
         loadingDetails = loadingDetails + hash
@@ -341,6 +584,9 @@ class AppModel private constructor(context: Context) {
         infos.forEach { info -> scope.launch { loadExtras(info) } }
     }
 
+    /** TMDB's films and shows for [query]; empty with no TMDB token. Throws when TMDB can't be reached. */
+    suspend fun searchTmdb(query: String): List<TmdbTitle> = tmdb?.search(query).orEmpty()
+
     private val tmdbSeasons = mutableStateMapOf<String, Map<Int, TmdbEpisode>>()
     private val seasonsAsked = HashSet<String>()
 
@@ -369,6 +615,10 @@ class AppModel private constructor(context: Context) {
     fun torrent(hash: String): Torrent? = details[hash] ?: torrents.firstOrNull { it.hash == hash }
 
     suspend fun remove(torrent: Torrent) {
+        catalogEntry(torrent.hash)?.let { entry ->
+            try { removeCatalog(entry) } catch (e: Exception) { errorMessage = "Couldn't remove: ${e.message}" }
+            return
+        }
         val client = client ?: return
         try {
             client.remove(torrent.hash)
@@ -503,3 +753,56 @@ internal fun compareNaturalParts(pa: List<String>, pb: List<String>): Int {
 }
 
 data class ReleaseLanguages(val audio: List<String>, val subtitles: List<String>)
+
+/** The catalog's voices for a title; empty when it hasn't got it, with its [message] if any. */
+data class CatalogMatch(
+    val voices: List<CatalogOption>, val isSeries: Boolean, val message: String? = null, val source: CatalogSource? = null,
+)
+
+/** A stream to play, the headers it needs, and whether it's HLS (its address may not say). */
+data class CatalogStream(val url: String, val headers: Map<String, String>, val hls: Boolean)
+
+/** How a saved online version is named: its voice, or its provider when that has just the one. */
+val CatalogEntry.label: String
+    get() = if (isOnlyVoice(voice)) sourceName ?: "Rezka" else voice
+
+/** Whether a voice is a provider's one unnamed voice, by its name now or as earlier versions saved it. */
+fun isOnlyVoice(name: String) = name == OnlyVoice || name == "Only Voice Available" || name == "Default"
+
+/** The number in a season's name ("2 сезон"). */
+private val SeasonNumber = Regex("[0-9]+")
+
+/** The name for a show's one voice when the catalog doesn't name it. */
+const val OnlyVoice = "Only Voice"
+
+/** A catalog search, kept as an address (for a show with one unnamed voice, which has no address of its own). */
+data class SearchRef(
+    val query: String,
+    val year: Int?,
+    val source: String? = null,
+    val original: String? = null,
+    val serial: Boolean? = null,
+) {
+    suspend fun run(client: CatalogClient) = client.search(query, year, source, original, serial)
+
+    fun encode(): String = PREFIX + JSONObject().put("q", query).putOpt("year", year).putOpt("source", source)
+        .putOpt("original", original).putOpt("serial", serial)
+
+    companion object {
+        private const val PREFIX = "search:"
+
+        fun decode(ref: String): SearchRef? {
+            if (!ref.startsWith(PREFIX)) return null
+            return runCatching {
+                val o = JSONObject(ref.removePrefix(PREFIX))
+                SearchRef(
+                    query = o.getString("q"),
+                    year = if (o.has("year")) o.getInt("year") else null,
+                    source = o.optString("source").ifEmpty { null },
+                    original = o.optString("original").ifEmpty { null },
+                    serial = if (o.has("serial")) o.getBoolean("serial") else null,
+                )
+            }.getOrNull()
+        }
+    }
+}

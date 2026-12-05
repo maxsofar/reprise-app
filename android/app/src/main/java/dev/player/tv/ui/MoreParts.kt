@@ -1,5 +1,15 @@
 package dev.player.tv.ui
 
+import dev.player.tv.data.CatalogOption
+import kotlinx.coroutines.coroutineScope
+import androidx.compose.runtime.mutableStateMapOf
+import dev.player.tv.isOnlyVoice
+import dev.player.tv.data.CatalogSource
+import dev.player.tv.CatalogMatch
+import kotlinx.coroutines.CancellationException
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -93,31 +103,104 @@ internal fun RelatedCard(item: TmdbTitle, inLibrary: Boolean, onClick: () -> Uni
     }
 }
 
-/** A title that isn't in the library: what it is, and where to get it. */
+/**
+ * A title that isn't in the library: what it is, and a way to get it. Watch Online asks the
+ * catalog for it and lists its voices; choosing one adds it to the library and opens its page.
+ */
 @Composable
-internal fun RelatedSheet(item: TmdbTitle, onDismiss: () -> Unit) {
+internal fun RelatedSheet(model: AppModel, item: TmdbTitle, onDismiss: () -> Unit, onAdded: (String) -> Unit) {
     val focus = remember { FocusRequester() }
+    val voicesFocus = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
+    // null: not asked yet; then asking, the answer, or why it failed.
+    var match by remember { mutableStateOf<CatalogMatch?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
         withFrameNanos { }
         runCatching { focus.requestFocus() }
     }
+    LaunchedEffect(match) {
+        if (match?.voices?.isNotEmpty() == true) {
+            withFrameNanos { }
+            runCatching { voicesFocus.requestFocus() }
+        }
+    }
+    fun ask() {
+        if (busy) return
+        busy = true
+        problem = null
+        scope.launch {
+            try {
+                val m = model.catalogVoices(item)
+                match = m
+                if (m.voices.isEmpty()) problem = m.message ?: "The catalog doesn't have this one."
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                problem = e.message ?: "Couldn't reach the catalog."
+            } finally {
+                busy = false
+            }
+        }
+    }
+    fun add(voice: CatalogOption, isSeries: Boolean) {
+        if (busy) return
+        busy = true
+        problem = null
+        scope.launch {
+            try {
+                onAdded(model.addToLibrary(item, voice, isSeries))
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                problem = e.message ?: "Couldn't add it to the library."
+            } finally {
+                busy = false
+            }
+        }
+    }
+    val voices = match?.voices.orEmpty()
+
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(
-                Modifier.width(560.dp).clip(RoundedCornerShape(28.dp)).background(Color(0xF22B2E35)),
+                Modifier.width(620.dp).clip(RoundedCornerShape(28.dp)).background(Color(0xF22B2E35)),
             ) {
                 RemoteImage(item.backdropUrl ?: item.posterUrl, Modifier.fillMaxWidth().aspectRatio(16f / 5f))
-                Column(Modifier.padding(horizontal = 36.dp, vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(item.title, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Column(Modifier.padding(vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val inset = Modifier.padding(horizontal = 36.dp)
+                    Text(item.title, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = inset)
                     Text(listOfNotNull(if (item.isSeries) "TV Show" else "Movie", item.year?.toString()).joinToString(" · "),
-                        fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color(0xB3FFFFFF))
-                    item.overview?.let {
-                        Text(it, fontSize = 15.sp, lineHeight = 21.sp, color = Color.White, maxLines = 4, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 8.dp))
+                        fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color(0xB3FFFFFF), modifier = inset)
+                    if (voices.isEmpty()) {
+                        item.overview?.let {
+                            Text(it, fontSize = 15.sp, lineHeight = 21.sp, color = Color.White, maxLines = 4, overflow = TextOverflow.Ellipsis,
+                                modifier = inset.padding(top = 8.dp))
+                        }
                     }
-                    Text("Not in your library. Find it in Lampa to add it.", fontSize = 14.sp, color = Color(0x99FFFFFF),
-                        modifier = Modifier.padding(top = 8.dp))
-                    PillButton("Close", onDismiss, Modifier.padding(top = 10.dp).focusRequester(focus))
+                    Text(
+                        when {
+                            problem != null -> problem!!
+                            busy && voices.isEmpty() -> "Looking in the catalog…"
+                            busy -> "Adding to your library…"
+                            voices.isNotEmpty() -> "Choose a voice to add it to your library."
+                            else -> "Not in your library. Watch it online, or find it in Lampa."
+                        },
+                        fontSize = 14.sp, color = Color(0x99FFFFFF), modifier = inset.padding(top = 8.dp),
+                    )
+                    if (voices.isNotEmpty()) {
+                        val isSeries = match?.isSeries ?: item.isSeries
+                        LazyRow(
+                            Modifier.fillMaxWidth().padding(top = 10.dp).focusRequester(voicesFocus),
+                            contentPadding = PaddingValues(horizontal = 36.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            items(voices, key = { it.ref }) { v -> PillButton(v.name, { add(v, isSeries) }) }
+                        }
+                    }
+                    Row(inset.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (voices.isEmpty()) PillButton("Watch Online", ::ask, Modifier.focusRequester(focus), primary = true)
+                        PillButton("Close", onDismiss, if (voices.isEmpty()) Modifier else Modifier.focusRequester(focus))
+                    }
                 }
             }
         }
@@ -192,6 +275,173 @@ private fun FactColumn(heading: String, facts: List<Pair<String, String>>, modif
                 }
                 if (line.size == 1) androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
             }
+        }
+    }
+}
+
+/** A film or show from TMDB as a poster, its year beneath; for the search page's titles not in the library. */
+@Composable
+internal fun TmdbPosterTile(item: TmdbTitle, onClick: () -> Unit) {
+    ArtworkCard(onClick = onClick, modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
+        Box(Modifier.fillMaxSize()) {
+            RemoteImage(item.posterUrl ?: item.backdropUrl, Modifier.matchParentSize())
+            if (item.posterUrl == null) {
+                Text(item.title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White,
+                    modifier = Modifier.align(Alignment.Center).padding(12.dp))
+            }
+            Box(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .background(Brush.verticalGradient(0f to Color.Transparent, 1f to Color(0xB3000000)))
+                    .padding(top = 18.dp, bottom = 7.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(listOfNotNull(if (item.isSeries) "Show" else "Movie", item.year?.toString()).joinToString(" · "),
+                    fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1)
+            }
+        }
+    }
+}
+
+/**
+ * Where a torrent title plays from: the torrent, or one of the catalog's providers (Rezka,
+ * Filmix…) in one of its voices. A popup menu over the page; the providers are asked when it
+ * opens, all at once, and each shows its voices as they come.
+ */
+@Composable
+internal fun SourceMenu(model: AppModel, torrent: Torrent, onDismiss: () -> Unit) {
+    val title = remember(torrent.hash) { model.tmdbTitle(torrent) }
+    val scope = rememberCoroutineScope()
+    val currentFocus = remember { FocusRequester() }
+    val online = model.onlineFor(torrent)
+    val usesOnline = model.usesOnline(torrent)
+    // Saved before there were providers: from Rezka, the server's own.
+    val savedSource = online?.let { CatalogSource(it.source ?: "rezka", it.sourceName ?: "Rezka") }
+    var sources by remember { mutableStateOf<List<CatalogSource>?>(null) }
+    val found = remember { mutableStateMapOf<String, CatalogMatch>() }
+    val asked = remember { mutableStateMapOf<String, Boolean>() }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        runCatching { currentFocus.requestFocus() }
+        try {
+            if (title == null) throw IllegalStateException("This title has no TMDB record to look it up by.")
+            val list = model.catalogSources(title).ifEmpty { listOfNotNull(savedSource) }
+            sources = list
+            coroutineScope {
+                list.forEach { src ->
+                    launch {
+                        try { found[src.id] = model.catalogVoices(title, src) } catch (e: Exception) {
+                            if (e is CancellationException) throw e
+                        } finally { asked[src.id] = true }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            problem = e.message ?: "Couldn't reach the catalog."
+        }
+    }
+    fun isSaved(src: CatalogSource, v: CatalogOption) = online != null && savedSource?.id == src.id &&
+        (v.name == online.voice || isOnlyVoice(v.name) && isOnlyVoice(online.voice))
+    fun choose(src: CatalogSource, v: CatalogOption) {
+        if (saving != null) return
+        if (isSaved(src, v)) { model.setUsesOnline(torrent, true); onDismiss(); return }
+        if (title == null) return
+        saving = src.id + "/" + v.name
+        scope.launch {
+            try {
+                model.addToLibrary(title, v, found[src.id]?.isSeries ?: torrent.info.isSeries, src)
+                model.setUsesOnline(torrent, true)
+                onDismiss()
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                problem = e.message ?: "Couldn't save it."
+            } finally {
+                saving = null
+            }
+        }
+    }
+    // The saved provider first, then the others in Lampac's order.
+    val shown = buildList {
+        savedSource?.let(::add)
+        sources.orEmpty().filter { it.id != savedSource?.id }.forEach(::add)
+    }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(
+                Modifier.width(520.dp).heightIn(max = 470.dp).clip(RoundedCornerShape(28.dp)).background(Color(0xF22B2E35))
+                    .padding(horizontal = 18.dp, vertical = 22.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text("Play From", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White,
+                    modifier = Modifier.padding(start = 18.dp, bottom = 8.dp))
+                val torrentCurrent = !usesOnline || online == null
+                MenuRow("Torrent", "TorrServer", checked = torrentCurrent,
+                    modifier = if (torrentCurrent) Modifier.focusRequester(currentFocus) else Modifier) {
+                    model.setUsesOnline(torrent, false); onDismiss()
+                }
+                shown.forEach { src ->
+                    val match = found[src.id]
+                    val voices = buildList {
+                        if (online != null && savedSource?.id == src.id) add(CatalogOption(online.ref, online.voice, true))
+                        match?.voices.orEmpty().filter { !isSaved(src, it) }.forEach(::add)
+                    }
+                    val done = asked[src.id] == true
+                    // A provider that hasn't got it goes once it has answered.
+                    if (voices.isEmpty() && done) return@forEach
+                    MenuHeading(src.name)
+                    voices.forEach { v ->
+                        val current = usesOnline && isSaved(src, v)
+                        MenuRow(
+                            if (isOnlyVoice(v.name)) "Only Voice" else v.name,
+                            when { saving == src.id + "/" + v.name -> "Saving…"; isSaved(src, v) -> "Saved"; else -> null },
+                            checked = current,
+                            modifier = if (current) Modifier.focusRequester(currentFocus) else Modifier,
+                        ) { choose(src, v) }
+                    }
+                    if (!done) MenuNote("Looking…")
+                }
+                when {
+                    problem != null -> MenuNote(problem!!)
+                    sources == null -> MenuNote("Looking in the catalog…")
+                    sources!!.all { asked[it.id] == true } && shown.none { found[it.id]?.voices?.isNotEmpty() == true } && online == null ->
+                        MenuNote("None of the catalog's providers has this one.")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MenuHeading(text: String) {
+    Text(text.uppercase(), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color(0x99FFFFFF),
+        modifier = Modifier.padding(start = 18.dp, top = 14.dp, bottom = 4.dp))
+}
+
+@Composable
+private fun MenuNote(text: String) {
+    Text(text, fontSize = 15.sp, color = Color(0xB3FFFFFF), modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp))
+}
+
+/** A menu choice: its name, a quiet detail, and a check when it's the current one. */
+@Composable
+private fun MenuRow(text: String, detail: String?, checked: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    androidx.tv.material3.Surface(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
+        shape = androidx.tv.material3.ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
+        colors = androidx.tv.material3.ClickableSurfaceDefaults.colors(
+            containerColor = Color.Transparent, contentColor = Color.White,
+            focusedContainerColor = Color.White, focusedContentColor = Color.Black,
+        ),
+        scale = androidx.tv.material3.ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
+    ) {
+        Row(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (checked) "✓" else "", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(28.dp))
+            Text(text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
+            if (detail != null) Text(detail, fontSize = 14.sp, color = if (focused) Color(0x99000000) else Color(0x99FFFFFF))
         }
     }
 }

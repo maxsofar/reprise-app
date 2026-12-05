@@ -14,6 +14,13 @@ API (JSON; send "Authorization: Bearer <token>" when a token is set):
                                            for another device to write, then answers.
     PUT  /v1/progress                   {"records": [...]} -> {"seq": M, "accepted": [keys]}
 
+With --catalog-upstream (a Lampac provider such as http://127.0.0.1:9118/lite/rezka), an online catalog:
+    GET  /v1/catalog/sources?q=&original=&year=&serial=&tmdb=  -> {"sources": [{"id", "name"}]} the providers
+    GET  /v1/catalog/search?q=&original=&year=&serial=&source=  -> a title (source: a provider id;
+                                           the upstream's own provider when left out)
+    GET  /v1/catalog/item?ref=          -> what a ref from an answer opens to
+    GET  /v1/catalog/asset?ref=         -> a stream or file, passed through
+
 A record is the client's JSON object; the server only reads "key" (string) and "updatedAt"
 (milliseconds since 1970). The most recent updatedAt wins; deletions are records with
 "deleted": true, kept so they reach every device.
@@ -89,10 +96,64 @@ class Store:
 class CatalogBridge:
     """Translates generic /v1/catalog requests to a configured media backend."""
 
+    PLAY_PREFIX = "play."
+    SOURCE_ID = re.compile(r"^[a-z0-9_-]{1,40}$")
+
     def __init__(self, upstream_url):
         self.upstream_url = upstream_url.rstrip("/")
         p = urlparse(self.upstream_url)
         self.origin = f"{p.scheme}://{p.netloc}"
+        # The upstream names one provider (…/lite/rezka); its siblings are the others.
+        base, _, self.default_source = p.path.rstrip("/").rpartition("/")
+        self.providers_base = f"{self.origin}{base}"
+
+    def provider_url(self, source):
+        """The address of a provider by id, or None for a name that isn't one."""
+        if not source or source == self.default_source:
+            return self.upstream_url
+        if not self.SOURCE_ID.match(source):
+            return None
+        return f"{self.providers_base}/{source}"
+
+    def sources(self, params):
+        """The providers Lampac would offer for a title, in its order: [{"id", "name"}]."""
+        rows = self.fetch_json(f"{self.providers_base}/events?{urlencode(params)}")
+        out = []
+        for row in sorted((r for r in rows or [] if isinstance(r, dict)), key=lambda r: r.get("index") or 0):
+            sid = row.get("balanser") or ""
+            if row.get("show") is False or not self.SOURCE_ID.match(sid):
+                continue
+            out.append({"id": sid, "name": row.get("name") or sid})
+        return out
+
+    @staticmethod
+    def stream_format(raw_url):
+        path = urlparse(raw_url or "").path.lower()
+        if path.endswith(".m3u8"):
+            return "hls"
+        if path.endswith(".mp4") or path.endswith(".mkv"):
+            return "file"
+        return None
+
+    def row_ref(self, row):
+        """The ref for an episode or a film's voice: its upstream address, or for a row that
+        already holds its streams (method "play"), the streams themselves."""
+        if row.get("method") == "play":
+            keep = {k: row.get(k) for k in ("url", "quality", "subtitles") if row.get(k)}
+            raw = json.dumps(keep, separators=(",", ":")).encode("utf-8")
+            return self.PLAY_PREFIX + base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+        return self.encode_ref(row.get("url"))
+
+    def play_payload(self, ref):
+        """The streams a "play." ref holds, or None when it isn't one."""
+        if not ref or not ref.startswith(self.PLAY_PREFIX):
+            return None
+        try:
+            body = ref[len(self.PLAY_PREFIX):]
+            row = json.loads(base64.urlsafe_b64decode((body + "=" * (-len(body) % 4)).encode("ascii")))
+        except Exception:
+            return None
+        return dict(row, method="play") if isinstance(row, dict) else None
 
     def encode_ref(self, raw_url):
         if not raw_url:
@@ -143,7 +204,8 @@ class CatalogBridge:
             qualities = []
             for label, qurl in (payload.get("quality") or {}).items():
                 if qurl:
-                    qualities.append({"label": str(label), "url": self.asset_path(qurl)})
+                    qualities.append({"label": str(label), "url": self.asset_path(qurl),
+                                      "format": self.stream_format(qurl)})
             subtitles = []
             for sub in payload.get("subtitles") or []:
                 surl = sub.get("url")
@@ -152,6 +214,7 @@ class CatalogBridge:
             return {
                 "kind": "streams",
                 "url": self.asset_path(payload.get("url")),
+                "format": self.stream_format(payload.get("url")),
                 "qualities": qualities,
                 "subtitles": subtitles,
             }
@@ -173,7 +236,7 @@ class CatalogBridge:
             variants = []
             for row in payload.get("data") or []:
                 variants.append({
-                    "ref": self.encode_ref(row.get("url")),
+                    "ref": self.row_ref(row),
                     "name": row.get("translate") or row.get("title") or "",
                     "title": row.get("title") or "",
                 })
@@ -199,7 +262,7 @@ class CatalogBridge:
             ]
             episodes = [
                 {
-                    "ref": self.encode_ref(e.get("url")),
+                    "ref": self.row_ref(e),
                     "name": e.get("name") or "",
                     "season": e.get("s"),
                     "episode": e.get("e"),
@@ -268,18 +331,31 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(503, {"error": "catalog not configured"})
         q = parse_qs(url.query)
         try:
-            if url.path == "/v1/catalog/search":
-                query = (q.get("q") or [""])[0].strip()
+            if url.path in ("/v1/catalog/search", "/v1/catalog/sources"):
+                arg = lambda k: (q.get(k) or [""])[0].strip()
+                query = arg("q")
                 if not query:
                     return self.reply(400, {"error": "missing q"})
-                params = {"rjson": "true", "title": query}
-                if q.get("year") and q["year"][0]:
-                    params["year"] = q["year"][0]
-                target = f"{self.catalog.upstream_url}?{urlencode(params)}"
+                params = {"title": query}
+                for ours, theirs in (("original", "original_title"), ("year", "year"), ("serial", "serial")):
+                    if arg(ours):
+                        params[theirs] = arg(ours)
+                if url.path == "/v1/catalog/sources":
+                    # With the TMDB id, Lampac also says which providers it shows (as Lampa does).
+                    if arg("tmdb").isdigit():
+                        params.update(id=arg("tmdb"), source="tmdb")
+                    return self.reply(200, {"sources": self.catalog.sources(params)})
+                provider = self.catalog.provider_url(arg("source"))
+                if not provider:
+                    return self.reply(400, {"error": "invalid source"})
+                target = f"{provider}?{urlencode(dict(params, rjson='true'))}"
                 return self.reply(200, self.catalog.normalize(self.catalog.fetch_json(target)))
 
             if url.path == "/v1/catalog/item":
                 ref = (q.get("ref") or [""])[0]
+                held = self.catalog.play_payload(ref)
+                if held:
+                    return self.reply(200, self.catalog.normalize(held))
                 target = self.catalog.decode_ref(ref)
                 if not target:
                     return self.reply(400, {"error": "invalid ref"})

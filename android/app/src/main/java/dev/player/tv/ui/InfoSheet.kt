@@ -1,5 +1,6 @@
 package dev.player.tv.ui
 
+import dev.player.tv.label
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -138,6 +139,15 @@ fun InfoSheet(model: AppModel, torrent: Torrent, onDismiss: () -> Unit, onRemove
                     }
                 }
 
+                // A torrent's online version, dropped on its own (the torrent stays).
+                val online = model.onlineFor(torrent)?.takeIf { it.hash != torrent.hash }
+                if (online != null) {
+                    PillButton(
+                        "Remove Online Version (${online.label})",
+                        { scope.launch { model.removeOnline(torrent) } },
+                        Modifier.padding(top = 22.dp),
+                    )
+                }
                 // Two presses to remove: the first asks, moving away cancels.
                 PillButton(
                     if (confirming) "Press Again to Remove" else "Remove from Library",

@@ -1,5 +1,6 @@
 package dev.player.tv.ui
 
+import dev.player.tv.label
 import androidx.compose.ui.platform.LocalContext
 import android.net.Uri
 import android.content.Intent
@@ -86,6 +87,7 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import dev.player.tv.AppModel
 import dev.player.tv.data.TmdbTitle
+import dev.player.tv.data.CatalogEntry
 import dev.player.tv.PlayRequest
 import dev.player.tv.data.MediaSource
 import dev.player.tv.data.Release
@@ -186,6 +188,18 @@ private fun TitleScreen(
     val cardFocus = remember { FocusRequester() }
     var showInfo by remember { mutableStateOf(false) }
     var showRelated by remember { mutableStateOf<TmdbTitle?>(null) }
+    var showVoices by remember { mutableStateOf(false) }
+    // Focus goes back to the source button when its menu closes.
+    val sourceFocus = remember { FocusRequester() }
+    var voicesWereShown by remember { mutableStateOf(false) }
+    LaunchedEffect(showVoices) {
+        if (showVoices) voicesWereShown = true
+        else if (voicesWereShown) {
+            withFrameNanos { }
+            withFrameNanos { }
+            runCatching { sourceFocus.requestFocus() }
+        }
+    }
     // A card among its neighbours (nothing on it focused: Left and Right go to them), until Down
     // or OK dives in, and the page grows to the whole screen with Play focused.
     var inside by remember(hash) { mutableStateOf(full) }
@@ -228,7 +242,7 @@ private fun TitleScreen(
         row.scrollTo(start)
     }
     // Each season's episode names, pictures and overviews.
-    val seasonNumbers = remember(videos) { videos.mapNotNull { Release.episodeNumber(it.name)?.season }.distinct().sorted() }
+    val seasonNumbers = remember(videos) { videos.mapNotNull { Release.episodeNumber(it.path)?.season }.distinct().sorted() }
     LaunchedEffect(info.tmdbId, seasonNumbers, ready) {
         if (ready) seasonNumbers.forEach { model.loadSeason(info, it) }
     }
@@ -379,6 +393,17 @@ private fun TitleScreen(
                                     PillButton(action.title, { onPlay(action.request) }, Modifier.focusRequester(mainFocus),
                                         primary = true, icon = Icons.Filled.PlayArrow)
                                 }
+                                // Where it plays from: TorrServer or the online catalog. Online-only titles have no choice.
+                                if (!CatalogEntry.isCatalogHash(torrent.hash) && info.tmdbId != null && model.catalogClient != null) {
+                                    val online = model.onlineFor(torrent)
+                                    // One button whatever it says, so focus stays on it as it changes.
+                                    val usesOnline = model.usesOnline(torrent)
+                                    PillButton(
+                                        if (online != null && usesOnline) "Online · ${online.label} ▾" else "Torrent ▾",
+                                        { showVoices = true },
+                                        Modifier.focusRequester(sourceFocus),
+                                    )
+                                }
                                 CircleButton(
                                     Glyphs.More, "More about this title", { showInfo = true },
                                     if (action == null) Modifier.focusRequester(mainFocus) else Modifier,
@@ -393,7 +418,11 @@ private fun TitleScreen(
                         ) {
                             when {
                                 videos.isEmpty() -> Hint(
-                                    if (loading || model.files(torrent).isEmpty()) "Getting the file list from peers…" else "No video files in this torrent.",
+                                    when {
+                                        CatalogEntry.isCatalogHash(torrent.hash) -> if (loading) "Getting the episodes from the catalog…" else "The catalog has no episodes for this voice."
+                                        loading || model.files(torrent).isEmpty() -> "Getting the file list from peers…"
+                                        else -> "No video files in this torrent."
+                                    },
                                     Modifier.padding(start = Gutter, top = 8.dp),
                                 )
                                 seasons.size > 1 -> SeasonTabs(seasons, shownSeason) { s ->
@@ -471,7 +500,10 @@ private fun TitleScreen(
         }
     }
 
-    showRelated?.let { RelatedSheet(it) { showRelated = null } }
+    showRelated?.let { t ->
+        RelatedSheet(model, t, onDismiss = { showRelated = null }, onAdded = { h -> showRelated = null; onOpenTitle(h) })
+    }
+    if (showVoices) SourceMenu(model, torrent) { showVoices = false }
     if (showInfo) InfoSheet(model, torrent, onDismiss = { showInfo = false }, onRemoved = { showInfo = false; onClose() })
 }
 
@@ -565,13 +597,13 @@ private fun Peek(info: TitleInfo, side: Int, expansion: () -> Float) {
 /** The tab for videos without a season number (shorts, featurettes), after the seasons. */
 private const val EXTRAS = -1
 
-private fun seasonOf(file: TorrentFile): Int = Release.episodeNumber(file.name)?.season ?: EXTRAS
+private fun seasonOf(file: TorrentFile): Int = Release.episodeNumber(file.path)?.season ?: EXTRAS
 
 /** Tabs to split a release into: only with two or more seasons; anything unnumbered goes last under Extras. */
 private fun seasons(videos: List<TorrentFile>): List<Int> {
-    val numbered = videos.mapNotNull { Release.episodeNumber(it.name)?.season }.distinct().sorted()
+    val numbered = videos.mapNotNull { Release.episodeNumber(it.path)?.season }.distinct().sorted()
     if (numbered.size < 2) return emptyList()
-    return if (videos.any { Release.episodeNumber(it.name) == null }) numbered + EXTRAS else numbered
+    return if (videos.any { Release.episodeNumber(it.path) == null }) numbered + EXTRAS else numbered
 }
 
 private fun seasonName(s: Int) = when (s) {
@@ -636,7 +668,7 @@ private fun EpisodeCards(
         padding = PaddingValues(start = Gutter, end = Gutter + 10.dp, top = 10.dp, bottom = 4.dp),
         state = row,
     ) { file ->
-        val number = Release.episodeNumber(file.name)
+        val number = Release.episodeNumber(file.path)
         val tmdb = number?.let { model.tmdbEpisode(torrent.info, it.season, it.episode) }
         EpisodeCard(
             model, torrent, file, tmdb, ageRating,
@@ -670,7 +702,7 @@ private fun EpisodeCard(
     onPlay: (PlayRequest) -> Unit,
 ) {
     val state = model.watchState(MediaSource.TorrentItem(torrent.hash, file.id))
-    val number = Release.episodeNumber(file.name)
+    val number = Release.episodeNumber(file.path)
     var focused by remember { mutableStateOf(false) }
     Column(modifier.width(EpisodeWidth)) {
         ArtworkCard(

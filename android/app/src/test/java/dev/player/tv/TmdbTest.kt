@@ -97,4 +97,17 @@ class TmdbTest {
         assertEquals(listOf("A", "B"), e.studios)
         assertEquals(listOf("Denis Villeneuve"), e.creators)
     }
+    @Test fun searchKeepsFilmsAndShowsWithPictures() {
+        val json = JSONObject("""{"results":[
+            {"id":1,"media_type":"person","name":"Someone","profile_path":"/x.jpg"},
+            {"id":2,"media_type":"tv","name":"Белый лотос","first_air_date":"2021-07-11","poster_path":"/p.jpg"},
+            {"id":3,"media_type":"movie","title":"Робокоп","release_date":"1987-07-17","backdrop_path":"/b.jpg"},
+            {"id":4,"media_type":"movie","title":"No picture"}]}""")
+        val r = TmdbClient.parseSearch(json)
+        assertEquals(listOf(2, 3), r.map { it.id })
+        assertEquals(true, r[0].isSeries)
+        assertEquals("https://image.tmdb.org/t/p/w342/p.jpg", r[0].posterUrl)
+        assertEquals(false, r[1].isSeries)
+        assertEquals(1987, r[1].year)
+    }
 }

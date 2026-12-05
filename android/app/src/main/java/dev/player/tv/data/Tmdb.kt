@@ -34,6 +34,8 @@ data class TmdbTitle(
     val overview: String?,
     val backdropUrl: String?,
     val posterUrl: String?,
+    /** The name in its own language, which online catalogs match better. */
+    val originalTitle: String? = null,
 )
 
 data class TmdbLogo(val url: String, /** Width over height. */ val aspectRatio: Float)
@@ -75,6 +77,16 @@ class TmdbClient(private val token: String, private val language: String = "ru-R
             headers = mapOf("Authorization" to "Bearer $token", "Accept" to "application/json"),
         )
         return body
+    }
+
+    /** Films and shows whose names match [query], most popular first. */
+    suspend fun search(query: String): List<TmdbTitle> {
+        val body = Http.send(
+            "https://api.themoviedb.org/3/search/multi?query=${URLEncoder.encode(query, "UTF-8")}" +
+                "&language=${URLEncoder.encode(language, "UTF-8")}&include_adult=false",
+            headers = mapOf("Authorization" to "Bearer $token", "Accept" to "application/json"),
+        )
+        return parseSearch(JSONObject(body))
     }
 
     /** A season's episodes, by episode number. */
@@ -149,8 +161,23 @@ class TmdbClient(private val token: String, private val language: String = "ru-R
         }
 
         /** TMDB's recommendations, with pictures to show them by; the same kind as this title unless it says otherwise. */
-        private fun related(json: JSONObject, isSeries: Boolean): List<TmdbTitle> {
-            val a = json.optJSONObject("recommendations")?.optJSONArray("results") ?: return emptyList()
+        private fun related(json: JSONObject, isSeries: Boolean): List<TmdbTitle> =
+            titles(json.optJSONObject("recommendations")?.optJSONArray("results"), isSeries).take(20)
+
+        /** What a search found: films and shows only (not people), each with a picture. */
+        fun parseSearch(json: JSONObject): List<TmdbTitle> {
+            val a = json.optJSONArray("results") ?: return emptyList()
+            val kept = org.json.JSONArray()
+            for (i in 0 until a.length()) {
+                val r = a.optJSONObject(i) ?: continue
+                if (r.optString("media_type") in setOf("tv", "movie")) kept.put(r)
+            }
+            return titles(kept, isSeries = false)
+        }
+
+        /** Titles as TMDB lists them, in recommendations and searches; ones with no picture are left out. */
+        private fun titles(a: org.json.JSONArray?, isSeries: Boolean): List<TmdbTitle> {
+            a ?: return emptyList()
             return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.mapNotNull { r ->
                 fun text(key: String) = r.optString(key).trim().takeIf { it.isNotEmpty() && it != "null" }
                 val series = when (r.optString("media_type")) { "tv" -> true; "movie" -> false; else -> isSeries }
@@ -161,13 +188,14 @@ class TmdbClient(private val token: String, private val language: String = "ru-R
                 TmdbTitle(
                     id = r.optInt("id"),
                     title = title,
+                    originalTitle = text(if (series) "original_name" else "original_title"),
                     isSeries = series,
                     year = (text(if (series) "first_air_date" else "release_date"))?.take(4)?.toIntOrNull(),
                     overview = text("overview"),
                     backdropUrl = backdrop?.let { "https://image.tmdb.org/t/p/w780$it" },
                     posterUrl = poster?.let { "https://image.tmdb.org/t/p/w342$it" },
                 )
-            }.take(20)
+            }
         }
 
         /** Russian, then English, then wordless; within each, as TMDB ranks them. SVGs can't be drawn here. */

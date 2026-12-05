@@ -5,7 +5,6 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.view.KeyEvent
-import android.view.View
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -65,12 +64,15 @@ import androidx.tv.material3.Text
 import dev.player.tv.AppModel
 import dev.player.tv.PlayRequest
 import dev.player.tv.data.MediaSource
+import kotlinx.coroutines.CancellationException
+import dev.player.tv.data.CatalogEntry
 import dev.player.tv.data.TorrServerLink
 import dev.player.tv.data.NextEpisode
 import dev.player.tv.data.PlaybackProgress
 import dev.player.tv.data.TitleInfo
 import dev.player.tv.data.TrackPick
 import dev.player.tv.data.Torrent
+import dev.player.tv.data.TorrentFile
 import dev.player.tv.data.TorrServerClient
 import dev.player.tv.data.formatBytes
 import dev.player.tv.data.formatTime
@@ -90,6 +92,12 @@ class PlayerActivity : ComponentActivity() {
     companion object {
         private const val SAVE_INTERVAL_MS = 10_000L
         private const val NEXT_COUNTDOWN = 10
+        /** A tap of Left or Right. */
+        private const val JUMP_MS = 10_000L
+        /** After the last tap, or letting go of a held key, the jump is made (OK makes it at once). */
+        private const val TAP_SETTLE_MS = 700L
+        private const val HOLD_SETTLE_MS = 1_200L
+        private const val HIDE_AFTER_MS = 4_000L
 
         fun intent(context: Context, request: PlayRequest): Intent =
             Intent(context, PlayerActivity::class.java).apply {
@@ -179,7 +187,21 @@ class PlayerActivity : ComponentActivity() {
     private var serverStatus by mutableStateOf<String?>(null)
     private var resumeNotice by mutableStateOf<String?>(null)
     private var mediaInfo by mutableStateOf<String?>(null)
+    /** Our transport bar (Media3's own controls are off). */
     private var controlsVisible by mutableStateOf(false)
+    private var transport by mutableStateOf(Transport())
+    /** Where Left and Right have moved to, before playback jumps there; null when not seeking. */
+    private var seekTarget by mutableStateOf<Long?>(null)
+    /** Where playback was when seeking started, for the "+1:30" over the marker. */
+    private var seekFrom by mutableStateOf<Long?>(null)
+    private var seekJob: Job? = null
+    private var hideJob: Job? = null
+    private var holdStart = 0L
+    private var lastRepeat = 0L
+    /** The audio and subtitles menu (Up). */
+    private var tracksOpen by mutableStateOf(false)
+    /** The show's episodes, over the video (Down opens it, Back closes it). */
+    private var episodesOpen by mutableStateOf(false)
     private var streamUrl: String? = null
 
     private var pendingResume: PlaybackProgress? = null
@@ -204,6 +226,12 @@ class PlayerActivity : ComponentActivity() {
         request = requestFrom(intent) ?: run { finish(); return }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContent { PlayerTheme { PlayerScreen() } }
+        // Back through the dispatcher: since Android 16 (target 36) it no longer arrives as a key.
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (!handleBack()) finish()
+            }
+        })
         lifecycleScope.launch { start() }
     }
 
@@ -232,8 +260,42 @@ class PlayerActivity : ComponentActivity() {
         }
         val url: String
         var headers: Map<String, String> = emptyMap()
-        when (val source = request.source) {
-            is MediaSource.TorrentItem -> {
+        // The catalog's streams: HLS through the sync server at an address with no extension, or a provider's file.
+        var hls = false
+        val source = request.source
+        when {
+            source is MediaSource.TorrentItem && CatalogEntry.isCatalogHash(source.hash) -> {
+                try {
+                    val stream = model.catalogStream(source.hash, source.fileIndex)
+                    url = stream.url
+                    headers = stream.headers
+                    hls = stream.hls
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    phase = Phase.Failed(e.message ?: "Couldn't reach the catalog.")
+                    return
+                }
+                if (isFinishing) return
+                next = request.next
+                if (next == null) lifecycleScope.launch { next = model.nextEpisode(source.hash, source.fileIndex) }
+            }
+            source is MediaSource.TorrentItem && model.torrent(source.hash)?.let(model::usesOnline) == true -> {
+                // A torrent set to play online: the same episode from its online version.
+                try {
+                    val stream = model.onlineStream(model.torrent(source.hash)!!, request.fileName, source.fileIndex)
+                    url = stream.url
+                    headers = stream.headers
+                    hls = stream.hls
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    phase = Phase.Failed(e.message ?: "Couldn't reach the catalog.")
+                    return
+                }
+                if (isFinishing) return
+                next = request.next
+                if (next == null) lifecycleScope.launch { next = model.nextEpisode(source.hash, source.fileIndex) }
+            }
+            source is MediaSource.TorrentItem -> {
                 val client = model.client ?: run {
                     phase = Phase.Failed("No TorrServer configured. Set the server address in Settings.")
                     return
@@ -244,7 +306,8 @@ class PlayerActivity : ComponentActivity() {
                 next = request.next
                 if (next == null) lifecycleScope.launch { next = model.nextEpisode(source.hash, source.fileIndex) }
             }
-            is MediaSource.Url -> url = source.url
+            source is MediaSource.Url -> url = source.url
+            else -> return
         }
         streamUrl = url
 
@@ -296,6 +359,7 @@ class PlayerActivity : ComponentActivity() {
 
         val item = MediaItem.Builder()
             .setUri(url)
+            .apply { if (hls) setMimeType(MimeTypes.APPLICATION_M3U8) }
             .setMediaMetadata(
                 MediaMetadata.Builder().setTitle(request.fileName).setSubtitle(request.collectionTitle).build()
             )
@@ -319,6 +383,144 @@ class PlayerActivity : ComponentActivity() {
                 tickNextEpisode()
             }
         }
+        lifecycleScope.launch {
+            while (isActive) {
+                refreshTransport()
+                delay(if (controlsVisible) 250 else 1_000)
+            }
+        }
+    }
+
+    // Our controls
+
+    private fun refreshTransport() {
+        val p = player ?: return
+        transport = Transport(
+            position = p.currentPosition,
+            duration = p.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0,
+            buffered = p.bufferedPosition,
+            paused = !p.playWhenReady,
+            loading = p.playbackState == Player.STATE_BUFFERING,
+        )
+    }
+
+    /** Shows the bar; it hides itself after a while if playing (a paused video keeps it). */
+    private fun showControls() {
+        controlsVisible = true
+        refreshTransport()
+        hideJob?.cancel()
+        hideJob = lifecycleScope.launch {
+            delay(HIDE_AFTER_MS)
+            if (player?.playWhenReady == true && seekTarget == null) controlsVisible = false
+        }
+    }
+
+    private fun hideControls() {
+        hideJob?.cancel()
+        controlsVisible = false
+    }
+
+    /** Moves the seek marker by [deltaMs]; playback jumps there once the keys rest for [settleMs]. */
+    private fun nudge(deltaMs: Long, settleMs: Long) {
+        val p = player ?: return
+        val start = seekTarget ?: p.currentPosition
+        if (seekFrom == null) seekFrom = p.currentPosition
+        val end = transport.duration.takeIf { it > 0 }?.minus(1_000) ?: Long.MAX_VALUE
+        seekTarget = (start + deltaMs).coerceIn(0, maxOf(0, end))
+        showControls()
+        seekJob?.cancel()
+        seekJob = lifecycleScope.launch {
+            delay(settleMs)
+            commitSeek()
+        }
+    }
+
+    private fun commitSeek() {
+        val target = seekTarget ?: return
+        seekJob?.cancel()
+        player?.seekTo(target)
+        seekTarget = null
+        seekFrom = null
+        showControls()
+        transport = transport.copy(position = target)
+    }
+
+    private fun cancelSeek() {
+        seekJob?.cancel()
+        seekTarget = null
+        seekFrom = null
+        showControls()
+    }
+
+    /** Left or Right: a tap jumps 10 s; holding scrubs, faster the longer it's held. */
+    private fun onArrow(event: KeyEvent, forward: Boolean) {
+        if (event.action != KeyEvent.ACTION_DOWN) return
+        val sign = if (forward) 1 else -1
+        if (event.repeatCount == 0) {
+            holdStart = event.eventTime
+            lastRepeat = event.eventTime
+            nudge(sign * JUMP_MS, TAP_SETTLE_MS)
+            return
+        }
+        val step = scrubStep(event.eventTime - holdStart, event.eventTime - lastRepeat)
+        lastRepeat = event.eventTime
+        nudge(sign * step, HOLD_SETTLE_MS)
+    }
+
+    private fun togglePlay() {
+        val p = player ?: return
+        if (p.playbackState == Player.STATE_ENDED) p.seekTo(0)
+        p.playWhenReady = !p.playWhenReady
+        showControls()
+    }
+
+    /** The menu's choices, from the tracks the file has. */
+    private fun trackChoices(type: Int): List<TrackChoice> {
+        val p = player ?: return emptyList()
+        val groups = p.currentTracks.groups.filter { it.type == type }
+        val choices = groups.flatMap { g ->
+            (0 until g.length).filter { g.isTrackSupported(it) }.map { i ->
+                val f = g.getTrackFormat(i)
+                val language = f.language?.takeIf { it.isNotBlank() && it != "und" }
+                    ?.let { Locale(it.substringBefore('-')).getDisplayLanguage(Locale.US) }?.takeIf { it.isNotBlank() }
+                val name = f.label?.takeIf { it.isNotBlank() } ?: language ?: "Track ${i + 1}"
+                val detail = listOfNotNull(
+                    language?.takeIf { it != name },
+                    if (type == C.TRACK_TYPE_AUDIO) audioName(f) else null,
+                ).joinToString(" · ").ifEmpty { null }
+                TrackChoice(name, detail, g.isTrackSelected(i)) {
+                    p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                        .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i))
+                        .setTrackTypeDisabled(type, false)
+                        .build()
+                }
+            }
+        }
+        if (type != C.TRACK_TYPE_TEXT) return choices
+        val off = TrackChoice("Off", null, choices.none { it.selected }) {
+            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                .build()
+        }
+        return listOf(off) + choices
+    }
+
+    private fun audioName(a: androidx.media3.common.Format): String? {
+        val name = when (a.sampleMimeType) {
+            MimeTypes.AUDIO_E_AC3_JOC -> "Dolby Atmos"
+            MimeTypes.AUDIO_E_AC3 -> "Dolby Digital+"
+            MimeTypes.AUDIO_AC3 -> "Dolby Digital"
+            MimeTypes.AUDIO_TRUEHD -> "Dolby TrueHD"
+            MimeTypes.AUDIO_DTS, MimeTypes.AUDIO_DTS_HD, MimeTypes.AUDIO_DTS_EXPRESS -> "DTS"
+            MimeTypes.AUDIO_AAC -> "AAC"
+            MimeTypes.AUDIO_OPUS -> "Opus"
+            else -> a.sampleMimeType?.substringAfter('/')?.uppercase()
+        }
+        val channels = when (a.channelCount) {
+            8 -> "7.1"; 6 -> "5.1"; 2 -> "Stereo"; 1 -> "Mono"; Format_NO_VALUE -> null; else -> "${a.channelCount} ch"
+        }
+        return listOfNotNull(name, channels).joinToString(" ").ifEmpty { null }
     }
 
     // Audio and subtitle tracks
@@ -394,6 +596,19 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
+    /** Plays another of this title's files (from the episodes panel). */
+    private fun playFile(file: TorrentFile) {
+        val source = request.source as? MediaSource.TorrentItem ?: return
+        episodesOpen = false
+        if (file.id == source.fileIndex) return
+        saveProgress(force = true)
+        release()
+        val files = model.torrent(source.hash)?.let { model.files(it) }.orEmpty()
+        startActivity(intent(this, PlayRequest(MediaSource.TorrentItem(source.hash, file.id), file.name, request.collectionTitle,
+            NextEpisode.after(file, files))))
+        finish()
+    }
+
     private fun playNext() {
         val next = next ?: return
         val source = request.source as? MediaSource.TorrentItem ?: return
@@ -433,10 +648,16 @@ class PlayerActivity : ComponentActivity() {
             if (!isPlaying) saveProgress(force = true)
         }
 
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            refreshTransport()
+            // Paused: the bar stays up until playing again.
+            if (!playWhenReady) { hideJob?.cancel(); controlsVisible = true } else if (controlsVisible) showControls()
+        }
+
         override fun onPlayerError(error: PlaybackException) {
             statusJob?.cancel()
-            // The error panel takes over; the transport controls would only sit behind it.
-            playerView?.useController = false
+            // The error panel takes over; the transport bar would only sit behind it.
+            hideControls()
             phase = Phase.Failed(describe(error))
         }
     }
@@ -542,22 +763,7 @@ class PlayerActivity : ComponentActivity() {
             v.colorInfo?.colorTransfer == C.COLOR_TRANSFER_HLG -> "HLG"
             else -> "SDR"
         }
-        val audio = p.audioFormat?.let { a ->
-            val name = when (a.sampleMimeType) {
-                MimeTypes.AUDIO_E_AC3_JOC -> "Dolby Atmos"
-                MimeTypes.AUDIO_E_AC3 -> "Dolby Digital+"
-                MimeTypes.AUDIO_AC3 -> "Dolby Digital"
-                MimeTypes.AUDIO_TRUEHD -> "Dolby TrueHD"
-                MimeTypes.AUDIO_DTS, MimeTypes.AUDIO_DTS_HD, MimeTypes.AUDIO_DTS_EXPRESS -> "DTS"
-                MimeTypes.AUDIO_AAC -> "AAC"
-                MimeTypes.AUDIO_OPUS -> "Opus"
-                else -> a.sampleMimeType?.substringAfter('/')?.uppercase()
-            }
-            val channels = when (a.channelCount) {
-                8 -> "7.1"; 6 -> "5.1"; 2 -> "Stereo"; 1 -> "Mono"; Format_NO_VALUE -> null; else -> "${a.channelCount} ch"
-            }
-            listOfNotNull(name, channels).joinToString(" ")
-        }
+        val audio = p.audioFormat?.let(::audioName)
         val groups = p.currentTracks.groups
         val audioTracks = groups.count { it.type == C.TRACK_TYPE_AUDIO }
         val textTracks = groups.count { it.type == C.TRACK_TYPE_TEXT }
@@ -573,36 +779,83 @@ class PlayerActivity : ComponentActivity() {
     // Remote control
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val view = playerView
-        if (phase != Phase.Playing || view == null) return super.dispatchKeyEvent(event)
+        if (phase != Phase.Playing || player == null) return super.dispatchKeyEvent(event)
+        val down = event.action == KeyEvent.ACTION_DOWN
+        val key = event.keyCode
 
-        // Next-episode card: OK plays it now; Back keeps watching the credits.
-        if ((nextCountdown != null || nextWaiting) && !view.isControllerFullyVisible) {
-            when (event.keyCode) {
-                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                    if (event.action == KeyEvent.ACTION_DOWN) playNext()
-                    return true
+        // Back goes to handleBack, through the dispatcher.
+        if (key == KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event)
+
+        // A panel over the video has focus: keys move around it.
+        if (episodesOpen || tracksOpen) return super.dispatchKeyEvent(event)
+
+        val ok = key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER || key == KeyEvent.KEYCODE_NUMPAD_ENTER
+
+        // Seeking: OK jumps now.
+        if (seekTarget != null && ok) {
+            if (down) commitSeek()
+            return true
+        }
+
+        // Next-episode card: OK plays it now.
+        if ((nextCountdown != null || nextWaiting) && !controlsVisible && ok) {
+            if (down) playNext()
+            return true
+        }
+
+        when (key) {
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> { onArrow(event, forward = false); return true }
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { onArrow(event, forward = true); return true }
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_SPACE -> { if (down && event.repeatCount == 0) togglePlay(); return true }
+            KeyEvent.KEYCODE_MEDIA_PLAY -> { if (down) { player?.play(); showControls() }; return true }
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> { if (down) { player?.pause(); showControls() }; return true }
+            KeyEvent.KEYCODE_DPAD_UP -> {
+                if (down && event.repeatCount == 0) {
+                    if (resumeNotice != null && !controlsVisible) startOver() else { hideControls(); tracksOpen = true }
                 }
-                KeyEvent.KEYCODE_BACK -> if (nextCountdown != null) {
-                    if (event.action == KeyEvent.ACTION_DOWN) { nextCountdown = null; nextDismissed = true }
-                    return true
+                return true
+            }
+            KeyEvent.KEYCODE_DPAD_DOWN -> {
+                if (down && event.repeatCount == 0) {
+                    if (request.source is MediaSource.TorrentItem) { hideControls(); episodesOpen = true } else showControls()
                 }
+                return true
             }
         }
+        return super.dispatchKeyEvent(event)
+    }
 
-        if (resumeNotice != null && event.keyCode == KeyEvent.KEYCODE_DPAD_UP && !view.isControllerFullyVisible) {
-            if (event.action == KeyEvent.ACTION_DOWN) startOver()
-            return true
+    /** Back, one layer at a time; false when there's nothing left but to leave the player. */
+    private fun handleBack(): Boolean {
+        if (phase != Phase.Playing) return false
+        when {
+            episodesOpen || tracksOpen -> { episodesOpen = false; tracksOpen = false }
+            // Seeking: stay where playback was.
+            seekTarget != null -> cancelSeek()
+            // Next-episode card: keep watching the credits.
+            nextCountdown != null && !controlsVisible -> { nextCountdown = null; nextDismissed = true }
+            // The bar while playing: hide it (paused, Back leaves).
+            controlsVisible && player?.playWhenReady == true -> hideControls()
+            else -> return false
         }
-        if (event.keyCode == KeyEvent.KEYCODE_BACK && view.isControllerFullyVisible) {
-            // First Back hides the controls; the next one leaves the player.
-            if (event.action == KeyEvent.ACTION_DOWN) view.hideController()
-            return true
-        }
-        return view.dispatchKeyEvent(event) || super.dispatchKeyEvent(event)
+        return true
     }
 
     // UI
+
+    /**
+     * The line above the controls: the file's name; for a catalog title (whose files are only
+     * named for their numbers) "S1 · E2 · Its name", or the film's title.
+     */
+    private fun heading(): String {
+        val src = request.source as? MediaSource.TorrentItem
+        if (src == null || !CatalogEntry.isCatalogHash(src.hash)) return request.fileName
+        val label = TitleInfo.episodeLabel(request.fileName) ?: return request.collectionTitle ?: request.fileName
+        val number = dev.player.tv.data.Release.episodeNumber(request.fileName)
+        val name = model.torrent(src.hash)?.info?.let { info -> number?.let { model.tmdbEpisode(info, it.season, it.episode)?.name } }
+        return listOfNotNull(label, name).joinToString(" · ")
+    }
 
     @Composable
     private fun PlayerScreen() {
@@ -610,38 +863,24 @@ class PlayerActivity : ComponentActivity() {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { ctx ->
+                    // Just the picture and subtitles: the controls are ours (PlayerControls.kt).
                     PlayerView(ctx).apply {
-                        useController = true
-                        controllerShowTimeoutMs = 4_000
-                        setShowSubtitleButton(true)
-                        setShowNextButton(false)
-                        setShowPreviousButton(false)
-                        setShowShuffleButton(false)
+                        useController = false
                         setKeepContentOnPlayerReset(true)
-                        setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visibility ->
-                            controlsVisible = visibility == View.VISIBLE
-                        })
                         player = this@PlayerActivity.player
                         playerView = this
                     }
                 },
             )
 
-            // Title above the controls.
-            AnimatedVisibility(controlsVisible && phase == Phase.Playing, enter = fadeIn(), exit = fadeOut(),
-                modifier = Modifier.align(Alignment.TopStart)) {
-                Column(
-                    Modifier.fillMaxWidth()
-                        .background(Brush.verticalGradient(listOf(Color(0xCC000000), Color.Transparent)))
-                        .padding(horizontal = 58.dp, vertical = 32.dp)
-                ) {
-                    Text(request.fileName, style = MaterialTheme.typography.titleLarge, color = Color.White,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    request.collectionTitle?.let {
-                        Text(it, style = MaterialTheme.typography.bodyMedium, color = AppColors.secondaryText,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
+            AnimatedVisibility(controlsVisible && phase == Phase.Playing, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
+                PlayerBar(heading(), request.collectionTitle, transport, seekTarget, seekFrom)
+            }
+
+            // Waiting for data (a torrent fetching pieces after a jump).
+            AnimatedVisibility(transport.loading && phase == Phase.Playing && !episodesOpen && !tracksOpen,
+                enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.Center)) {
+                Panel { Text("Loading…", style = MaterialTheme.typography.titleMedium, color = Color.White) }
             }
 
             AnimatedVisibility(mediaInfo != null && !controlsVisible, enter = fadeIn(), exit = fadeOut(),
@@ -671,6 +910,15 @@ class PlayerActivity : ComponentActivity() {
                             modifier = Modifier.padding(top = 6.dp))
                     }
                 }
+            }
+
+            val src = request.source as? MediaSource.TorrentItem
+            AnimatedVisibility(episodesOpen && src != null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
+                if (src != null) PlayerEpisodes(model, src.hash, src.fileIndex, ::playFile)
+            }
+
+            if (tracksOpen) {
+                TrackMenu(trackChoices(C.TRACK_TYPE_AUDIO), trackChoices(C.TRACK_TYPE_TEXT)) { tracksOpen = false }
             }
 
             when (val ph = phase) {

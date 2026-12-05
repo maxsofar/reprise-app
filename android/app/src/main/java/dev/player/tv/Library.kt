@@ -20,6 +20,8 @@ val AppModel.shows: List<Torrent> get() = torrents.filter { it.isShow }
 val AppModel.movies: List<Torrent> get() = torrents.filterNot { it.isShow }
 
 fun AppModel.qualityBadges(torrent: Torrent): List<String> {
+    // What plays is the online version: the torrent's 4K says nothing about it.
+    if (usesOnline(torrent)) return listOf("ONLINE")
     val files = files(torrent)
     return memo("badges:${torrent.hash}", files) { Release.qualityBadges(listOf(torrent.title) + files.map { it.name }) }
 }
@@ -43,7 +45,7 @@ fun AppModel.orderedVideos(torrent: Torrent): List<TorrentFile> {
     return memo("videos:${torrent.hash}", files) {
         // Each name read once, not on every comparison.
         files.filter { it.isVideo }
-            .map { Triple(it, Release.episodeNumber(it.name), naturalParts(it.path)) }
+            .map { Triple(it, Release.episodeNumber(it.path), naturalParts(it.path)) }
             .sortedWith { a, b ->
                 val x = a.second
                 val y = b.second

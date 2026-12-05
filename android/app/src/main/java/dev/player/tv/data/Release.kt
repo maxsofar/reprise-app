@@ -9,13 +9,37 @@ data class EpisodeNumber(val season: Int, val episode: Int) : Comparable<Episode
 object Release {
     private val episodePatterns = listOf(Regex("""[Ss](\d{1,2})[ ._-]?[Ee](\d{1,3})"""), Regex("""(?<!\d)(\d{1,2})x(\d{2,3})(?!\d)"""))
 
-    /** "The.White.Lotus.S01E02..." → season 1, episode 2. Also "1x02". */
-    fun episodeNumber(fileName: String): EpisodeNumber? {
+    /** A season in a folder's name: "Season 2", "Hannah Montana season 2", "Сезон 2", "2 сезон", "S02". */
+    private val folderSeason = listOf(
+        Regex("""(?iu)(?:season|сезон)[ ._-]*(\d{1,2})(?!\d)"""),
+        Regex("""(?iu)(?<!\d)(\d{1,2})[ ._-]*(?:season|сезон)"""),
+        Regex("""(?iu)(?<![a-z0-9])s(\d{1,2})(?![0-9e])"""),
+    )
+
+    /** An episode in a name with no season in it: "Серия 04", "Episode 4", "E04", "04", "04. Title". */
+    private val bareEpisode = listOf(
+        Regex("""(?iu)(?:серия|episode|ep|эпизод)[ ._-]*(\d{1,3})(?!\d)"""),
+        Regex("""(?iu)(\d{1,3})[ ._-]*(?:серия|episode)"""),
+        Regex("""(?iu)(?<![a-z0-9])e(\d{1,3})(?!\d)"""),
+        Regex("""^(\d{1,3})(?:\D|$)"""),
+    )
+
+    /**
+     * "The.White.Lotus.S01E02..." → season 1, episode 2. Also "1x02". Given a file's path, a name
+     * that holds only the episode ("Season 2/Серия 04.avi") takes its season from the folders.
+     */
+    fun episodeNumber(path: String): EpisodeNumber? {
+        val name = path.substringAfterLast('/')
         for (p in episodePatterns) {
-            val m = p.find(fileName) ?: continue
+            val m = p.find(name) ?: continue
             return EpisodeNumber(m.groupValues[1].toInt(), m.groupValues[2].toInt())
         }
-        return null
+        val folders = path.substringBeforeLast('/', "").split('/').reversed()
+        val season = folders.firstNotNullOfOrNull { f -> folderSeason.firstNotNullOfOrNull { it.find(f)?.groupValues?.get(1)?.toInt() } }
+            ?: return null
+        val stem = name.substringBeforeLast('.')
+        val episode = bareEpisode.firstNotNullOfOrNull { it.find(stem)?.groupValues?.get(1)?.toInt() } ?: return null
+        return EpisodeNumber(season, episode)
     }
 
     /** "4K", "Dolby Vision", "HDR10+", "Atmos", from the release and file names. */
@@ -39,7 +63,7 @@ object Release {
 
 /** A series: from TMDB when Lampa added it, otherwise from the release name. */
 val Torrent.isShow: Boolean
-    get() = info.isSeries || Regex("""(?i)\bseason\b|сезон|\bS\d{2}\b""").containsMatchIn(title)
+    get() = info.isSeries || Regex("""(?iu)\bseason\b|сезон|\bS\d{2}\b""").containsMatchIn(title)
 
 /** Backdrop at card size: TMDB serves w780 as well as w1280. */
 val TitleInfo.cardBackdropUrl: String? get() = backdropUrl?.replace("/w1280/", "/w780/")
