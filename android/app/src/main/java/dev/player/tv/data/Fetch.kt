@@ -58,9 +58,26 @@ internal object Fetch {
         throw IOException("Too many redirects: $url")
     }
 
+    /**
+     * Any method, with a body or none, and no redirects followed: for WebDAV, whose PROPFIND and
+     * MKCOL Android's own HTTP client refuses to send.
+     */
+    fun request(
+        url: String,
+        method: String,
+        headers: Map<String, String> = emptyMap(),
+        body: ByteArray? = null,
+        connectTimeoutMs: Int = 8_000,
+        readTimeoutMs: Int = 20_000,
+        onSocket: (Socket) -> Unit = {},
+    ): Response = once(url, headers, connectTimeoutMs, readTimeoutMs, onSocket, method, body).let { Response(it.code, it.body) }
+
     private class Raw(val code: Int, val location: String?, val body: ByteArray)
 
-    private fun once(url: String, headers: Map<String, String>, connectTimeoutMs: Int, readTimeoutMs: Int, onSocket: (Socket) -> Unit): Raw {
+    private fun once(
+        url: String, headers: Map<String, String>, connectTimeoutMs: Int, readTimeoutMs: Int, onSocket: (Socket) -> Unit,
+        method: String = "GET", body: ByteArray? = null,
+    ): Raw {
         val u = URL(url)
         val https = u.protocol.equals("https", ignoreCase = true)
         val port = if (u.port > 0) u.port else if (https) 443 else 80
@@ -80,14 +97,15 @@ internal object Fetch {
             val path = (u.path.ifEmpty { "/" }) + (u.query?.let { "?$it" } ?: "")
             val request = buildString {
                 // HTTP/1.0: the answer comes whole, not in chunks, and the connection then closes.
-                append("GET ").append(path).append(" HTTP/1.0\r\n")
+                append(method).append(' ').append(path).append(" HTTP/1.0\r\n")
                 append("Host: ").append(u.host).append(if (u.port > 0) ":${u.port}" else "").append("\r\n")
                 append("User-Agent: Player-TV\r\n")
                 append("Connection: close\r\n")
                 headers.forEach { (k, v) -> append(k).append(": ").append(v).append("\r\n") }
+                if (body != null) append("Content-Length: ").append(body.size).append("\r\n")
                 append("\r\n")
             }
-            s.getOutputStream().apply { write(request.toByteArray()); flush() }
+            s.getOutputStream().apply { write(request.toByteArray()); body?.let(::write); flush() }
             val all = ByteArrayOutputStream()
             s.getInputStream().copyTo(all)
             val bytes = all.toByteArray()

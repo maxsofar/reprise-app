@@ -13,6 +13,11 @@ struct SettingsView: View {
     @State private var syncAddress = ""
     @State private var syncToken = ""
     @State private var syncTest: Status = .idle
+    /// The kind whose settings are showing; it's in use once saved.
+    @State private var syncKind: SyncKind = .off
+    @State private var folderAddress = ""
+    @State private var folderUser = ""
+    @State private var folderPassword = ""
 
     enum Status: Equatable {
         case idle, testing, ok(String), failed(String)
@@ -40,32 +45,61 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    TextField("Address", text: $syncAddress, prompt: Text("192.168.1.10:8095"))
-                        .keyboardType(.URL)
-                    SecureField("Access token", text: $syncToken, prompt: Text("optional"))
-                    ServerFinderRow(kind: .sync, current: syncAddress, onScan: scan) { pick($0) }
-                    HStack {
-                        switch syncTest {
-                        case .testing: ProgressView()
-                        case let .failed(message):
-                            Label(message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).lineLimit(2)
-                        default:
-                            Label(model.syncState.description, systemImage: syncIcon)
-                                .foregroundStyle(syncColor)
-                                .lineLimit(2)
+                    Picker("Sync with", selection: Binding(get: { syncKind }, set: { choose($0) })) {
+                        Text("Off").tag(SyncKind.off)
+                        Text("Sync server").tag(SyncKind.server)
+                        Text("WebDAV folder").tag(SyncKind.folder)
+                    }
+                    .pickerStyle(.segmented)
+                    switch syncKind {
+                    case .off:
+                        EmptyView()
+                    case .server:
+                        TextField("Address", text: $syncAddress, prompt: Text("192.168.1.10:8095"))
+                            .keyboardType(.URL)
+                        SecureField("Access token", text: $syncToken, prompt: Text("optional"))
+                        ServerFinderRow(kind: .sync, current: syncAddress, onScan: scan) { pick($0) }
+                    case .folder:
+                        TextField("Folder", text: $folderAddress, prompt: Text("https://cloud.example.com/remote.php/dav/files/me/Player"))
+                            .keyboardType(.URL)
+                        TextField("User name", text: $folderUser)
+                        SecureField("Password", text: $folderPassword, prompt: Text("unchanged if left empty"))
+                    }
+                    if syncKind != .off {
+                        HStack {
+                            switch syncTest {
+                            case .testing: ProgressView()
+                            case let .failed(message):
+                                Label(message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).lineLimit(2)
+                            default:
+                                if model.syncKind == syncKind {
+                                    Label(model.syncState.description, systemImage: syncIcon)
+                                        .foregroundStyle(syncColor)
+                                        .lineLimit(2)
+                                } else {
+                                    Text("Not in use yet: Save to switch to it").foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer()
+                            Button("Sync Now") { Task { await model.syncNow() } }
+                                .buttonStyle(.borderless)
+                                .disabled(model.syncKind != syncKind || !model.syncOn)
+                            Button("Save") { syncKind == .folder ? saveFolder() : saveSync() }
+                                .buttonStyle(.borderless)
+                                .disabled(syncTest == .testing)
                         }
-                        Spacer()
-                        Button("Sync Now") { Task { await model.syncNow() } }
-                            .buttonStyle(.borderless)
-                            .disabled(model.syncConfig == nil)
-                        Button("Save") { saveSync() }
-                            .buttonStyle(.borderless)
-                            .disabled(syncTest == .testing)
                     }
                 } header: {
                     Text("Progress sync")
                 } footer: {
-                    Text("The player-sync service from this project's sync-server folder. Port 8095 is assumed when none is given. Leave the address empty to keep progress on this iPad only.")
+                    switch syncKind {
+                    case .off:
+                        Text("Progress stays on this iPad. To share it with your other devices, choose a sync server or a folder in your cloud storage.")
+                    case .server:
+                        Text("The player-sync service from this project's sync-server folder. Port 8095 is assumed when none is given.")
+                    case .folder:
+                        Text("A folder in your own cloud storage, over WebDAV: Nextcloud, ownCloud, Yandex Disk, Koofr, a NAS. It's made if it isn't there, and each device keeps one small file in it. Use an app password where the service offers them. Other devices' changes show up within a minute or so.")
+                    }
                 }
 
                 Section {
@@ -101,6 +135,9 @@ struct SettingsView: View {
             address = model.serverAddress
             username = model.username
             syncAddress = model.syncAddress
+            syncKind = model.syncKind
+            folderAddress = model.folderAddress
+            folderUser = model.folderUser
         }
         .task {
             // Nothing set up yet: look for the servers right away.
@@ -150,7 +187,7 @@ struct SettingsView: View {
         let torr = found.filter { $0.kind == .torrServer }
         let sync = found.filter { $0.kind == .sync }
         if address.isEmpty, torr.count == 1 { pick(torr[0]) }
-        if syncAddress.isEmpty, sync.count == 1 { pick(sync[0]) }
+        if syncAddress.isEmpty, model.syncKind == .off, sync.count == 1 { pick(sync[0]) }
     }
 
     private func pick(_ server: DiscoveredServer) {
@@ -159,8 +196,28 @@ struct SettingsView: View {
             address = server.address
             connect()
         case .sync:
+            syncKind = .server
             syncAddress = server.address
             saveSync()
+        }
+    }
+
+    private func choose(_ kind: SyncKind) {
+        syncKind = kind
+        syncTest = .idle
+        if kind == .off { Task { await model.turnSyncOff() } }
+    }
+
+    private func saveFolder() {
+        syncTest = .testing
+        Task {
+            do {
+                try await model.updateSyncFolder(address: folderAddress, user: folderUser,
+                                                 password: folderPassword.isEmpty ? model.currentFolderPassword : folderPassword)
+                syncTest = .idle
+            } catch {
+                syncTest = .failed(error.localizedDescription + AppModel.localNetworkHint(error))
+            }
         }
     }
 

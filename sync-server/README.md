@@ -48,6 +48,19 @@ curl http://<server>:8095/v1/health
 
 Then in the player, go to **Settings → Progress sync**, enter `<server>:8095` and click Save.
 
+## No server? Use a cloud folder
+
+The players can also sync through a folder in your own cloud storage, over WebDAV: Nextcloud,
+ownCloud, Yandex Disk, Koofr, a NAS's WebDAV share. Choose **Settings → Progress sync → WebDAV
+folder** in each player and enter the same folder address, user name and password (an app
+password, where the service offers them). The folder is created if it isn't there. Each device
+keeps its own small file in it (`progress-<device>.json`) and reads the others', so devices never
+overwrite each other; changes show up on the other devices within a minute or so rather than at
+once. The TV's online library travels the same way.
+
+To try it without an account, `scripts/webdav_test_server.py` is a tiny WebDAV server for your
+own network.
+
 ## Online catalog (optional, TV)
 
 The same service can also be the TV's online catalog: give it a Lampac provider with
@@ -63,7 +76,8 @@ python3 player_sync.py --port 8096 --no-sync --catalog-upstream http://127.0.0.1
 ```
 
 `/v1/health` says which of the two a server runs (`"sync"`, `"catalog"`). Online titles saved
-to the library stay on the TV, and travel to other devices with progress when sync is set up.
+to the library stay on the TV, and travel to other devices with progress when sync (a server or a
+folder) is set up.
 
 ## Security
 

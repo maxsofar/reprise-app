@@ -47,6 +47,11 @@ public final class AppModel {
     public let store: SyncingProgressStore
     public private(set) var syncAddress: String
     private var syncToken: String
+    /// How progress syncs: through the sync server, a WebDAV folder, or not at all.
+    public private(set) var syncKind: SyncKind
+    public private(set) var folderAddress: String
+    public private(set) var folderUser: String
+    private var folderPassword: String
     public private(set) var syncState: SyncState = .off
     public let deviceID: String
     public let deviceName: String
@@ -66,8 +71,14 @@ public final class AppModel {
         deviceName = Self.currentDeviceName()
         store = SyncingProgressStore(local: LocalProgressStore(fileURL: LocalProgressStore.defaultURL()),
                                      stateURL: SyncingProgressStore.defaultStateURL())
-        syncAddress = defaults.string(forKey: "syncAddress") ?? ""
+        let savedSyncAddress = defaults.string(forKey: "syncAddress") ?? ""
+        syncAddress = savedSyncAddress
         syncToken = Keychain.password(account: "token", service: Keychain.syncServer) ?? ""
+        folderAddress = defaults.string(forKey: "folderAddress") ?? ""
+        folderUser = defaults.string(forKey: "folderUser") ?? ""
+        folderPassword = Keychain.password(account: "folder", service: Keychain.syncFolder) ?? ""
+        let savedKind = defaults.string(forKey: "syncKind").flatMap(SyncKind.init(rawValue:))
+        syncKind = savedKind ?? (savedSyncAddress.isEmpty ? .off : .server)
         audioLanguage = defaults.string(forKey: "audioLanguage")
         subtitleLanguage = defaults.string(forKey: "subtitleLanguage")
         Task { await startSync() }
@@ -82,39 +93,86 @@ public final class AppModel {
         return SyncServerConfig(baseURL: url, token: syncToken.isEmpty ? nil : syncToken)
     }
 
+    public var folderConfig: WebDavConfig? {
+        WebDavConfig.normalizedURL(from: folderAddress).map { WebDavConfig(folderURL: $0, user: folderUser, password: folderPassword) }
+    }
+
+    /// Where progress syncs now, or nil: it stays on this device.
+    private var syncTransport: (any SyncTransport)? {
+        switch syncKind {
+        case .off: nil
+        case .server: syncConfig.map { SyncClient(config: $0) }
+        case .folder: folderConfig.map { WebDavTransport(config: $0, deviceID: deviceID, deviceName: deviceName) }
+        }
+    }
+
+    public var syncOn: Bool { syncTransport != nil }
+
     private func startSync() async {
         await store.setHandlers(
             onChange: { await AppModel.shared.refreshContinueWatching() },
             onState: { state in await MainActor.run { AppModel.shared.syncState = state } }
         )
-        await store.configure(syncConfig)
+        await store.configure(transport: syncTransport)
         syncState = await store.syncNow()
         await store.startLive()
         await refreshContinueWatching()
     }
 
-    /// Tests the sync server first; settings are only kept if it answers. Empty address turns sync off.
+    /// Tests the sync server first; settings are only kept if it answers, and progress then syncs
+    /// through it. Empty address turns sync off.
     public func updateSync(address: String, token: String) async throws {
         let trimmed = address.trimmingCharacters(in: .whitespaces)
         if !trimmed.isEmpty {
             guard let url = TorrServerConfig.normalizedURL(from: trimmed, defaultPort: Self.defaultSyncPort) else {
                 throw URLError(.badURL)
             }
-            let client = SyncClient(config: SyncServerConfig(baseURL: url, token: token.isEmpty ? nil : token))
-            if try await client.health().sync == false { throw SyncError.syncOff }
-            _ = try await client.pull(since: Int.max) // checks the token without downloading anything
+            try await SyncClient(config: SyncServerConfig(baseURL: url, token: token.isEmpty ? nil : token)).check()
         }
         syncAddress = trimmed
         syncToken = token
         defaults.set(trimmed, forKey: "syncAddress")
         Keychain.setPassword(token, account: "token", service: Keychain.syncServer)
+        await apply(trimmed.isEmpty ? .off : .server)
+    }
+
+    /// Checks the folder can be read (making it when it isn't there) before saving, and syncs
+    /// through it. Empty address turns sync off.
+    public func updateSyncFolder(address: String, user: String, password: String) async throws {
+        let trimmed = address.trimmingCharacters(in: .whitespaces)
+        let name = user.trimmingCharacters(in: .whitespaces)
+        if !trimmed.isEmpty {
+            guard let url = WebDavConfig.normalizedURL(from: trimmed) else { throw URLError(.badURL) }
+            try await WebDavTransport(config: WebDavConfig(folderURL: url, user: name, password: password),
+                                      deviceID: deviceID, deviceName: deviceName).check()
+        }
+        folderAddress = trimmed
+        folderUser = name
+        folderPassword = password
+        defaults.set(trimmed, forKey: "folderAddress")
+        defaults.set(name, forKey: "folderUser")
+        Keychain.setPassword(password, account: "folder", service: Keychain.syncFolder)
+        await apply(trimmed.isEmpty ? .off : .folder)
+    }
+
+    /// Keeps progress on this device only; the server's and the folder's settings stay, to turn back on.
+    public func turnSyncOff() async {
+        await apply(.off)
+    }
+
+    /// The saved folder password, for a Save that leaves the field empty.
+    public var currentFolderPassword: String { folderPassword }
+
+    private func apply(_ kind: SyncKind) async {
+        syncKind = kind
+        defaults.set(kind.rawValue, forKey: "syncKind")
         await startSync()
     }
 
     /// Before resuming, fetch the latest position from other devices, but never hold up
     /// playback for more than a moment.
     public func syncBeforePlay() async {
-        guard syncConfig != nil else { return }
+        guard syncOn else { return }
         let store = self.store
         await withTaskGroup(of: Void.self) { group in
             group.addTask { await store.syncNow() }
@@ -321,4 +379,9 @@ public final class AppModel {
         for key in item.keys { try? await store.remove(key: key) }
         await refreshContinueWatching()
     }
+}
+
+/// How progress syncs between devices.
+public enum SyncKind: String, Sendable, CaseIterable {
+    case off, server, folder
 }

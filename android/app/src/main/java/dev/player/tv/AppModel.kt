@@ -29,6 +29,9 @@ import dev.player.tv.data.PlaybackProgress
 import dev.player.tv.data.ProgressRepository
 import dev.player.tv.data.ServerDiscovery
 import dev.player.tv.data.SyncClient
+import dev.player.tv.data.SyncTransport
+import dev.player.tv.data.WebDavConfig
+import dev.player.tv.data.WebDavTransport
 import dev.player.tv.data.SyncServerConfig
 import dev.player.tv.data.SyncState
 import dev.player.tv.data.Torrent
@@ -40,7 +43,6 @@ import dev.player.tv.data.TorrentFile
 import dev.player.tv.data.CatalogClient
 import dev.player.tv.data.CatalogEntry
 import dev.player.tv.data.CatalogEpisodes
-import dev.player.tv.data.CatalogLibraryClient
 import dev.player.tv.data.CatalogOption
 import dev.player.tv.data.CatalogSource
 import kotlinx.coroutines.CancellationException
@@ -258,6 +260,17 @@ class AppModel private constructor(context: Context) {
     var syncAddress by mutableStateOf(prefs.getString("syncAddress", "") ?: "")
         private set
     private var syncToken = secret("syncToken")
+    /** How progress syncs: through the sync server, a WebDAV folder, or not at all. */
+    var syncKind by mutableStateOf(
+        prefs.getString("syncKind", null)?.let { k -> SyncKind.entries.firstOrNull { it.name == k } }
+            ?: if (syncAddress.isNotEmpty()) SyncKind.Server else SyncKind.Off
+    )
+        private set
+    var folderUrl by mutableStateOf(prefs.getString("folderUrl", "") ?: "")
+        private set
+    var folderUser by mutableStateOf(prefs.getString("folderUser", "") ?: "")
+        private set
+    private var folderPassword = secret("folderPassword")
     var syncState by mutableStateOf<SyncState>(SyncState.Off)
         private set
 
@@ -312,9 +325,14 @@ class AppModel private constructor(context: Context) {
 
     init {
         scope.launch { store.syncState.collect { syncState = it } }
-        scope.launch { store.changes.collect { refreshContinueWatching() } }
         scope.launch {
-            store.configure(syncConfig)
+            store.changes.collect {
+                refreshContinueWatching()
+                reloadCatalog()
+            }
+        }
+        scope.launch {
+            store.configure(syncTransport())
             storeReady.complete(Unit)
             refreshContinueWatching()
         }
@@ -499,40 +517,33 @@ class AppModel private constructor(context: Context) {
     private val catalogEntries = mutableStateMapOf<String, CatalogEntry>()
 
     val catalogClient: CatalogClient? get() = catalogConfig?.let(::CatalogClient)
-    private val catalogLibrary: CatalogLibraryClient? get() = syncConfig?.let(::CatalogLibraryClient)
 
     /** An episode's (or a film's) catalog address, by title hash and file id. */
     private val catalogRefs = HashMap<String, Map<Int, String>>()
 
-    private fun loadCatalogCache() {
-        val raw = prefs.getString("catalogLibrary", null) ?: return
-        runCatching {
-            val a = org.json.JSONArray(raw)
-            CatalogEntry.latest((0 until a.length()).mapNotNull { a.optJSONObject(it) }).forEach { (k, v) -> catalogEntries[k] = v }
-        }
-    }
+    private suspend fun refreshCatalog() = reloadCatalog()
 
-    private fun saveCatalogCache() {
-        val a = org.json.JSONArray()
-        catalogEntries.values.forEach { a.put(it.toJson()) }
-        prefs.edit().putString("catalogLibrary", a.toString()).apply()
-    }
-
-    private suspend fun refreshCatalog() {
-        if (catalogEntries.isEmpty()) loadCatalogCache()
-        val lib = catalogLibrary ?: return
-        val fresh = try { lib.all() } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            android.util.Log.w("Catalog", "library failed: $e")
-            return
+    /**
+     * The library's online titles, from the progress store: they sync with progress (the server
+     * or the folder), and stay on this TV without it. Ones kept in the settings before move there.
+     */
+    private suspend fun reloadCatalog() {
+        storeReady.await()
+        prefs.getString("catalogLibrary", null)?.let { raw ->
+            runCatching {
+                val a = org.json.JSONArray(raw)
+                CatalogEntry.latest((0 until a.length()).mapNotNull { a.optJSONObject(it) }).values.forEach { store.saveExtra(it.toJson()) }
+            }
+            prefs.edit().remove("catalogLibrary").apply()
         }
-        fresh.forEach { (k, v) -> if ((catalogEntries[k]?.updatedAt ?: -1) <= v.updatedAt) catalogEntries[k] = v }
-        saveCatalogCache()
-        // Titles saved here that the sync server hasn't got (saved before sync was set up, or
-        // while it was out of reach) go up now.
-        catalogEntries.filter { (k, v) -> (fresh[k]?.updatedAt ?: -1) < v.updatedAt }.values.forEach { entry ->
-            try { lib.put(entry) } catch (e: Exception) { if (e is CancellationException) throw e; return }
+        val saved = CatalogEntry.latest(store.extras(CatalogEntry.KEY_PREFIX))
+        if (saved == catalogEntries.toMap()) return
+        saved.keys.filter { catalogEntries[it] != saved[it] }.forEach { k ->
+            catalogEntries[k]?.hash?.let { catalogRefs.remove(it); details.remove(it) }
         }
+        catalogEntries.clear()
+        catalogEntries.putAll(saved)
+        mergeLibrary()
     }
 
     fun catalogEntry(hash: String): CatalogEntry? =
@@ -587,13 +598,11 @@ class AppModel private constructor(context: Context) {
             posterUrl = title.posterUrl, backdropUrl = title.backdropUrl, voice = voice.name, ref = voice.ref, addedAt = now,
             source = source?.id, sourceName = source?.name, originalTitle = title.originalTitle,
         )
-        // Kept on this TV first; with sync set up it goes to the other devices too (or on the next
-        // refresh, if the sync server can't be reached now).
-        runCatching { catalogLibrary?.put(entry) }.onFailure { if (it is CancellationException) throw it }
+        // Kept on this TV; with sync set up it goes to the other devices too (once they can be reached).
+        store.saveExtra(entry.toJson())
         catalogEntries[entry.key] = entry
         catalogRefs.remove(entry.hash)
         details.remove(entry.hash)
-        saveCatalogCache()
         mergeLibrary()
         return entry.hash
     }
@@ -607,10 +616,9 @@ class AppModel private constructor(context: Context) {
 
     private suspend fun removeCatalog(entry: CatalogEntry) {
         val gone = entry.copy(deleted = true, updatedAt = System.currentTimeMillis())
-        runCatching { catalogLibrary?.put(gone) }.onFailure { if (it is CancellationException) throw it }
+        store.saveExtra(gone.toJson())
         catalogEntries[gone.key] = gone
         details.remove(entry.hash)
-        saveCatalogCache()
         mergeLibrary()
     }
 
@@ -820,21 +828,62 @@ class AppModel private constructor(context: Context) {
         get() = TorrServerConfig.normalizedUrl(syncAddress, DEFAULT_SYNC_PORT)
             ?.let { SyncServerConfig(it, syncToken.ifEmpty { null }) }
 
-    /** Checks the server answers before saving. An empty address turns sync off. */
+    val folderConfig: WebDavConfig?
+        get() = WebDavConfig.normalizedUrl(folderUrl)?.let { WebDavConfig(it, folderUser, folderPassword) }
+
+    /** Where progress syncs now, or null: it stays on this TV. */
+    private fun syncTransport(): SyncTransport? = when (syncKind) {
+        SyncKind.Off -> null
+        SyncKind.Server -> syncConfig?.let(::SyncClient)
+        SyncKind.Folder -> folderConfig?.let { WebDavTransport(it, deviceID, deviceName) }
+    }
+
+    val syncOn: Boolean get() = syncTransport() != null
+
+    /** Checks the server answers before saving, and syncs through it. An empty address turns sync off. */
     suspend fun updateSync(address: String, token: String) {
         val trimmed = address.trim()
         if (trimmed.isNotEmpty()) {
             val url = TorrServerConfig.normalizedUrl(trimmed, DEFAULT_SYNC_PORT)
                 ?: throw IllegalArgumentException("Enter an address like 192.168.1.10:8095")
-            SyncClient(SyncServerConfig(url, token.ifEmpty { null })).health()
+            SyncClient(SyncServerConfig(url, token.ifEmpty { null })).check()
         }
         syncAddress = trimmed
         syncToken = token
         prefs.edit().putString("syncAddress", trimmed).putString("syncToken", dev.player.tv.data.Secrets.encrypt(token)).apply()
-        store.configure(syncConfig)
-        store.startLive()
-        syncNow()
+        applySync(if (trimmed.isEmpty()) SyncKind.Off else SyncKind.Server)
     }
+
+    /** Checks the folder can be read (making it when it isn't there) before saving, and syncs through it. */
+    suspend fun updateSyncFolder(url: String, user: String, password: String) {
+        val trimmed = url.trim()
+        if (trimmed.isNotEmpty()) {
+            val folder = WebDavConfig.normalizedUrl(trimmed)
+                ?: throw IllegalArgumentException("Enter the folder's address, like https://cloud.example.com/remote.php/dav/files/me/Player")
+            WebDavTransport(WebDavConfig(folder, user.trim(), password), deviceID, deviceName).check()
+        }
+        folderUrl = trimmed
+        folderUser = user.trim()
+        folderPassword = password
+        prefs.edit().putString("folderUrl", trimmed).putString("folderUser", folderUser)
+            .putString("folderPassword", dev.player.tv.data.Secrets.encrypt(password)).apply()
+        applySync(if (trimmed.isEmpty()) SyncKind.Off else SyncKind.Folder)
+    }
+
+    /** Keeps progress on this TV only; the server's and the folder's settings stay, to turn back on. */
+    suspend fun turnSyncOff() = applySync(SyncKind.Off)
+
+    private suspend fun applySync(kind: SyncKind) {
+        syncKind = kind
+        prefs.edit().putString("syncKind", kind.name).apply()
+        store.configure(syncTransport())
+        if (kind != SyncKind.Off) {
+            if (liveWanted) store.startLive()
+            syncNow()
+        }
+    }
+
+    fun currentFolderPassword(): String = folderPassword
 
     fun currentSyncToken(): String = syncToken
 
@@ -859,7 +908,7 @@ class AppModel private constructor(context: Context) {
 
     /** Fetch the latest position from other devices, but never hold up playback for long. */
     suspend fun syncBeforePlay() {
-        if (syncConfig == null) return
+        if (!syncOn) return
         withTimeoutOrNull(2_500) { storeReady.await(); store.syncNow() }
     }
 
@@ -995,3 +1044,5 @@ data class SearchRef(
         }
     }
 }
+
+enum class SyncKind { Off, Server, Folder }

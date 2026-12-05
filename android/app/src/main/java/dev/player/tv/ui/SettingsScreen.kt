@@ -37,6 +37,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
 import dev.player.tv.AppModel
+import dev.player.tv.SyncKind
 import dev.player.tv.data.DiscoveredServer
 import dev.player.tv.data.Languages
 import kotlinx.coroutines.launch
@@ -46,8 +47,11 @@ private sealed interface Status {
     data object Working : Status
     data class Ok(val text: String) : Status
     data class Failed(val text: String) : Status
+    /** A plain remark, not good or bad news. */
+    data class Note(val text: String) : Status
 }
 
+@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun SettingsScreen(model: AppModel, nav: NavSlot) {
     val scope = rememberCoroutineScope()
@@ -60,6 +64,11 @@ fun SettingsScreen(model: AppModel, nav: NavSlot) {
     var syncAddress by remember { mutableStateOf(model.syncAddress) }
     var syncToken by remember { mutableStateOf("") }
     var syncStatus by remember { mutableStateOf<Status>(Status.Idle) }
+    // The kind whose settings are showing; it's in use once saved.
+    var syncKind by remember { mutableStateOf(model.syncKind) }
+    var folderUrl by remember { mutableStateOf(model.folderUrl) }
+    var folderUser by remember { mutableStateOf(model.folderUser) }
+    var folderPassword by remember { mutableStateOf("") }
     var catalogAddress by remember { mutableStateOf(model.catalogAddress) }
     var catalogToken by remember { mutableStateOf("") }
     var catalogStatus by remember { mutableStateOf<Status>(Status.Idle) }
@@ -90,6 +99,24 @@ fun SettingsScreen(model: AppModel, nav: NavSlot) {
         }
     }
 
+    fun saveFolder() {
+        syncStatus = Status.Working
+        scope.launch {
+            syncStatus = try {
+                model.updateSyncFolder(folderUrl, folderUser, folderPassword.ifEmpty { model.currentFolderPassword() })
+                Status.Idle
+            } catch (e: Exception) {
+                Status.Failed(e.message ?: e.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun chooseSync(kind: SyncKind) {
+        syncKind = kind
+        syncStatus = Status.Idle
+        if (kind == SyncKind.Off) scope.launch { model.turnSyncOff() }
+    }
+
     fun saveCatalog() {
         catalogStatus = Status.Working
         scope.launch {
@@ -105,7 +132,7 @@ fun SettingsScreen(model: AppModel, nav: NavSlot) {
     fun pick(server: DiscoveredServer) {
         when (server.kind) {
             DiscoveredServer.Kind.TorrServer -> { address = server.address; connect() }
-            DiscoveredServer.Kind.Sync -> { syncAddress = server.address; saveSync() }
+            DiscoveredServer.Kind.Sync -> { syncKind = SyncKind.Server; syncAddress = server.address; saveSync() }
             DiscoveredServer.Kind.Catalog -> { catalogAddress = server.address; saveCatalog() }
         }
     }
@@ -116,7 +143,7 @@ fun SettingsScreen(model: AppModel, nav: NavSlot) {
         found.filter { it.kind == DiscoveredServer.Kind.TorrServer }.singleOrNull()
             ?.takeIf { address.isBlank() }?.let(::pick)
         found.filter { it.kind == DiscoveredServer.Kind.Sync }.singleOrNull()
-            ?.takeIf { syncAddress.isBlank() }?.let(::pick)
+            ?.takeIf { syncAddress.isBlank() && model.syncKind == SyncKind.Off }?.let(::pick)
         found.filter { it.kind == DiscoveredServer.Kind.Catalog }.singleOrNull()
             ?.takeIf { catalogAddress.isBlank() }?.let(::pick)
     }
@@ -164,27 +191,40 @@ fun SettingsScreen(model: AppModel, nav: NavSlot) {
         item { Text("Progress sync", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 12.dp)) }
         item {
             Column(Modifier.widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                TvTextField(syncAddress, { syncAddress = it }, "Address", "192.168.1.10:8095", keyboardType = KeyboardType.Ascii)
-                TvTextField(syncToken, { syncToken = it }, "Access token (optional)", "unchanged if left empty", password = true)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Button(
-                        enabled = syncStatus != Status.Working,
-                        onClick = ::saveSync,
-                    ) { Text("Save") }
-                    // Disabled TV buttons still take focus, so show this only when it can work.
-                    if (model.syncConfig != null) {
-                        Spacer(Modifier.width(12.dp))
-                        OutlinedButton(onClick = { scope.launch { model.syncNow() } }) { Text("Sync Now") }
-                    }
-                    Spacer(Modifier.width(20.dp))
-                    StatusText(if (syncStatus == Status.Idle) Status.Ok(model.syncState.description) else syncStatus)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FilterChip(selected = syncKind == SyncKind.Off, onClick = { chooseSync(SyncKind.Off) }) { Text("Off") }
+                    FilterChip(selected = syncKind == SyncKind.Server, onClick = { chooseSync(SyncKind.Server) }) { Text("Sync server") }
+                    FilterChip(selected = syncKind == SyncKind.Folder, onClick = { chooseSync(SyncKind.Folder) }) { Text("WebDAV folder") }
                 }
-                FinderRow(model, DiscoveredServer.Kind.Sync, syncAddress, { scope.launch { findServers() } }, ::pick)
-                Text(
-                    "The player-sync service from this project's sync-server folder. Port 8095 is assumed when none is given. " +
-                        "Leave the address empty to keep progress on this TV only.",
-                    color = AppColors.secondaryText, style = MaterialTheme.typography.bodySmall,
-                )
+                when (syncKind) {
+                    SyncKind.Off -> Text(
+                        "Progress stays on this TV. To share it with your other devices, choose a sync server or a folder in your cloud storage.",
+                        color = AppColors.secondaryText, style = MaterialTheme.typography.bodySmall,
+                    )
+                    SyncKind.Server -> {
+                        TvTextField(syncAddress, { syncAddress = it }, "Address", "192.168.1.10:8095", keyboardType = KeyboardType.Ascii)
+                        TvTextField(syncToken, { syncToken = it }, "Access token (optional)", "unchanged if left empty", password = true)
+                        SyncButtons(model, syncKind, syncStatus, ::saveSync, scope)
+                        FinderRow(model, DiscoveredServer.Kind.Sync, syncAddress, { scope.launch { findServers() } }, ::pick)
+                        Text(
+                            "The player-sync service from this project's sync-server folder. Port 8095 is assumed when none is given.",
+                            color = AppColors.secondaryText, style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    SyncKind.Folder -> {
+                        TvTextField(folderUrl, { folderUrl = it }, "Folder address", "https://cloud.example.com/remote.php/dav/files/me/Player",
+                            keyboardType = KeyboardType.Uri)
+                        TvTextField(folderUser, { folderUser = it }, "User name", "", keyboardType = KeyboardType.Ascii)
+                        TvTextField(folderPassword, { folderPassword = it }, "Password", "unchanged if left empty", password = true)
+                        SyncButtons(model, syncKind, syncStatus, ::saveFolder, scope)
+                        Text(
+                            "A folder in your own cloud storage, over WebDAV: Nextcloud, ownCloud, Yandex Disk, Koofr, a NAS. " +
+                                "It's made if it isn't there, and each device keeps one small file in it. Use an app password " +
+                                "where the service offers them. Other devices' changes show up within a minute or so.",
+                            color = AppColors.secondaryText, style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
             }
         }
 
@@ -228,6 +268,27 @@ fun SettingsScreen(model: AppModel, nav: NavSlot) {
         }
 
         item { Text("This device: ${model.deviceName}", color = AppColors.secondaryText, modifier = Modifier.padding(top = 12.dp)) }
+    }
+}
+
+/** Save, Sync Now, and how sync is doing: for the kind in use, or "not in use" for one being set up. */
+@Composable
+private fun SyncButtons(model: AppModel, shown: SyncKind, status: Status, onSave: () -> Unit, scope: kotlinx.coroutines.CoroutineScope) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Button(enabled = status != Status.Working, onClick = onSave) { Text("Save") }
+        // Disabled TV buttons still take focus, so show this only when it can work.
+        if (model.syncKind == shown && model.syncOn) {
+            Spacer(Modifier.width(12.dp))
+            OutlinedButton(onClick = { scope.launch { model.syncNow() } }) { Text("Sync Now") }
+        }
+        Spacer(Modifier.width(20.dp))
+        StatusText(
+            when {
+                status != Status.Idle -> status
+                model.syncKind == shown -> Status.Ok(model.syncState.description)
+                else -> Status.Note("Not in use yet: Save to switch to it")
+            }
+        )
     }
 }
 
@@ -290,5 +351,6 @@ private fun StatusText(status: Status) {
         Status.Working -> Text("Checking…", color = AppColors.secondaryText)
         is Status.Ok -> Text(status.text, color = AppColors.ok, maxLines = 2)
         is Status.Failed -> Text(status.text, color = AppColors.danger, maxLines = 3)
+        is Status.Note -> Text(status.text, color = AppColors.secondaryText, maxLines = 2)
     }
 }

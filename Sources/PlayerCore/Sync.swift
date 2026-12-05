@@ -27,8 +27,23 @@ public enum SyncError: LocalizedError, Sendable {
     }
 }
 
+/// Where progress is synced: the sync server or a WebDAV folder. For both, the newest copy of a
+/// record (by `updatedAt`) wins.
+public protocol SyncTransport: Sendable {
+    /// Which server or folder: a new one starts from scratch.
+    var id: String { get }
+    /// Whether `fetch` can wait for changes (a long poll); otherwise they're looked for now and then.
+    var waits: Bool { get }
+    /// Throws, with a message for the viewer, when it can't be reached or rejects the sign-in.
+    func check() async throws
+    /// Sends records; false when the other side had newer copies of some (worth fetching).
+    func send(_ records: [PlaybackProgress]) async throws -> Bool
+    /// Records changed after `since`, and the position to ask from next time.
+    func fetch(since: Int, wait: Int) async throws -> (seq: Int, records: [PlaybackProgress])
+}
+
 /// Client for `sync-server/player_sync.py`.
-public struct SyncClient: Sendable {
+public struct SyncClient: SyncTransport {
     public let config: SyncServerConfig
     private let session: URLSession
 
@@ -45,6 +60,22 @@ public struct SyncClient: Sendable {
         public let sync: Bool?
         /// Whether it also runs the online catalog (a separate setting, on the TV).
         public let catalog: Bool?
+    }
+
+    public var id: String { config.baseURL.absoluteString }
+    public var waits: Bool { true }
+
+    public func check() async throws {
+        if try await health().sync == false { throw SyncError.syncOff }
+        _ = try await pull(since: Int.max) // checks the token without downloading anything
+    }
+
+    public func send(_ records: [PlaybackProgress]) async throws -> Bool {
+        try await push(records).accepted.count >= records.count
+    }
+
+    public func fetch(since: Int, wait: Int) async throws -> (seq: Int, records: [PlaybackProgress]) {
+        try await pull(since: since, wait: wait)
     }
 
     public func health() async throws -> Health {
@@ -117,15 +148,20 @@ public enum SyncState: Equatable, Sendable {
     }
 }
 
-/// Progress store that works offline and syncs with the self-hosted server:
+/// Progress store that works offline and syncs with the self-hosted server or a WebDAV folder:
 /// - reads always come from the local cache, so the UI never waits on the network;
-/// - writes land locally first and are queued until the server accepts them;
-/// - `startLive` keeps a long-poll open, so a save on one device shows up on the others within
-///   a second or two.
+/// - writes land locally first and are queued until the other side has them;
+/// - `startLive` keeps a long-poll open to the server, so a save on one device shows up on the
+///   others within a second or two; a folder is looked at every minute instead.
 public actor SyncingProgressStore: ProgressStore {
     private let local: LocalProgressStore
     private let stateURL: URL
-    private var client: SyncClient?
+    private var transport: (any SyncTransport)?
+    /// A folder's file is written at most every `folderPushGap`; this is the write waiting its turn.
+    private var laterPush: Task<Void, Never>?
+    private var lastPush = Date.distantPast
+    private static let folderPushGap: TimeInterval = 30
+    private static let folderLookEvery: TimeInterval = 60
 
     private struct State: Codable {
         var server: String?
@@ -156,20 +192,27 @@ public actor SyncingProgressStore: ProgressStore {
         self.onStateChange = onState
     }
 
-    /// Switches servers (or turns sync off with nil). A new server starts from scratch: everything
-    /// local is queued for upload and everything remote is downloaded.
+    /// Switches to a sync server (or turns sync off with nil).
     public func configure(_ config: SyncServerConfig?) async {
+        await configure(transport: config.map { SyncClient(config: $0) })
+    }
+
+    /// Switches servers or folders (or turns sync off with nil). A new one starts from scratch:
+    /// everything local is queued for upload and everything remote is downloaded.
+    public func configure(transport: (any SyncTransport)?) async {
         liveTask?.cancel()
         liveTask = nil
-        client = config.map { SyncClient(config: $0) }
-        let id = config?.baseURL.absoluteString
+        laterPush?.cancel()
+        laterPush = nil
+        self.transport = transport
+        let id = transport?.id
         if id != state.server {
             state.server = id
             state.seq = 0
             state.pending = id == nil ? [] : Set(await local.allKeys)
             persistState()
         }
-        await setSyncState(client == nil ? .off : .syncing)
+        await setSyncState(transport == nil ? .off : .syncing)
     }
 
     // MARK: ProgressStore
@@ -181,13 +224,13 @@ public actor SyncingProgressStore: ProgressStore {
     public func save(_ progress: PlaybackProgress) async throws {
         try await local.save(progress)
         enqueue(progress.key)
-        await pushPending()
+        await pushSoon()
     }
 
     public func remove(key: String) async throws {
         guard try await local.tombstone(key: key) != nil else { return }
         enqueue(key)
-        await pushPending()
+        await pushSoon()
     }
 
     public func recent(limit: Int) async throws -> [PlaybackProgress] {
@@ -199,24 +242,29 @@ public actor SyncingProgressStore: ProgressStore {
     /// Push queued changes, then pull everything new. Safe to call any time.
     @discardableResult
     public func syncNow() async -> SyncState {
-        guard client != nil else { return .off }
+        guard transport != nil else { return .off }
+        laterPush?.cancel()
+        laterPush = nil
         await pushPending()
         await pull(wait: 0)
         return syncState
     }
 
-    /// Keeps a long-poll open until `stopLive` or `configure`. Retries with backoff when offline.
+    /// Keeps looking for other devices' changes until `stopLive` or `configure`: a long poll to the
+    /// server, or a look at the folder every minute. Retries with backoff when offline.
     public func startLive() {
-        guard client != nil, liveTask == nil else { return }
+        guard let transport, liveTask == nil else { return }
+        let waits = transport.waits
         liveTask = Task { [weak self] in
             var backoff: UInt64 = 2
             while !Task.isCancelled {
                 guard let self else { return }
-                let ok = await self.pull(wait: 25)
+                let ok = await self.pull(wait: waits ? 25 : 0)
                 if Task.isCancelled { return }
                 if ok {
                     backoff = 2
                     await self.pushPending()
+                    if !waits { try? await Task.sleep(for: .seconds(Self.folderLookEvery)) }
                 } else {
                     try? await Task.sleep(for: .seconds(Double(backoff)))
                     backoff = min(backoff * 2, 60)
@@ -225,34 +273,61 @@ public actor SyncingProgressStore: ProgressStore {
         }
     }
 
+    /// Stops looking for changes; a write still waiting its turn goes now (the app is being left).
     public func stopLive() {
         liveTask?.cancel()
         liveTask = nil
+        if let waiting = laterPush {
+            waiting.cancel()
+            laterPush = nil
+            Task { await pushPending() }
+        }
     }
 
     public var pendingCount: Int { state.pending.count }
 
     private func enqueue(_ key: String) {
-        guard client != nil || state.server != nil else { return }
+        guard transport != nil || state.server != nil else { return }
         state.pending.insert(key)
         persistState()
     }
 
+    /// The server takes every save straight away. A folder's file is a whole file to upload each
+    /// time, so while a video plays it's written at most every half minute.
+    private func pushSoon() async {
+        guard let transport else { return }
+        if transport.waits { return await pushPending() }
+        guard laterPush == nil else { return }
+        let wait = lastPush.addingTimeInterval(Self.folderPushGap).timeIntervalSinceNow
+        if wait <= 0 { return await pushPending() }
+        laterPush = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(wait))
+            guard !Task.isCancelled, let self else { return }
+            await self.firePush()
+        }
+    }
+
+    private func firePush() async {
+        laterPush = nil
+        await pushPending()
+    }
+
     private func pushPending() async {
-        guard let client, !state.pending.isEmpty else { return }
+        guard let transport, !state.pending.isEmpty else { return }
         var batch: [PlaybackProgress] = []
         for key in state.pending {
             if let r = await local.record(for: key) { batch.append(r) }
         }
+        lastPush = Date()
         do {
-            let result = try await client.push(batch)
+            let allTaken = try await transport.send(batch)
             // Records re-saved while the push was in flight stay queued.
             for sent in batch where await local.record(for: sent.key)?.updatedAt == sent.updatedAt {
                 state.pending.remove(sent.key)
             }
             persistState()
-            if result.accepted.count < batch.count {
-                // The server had newer copies of some: fetch them.
+            if !allTaken {
+                // The other side had newer copies of some: fetch them.
                 await pull(wait: 0)
             } else {
                 await setSyncState(.synced(Date()))
@@ -264,10 +339,10 @@ public actor SyncingProgressStore: ProgressStore {
 
     @discardableResult
     private func pull(wait: Int) async -> Bool {
-        guard let client else { return false }
+        guard let transport else { return false }
         let server = state.server
         do {
-            let result = try await client.pull(since: state.seq, wait: wait)
+            let result = try await transport.fetch(since: state.seq, wait: wait)
             guard server == state.server else { return false } // switched servers meanwhile
             let changed = try await local.merge(result.records)
             state.seq = max(state.seq, result.seq)

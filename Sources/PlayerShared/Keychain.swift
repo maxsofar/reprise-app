@@ -5,6 +5,7 @@ import Security
 public enum Keychain {
     public static let torrServer = "Player.TorrServer"
     public static let syncServer = "Player.Sync"
+    public static let syncFolder = "Player.SyncFolder"
 
     public static func password(account: String, service: String = torrServer) -> String? {
         let query: [String: Any] = [

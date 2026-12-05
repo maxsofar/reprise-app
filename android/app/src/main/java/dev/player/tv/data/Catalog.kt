@@ -185,6 +185,9 @@ data class CatalogEntry(
     companion object {
         fun isCatalogHash(hash: String) = hash.startsWith("catalog-")
 
+        /** What every saved title's record key starts with. */
+        const val KEY_PREFIX = "library:catalog:"
+
         fun fromJson(o: JSONObject): CatalogEntry? = runCatching {
             val key = o.optString("key")
             if (!key.startsWith("library:catalog:")) return null
@@ -228,22 +231,6 @@ object CatalogEpisodes {
     fun file(season: Int, episode: Int) = TorrentFile(fileId(season, episode), "S%02dE%02d.mp4".format(season, episode), 0)
 
     val movieFile = TorrentFile(1, "Movie.mp4", 0)
-}
-
-/** The library's catalog records on the sync server: all of them read at once, one written at a time. */
-class CatalogLibraryClient(val config: SyncServerConfig) {
-    private val headers: Map<String, String>
-        get() = config.token?.takeIf { it.isNotEmpty() }?.let { mapOf("Authorization" to "Bearer $it") } ?: emptyMap()
-
-    suspend fun all(): Map<String, CatalogEntry> {
-        val reply = JSONObject(Http.send("${config.baseUrl}/v1/progress?since=0&wait=0", headers = headers, timeoutMs = 20_000))
-        return CatalogEntry.latest(reply.optJSONArray("records").catObjects())
-    }
-
-    suspend fun put(entry: CatalogEntry) {
-        val body = JSONObject().put("records", JSONArray().put(entry.toJson())).toString()
-        Http.send("${config.baseUrl}/v1/progress", "PUT", body, headers, 20_000)
-    }
 }
 
 private fun JSONArray?.catObjects(): List<JSONObject> = this?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
