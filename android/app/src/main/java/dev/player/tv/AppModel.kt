@@ -45,6 +45,8 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import java.util.Optional
+import kotlinx.coroutines.sync.withPermit
 import java.util.UUID
 
 /** What to play, passed from the library to the player. */
@@ -628,6 +630,46 @@ class AppModel private constructor(context: Context) {
 
     /** TMDB's films and shows for [query]; empty with no TMDB token. Throws when TMDB can't be reached. */
     suspend fun searchTmdb(query: String): List<TmdbTitle> = tmdb?.search(query).orEmpty()
+
+    // Files' artwork: what TMDB answered for each name, kept on disk a month (a name's answer
+    // rarely changes). A name TMDB doesn't know is kept too, as "none", so it isn't asked again.
+    private val fileTitles = mutableStateMapOf<dev.player.tv.data.NameGuess, Optional<TmdbTitle>>()
+    private val fileTitlesAsked = HashSet<dev.player.tv.data.NameGuess>()
+    private val tmdbLimit = kotlinx.coroutines.sync.Semaphore(4)
+
+    /** The TMDB title a file or folder name was matched to, once [loadFileTitle] has looked. */
+    fun fileTitle(guess: dev.player.tv.data.NameGuess): TmdbTitle? = fileTitles[guess]?.orElse(null)
+
+    suspend fun loadFileTitle(guess: dev.player.tv.data.NameGuess) {
+        val client = tmdb ?: return
+        if (!fileTitlesAsked.add(guess)) return
+        val file = File(tmdbDir, "name-" + guess.toString().hashCode().toUInt().toString(16) + "-" + guess.title.length + ".json")
+        try {
+            val kept = withContext(Dispatchers.IO) {
+                file.takeIf { it.exists() && System.currentTimeMillis() - it.lastModified() < 30L * 24 * 3600 * 1000 }?.readText()
+            }
+            val body = kept ?: tmdbLimit.withPermit { client.searchJson(guess.title) }.also { fresh ->
+                withContext(Dispatchers.IO) { runCatching { file.writeText(fresh) } }
+            }
+            val results = withContext(Dispatchers.Default) { TmdbClient.parseSearch(JSONObject(body)) }
+            fileTitles[guess] = Optional.ofNullable(dev.player.tv.data.FileArt.pick(guess, results))
+        } catch (e: Exception) {
+            fileTitlesAsked.remove(guess)
+            if (e is CancellationException) throw e
+            android.util.Log.w("Tmdb", "search for a file name failed", e)
+        }
+    }
+
+    /** TMDB's [episode] of [season] of the show with TMDB [id], once [loadSeason] has fetched it. */
+    fun tmdbEpisode(id: Int, season: Int, episode: Int): TmdbEpisode? = tmdbSeasons["$id:$season"]?.get(episode)
+
+    /** [loadSeason] by the show's TMDB id. */
+    suspend fun loadSeason(id: Int, season: Int) {
+        val client = tmdb ?: return
+        val key = "$id:$season"
+        if (!seasonsAsked.add(key)) return
+        try { tmdbSeasons[key] = tmdbLimit.withPermit { client.season(id, season) } } catch (e: Exception) { seasonsAsked.remove(key); if (e is CancellationException) throw e; android.util.Log.w("Tmdb", "season $key failed", e) }
+    }
 
     private val tmdbSeasons = mutableStateMapOf<String, Map<Int, TmdbEpisode>>()
     private val seasonsAsked = HashSet<String>()

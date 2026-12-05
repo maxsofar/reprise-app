@@ -6,7 +6,9 @@ import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -35,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -55,9 +58,11 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import dev.player.tv.AppModel
 import dev.player.tv.PlayRequest
+import dev.player.tv.data.FileArt
 import dev.player.tv.data.FileEntry
 import dev.player.tv.data.LocalVolume
 import dev.player.tv.data.MediaSource
+import dev.player.tv.data.Release
 import dev.player.tv.data.SmbPool
 import dev.player.tv.data.SmbServer
 import dev.player.tv.data.VideoFiles
@@ -66,6 +71,7 @@ import dev.player.tv.data.formatTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 /** Where Files is browsing: one of the TV's volumes, or a network share. */
@@ -130,12 +136,7 @@ fun FilesPage(model: AppModel, active: Boolean, nav: NavSlot, onPlay: (PlayReque
         entries = null
         error = null
         try {
-            entries = withContext(Dispatchers.IO) {
-                when (p) {
-                    is Place.Local -> model.localVideos.list(p.volume.id, path)
-                    is Place.Share -> SmbPool.list(p.server, path)
-                }
-            }
+            entries = withContext(Dispatchers.IO) { list(model, p, path) }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             error = smbProblem(e)
@@ -150,6 +151,35 @@ fun FilesPage(model: AppModel, active: Boolean, nav: NavSlot, onPlay: (PlayReque
         withFrameNanos { }
         runCatching { focus.requestFocus() }
     }
+
+    // What each name in the listing is on TMDB, looked up in the background; rows get pictures as
+    // answers come. A folder with a plain name ("Music", "Games") is looked up only once it's seen
+    // to hold videos: TMDB has a film called nearly everything.
+    val named = remember(entries) { entries.orEmpty().associate { it.path to FileArt.guessPath(it.path, !it.isFolder) } }
+    var media by remember(entries) { mutableStateOf(emptySet<String>()) }
+    val guesses = named.mapValues { (p, g) -> g?.takeIf { it.isRelease || p in media } }
+    LaunchedEffect(named) {
+        val p = place ?: return@LaunchedEffect
+        val looks = kotlinx.coroutines.sync.Semaphore(3)
+        named.forEach { (path, g) ->
+            if (g == null) return@forEach
+            launch {
+                if (!g.isRelease) {
+                    val inside = runCatching { looks.withPermit { withContext(Dispatchers.IO) { list(model, p, path) } } }.getOrNull()
+                    if (inside == null || !FileArt.holdsMedia(inside)) return@launch
+                    media = media + path
+                }
+                model.loadFileTitle(g)
+            }
+        }
+    }
+    val wide = guesses.values.any { g -> g != null && model.fileTitle(g) != null }
+    // Episodes' own pictures: each season a listing's videos are in, once their show is known.
+    val seasons = entries.orEmpty().filter { !it.isFolder }.mapNotNull { e ->
+        val show = guesses[e.path]?.let(model::fileTitle)?.takeIf { it.isSeries } ?: return@mapNotNull null
+        Release.episodeNumber(e.path)?.let { show.id to it.season }
+    }.toSet()
+    LaunchedEffect(seasons) { seasons.forEach { (id, season) -> launch { model.loadSeason(id, season) } } }
 
     val title = when {
         adding -> "Add Computer or NAS"
@@ -229,10 +259,15 @@ fun FilesPage(model: AppModel, active: Boolean, nav: NavSlot, onPlay: (PlayReque
                 val target = focusPath?.takeIf { f -> list.any { it.path == f } } ?: list.firstOrNull()?.path
                 items(list, key = { it.path }) { e ->
                     val mod = if (e.path == target) Modifier.focusRequester(focus) else Modifier
+                    val found = guesses[e.path]?.let(model::fileTitle)
+                    val number = if (e.isFolder || found?.isSeries != true) null else Release.episodeNumber(e.path)
+                    val still = if (number != null && found != null) model.tmdbEpisode(found.id, number.season, number.episode)?.stillUrl else null
+                    val art = still ?: found?.backdropUrl ?: found?.posterUrl
                     if (e.isFolder) {
-                        FileRow(Glyphs.Folder, e.name, null, mod) { focusPath = null; path = e.path }
+                        val about = found?.let { t -> listOfNotNull(t.title.takeIf { _ -> !sameName(t.title, e.name) }, t.year?.toString()).joinToString(" · ") }
+                        FileRow(Glyphs.Folder, e.name, about, mod, art = art, wide = wide) { focusPath = null; path = e.path }
                     } else {
-                        FileRow(Glyphs.Movie, e.name, fileDetail(model, e), mod) {
+                        FileRow(Glyphs.Movie, e.name, fileDetail(model, e), mod, art = art, wide = wide) {
                             val folder = if (path.isEmpty()) place!!.name else path.substringAfterLast('/')
                             onPlay(PlayRequest(MediaSource.Url(e.url!!), e.name, folder))
                         }
@@ -243,6 +278,12 @@ fun FilesPage(model: AppModel, active: Boolean, nav: NavSlot, onPlay: (PlayReque
             }
         }
     }
+}
+
+/** What's in [path] at [place]: its folders and videos. */
+private fun list(model: AppModel, place: Place, path: String): List<FileEntry> = when (place) {
+    is Place.Local -> model.localVideos.list(place.volume.id, path)
+    is Place.Share -> SmbPool.list(place.server, path)
 }
 
 /** At the top of a share: a way to remove it. */
@@ -345,8 +386,21 @@ private fun Note(text: String) {
     Text(text, color = AppColors.secondaryText, modifier = Modifier.padding(start = 18.dp, top = 6.dp, bottom = 6.dp))
 }
 
+/** Whether a folder's name already says the title TMDB matched ("The White Lotus" for "The.White.Lotus.S02…"). */
+private fun sameName(title: String, name: String): Boolean {
+    fun norm(s: String) = s.lowercase().filter(Char::isLetterOrDigit)
+    return norm(name).startsWith(norm(title))
+}
+
+/**
+ * A place, folder or video. With [wide], the rows of a listing where TMDB knew some names: a
+ * 16:9 picture ([art], else the icon in its place) leads each row, as in the Apple TV app's lists.
+ */
 @Composable
-private fun FileRow(icon: ImageVector, title: String, detail: String?, modifier: Modifier, onClick: () -> Unit) {
+private fun FileRow(
+    icon: ImageVector, title: String, detail: String?, modifier: Modifier,
+    art: String? = null, wide: Boolean = false, onClick: () -> Unit,
+) {
     var focused by remember { mutableStateOf(false) }
     Surface(
         onClick = onClick,
@@ -358,9 +412,21 @@ private fun FileRow(icon: ImageVector, title: String, detail: String?, modifier:
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
     ) {
-        Row(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
-            Spacer(Modifier.width(16.dp))
+        Row(Modifier.padding(horizontal = if (wide) 10.dp else 18.dp, vertical = if (wide) 8.dp else 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (wide) {
+                Box(Modifier.size(width = 112.dp, height = 63.dp).clip(RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
+                    if (art != null) {
+                        RemoteImage(art, Modifier.fillMaxSize())
+                    } else {
+                        Box(Modifier.fillMaxSize().background(if (focused) Color(0x1A000000) else Color(0x14FFFFFF)))
+                        Icon(icon, contentDescription = null, modifier = Modifier.size(28.dp))
+                    }
+                }
+                Spacer(Modifier.width(18.dp))
+            } else {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
+                Spacer(Modifier.width(16.dp))
+            }
             Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f))
             if (!detail.isNullOrEmpty()) {

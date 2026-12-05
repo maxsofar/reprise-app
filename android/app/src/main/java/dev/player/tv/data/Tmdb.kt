@@ -83,13 +83,15 @@ class TmdbClient(private val token: String, private val language: String = "ru-R
     }
 
     /** Films and shows whose names match [query], most popular first. */
-    suspend fun search(query: String): List<TmdbTitle> {
-        val body = Http.send(
+    suspend fun search(query: String): List<TmdbTitle> = parseSearch(JSONObject(searchJson(query)))
+
+    /** TMDB's answer to [search] as it came, for keeping on disk; [parseSearch] reads it. */
+    suspend fun searchJson(query: String): String {
+        return Http.send(
             "https://api.themoviedb.org/3/search/multi?query=${URLEncoder.encode(query, "UTF-8")}" +
                 "&language=${URLEncoder.encode(language, "UTF-8")}&include_adult=false",
             headers = mapOf("Authorization" to "Bearer $token", "Accept" to "application/json"),
         )
-        return parseSearch(JSONObject(body))
     }
 
     /** A season's episodes, by episode number. */
