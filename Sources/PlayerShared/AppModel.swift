@@ -247,6 +247,25 @@ public final class AppModel {
                     collectionTitle: torrent.info.title, next: NextEpisode.after(file, in: files(for: torrent)))
     }
 
+    /// What a file's season and episode are read from: its path in the release (so a name like
+    /// "Серия 04" takes its season from a "Season 2" folder), or on this device; else its name.
+    /// The release's own file list comes first: records the TV wrote carry no paths.
+    public func episodePath(source: MediaSource, fileName: String, next: NextEpisode? = nil) -> String {
+        switch source {
+        case let .torrent(hash, fileIndex):
+            let torrent = details[hash] ?? torrents.first { $0.hash.lowercased() == hash.lowercased() }
+            return torrent.flatMap { t in files(for: t).first { $0.id == fileIndex }?.path } ?? next?.episodePath ?? fileName
+        case let .url(string):
+            guard let url = URL(string: string), url.isFileURL else { return next?.episodePath ?? fileName }
+            return next?.episodePath ?? url.path
+        }
+    }
+
+    /// The path a Continue Watching card's episode is read from.
+    public func episodePath(for item: UpNextItem) -> String {
+        episodePath(source: item.source, fileName: item.fileName, next: item.isNextEpisode ? item.record.next : nil)
+    }
+
     /// What to play for a Continue Watching card. The player looks up the episode after a next
     /// episode itself, once it's playing.
     public func playRequest(for item: UpNextItem) -> PlayRequest {

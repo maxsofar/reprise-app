@@ -95,7 +95,7 @@ public struct TitleView: View {
 
     /// The season of what's up next, else the first.
     private func defaultSeason(videos: [TorrentFile], seasons: [Int]) -> Int? {
-        if let item = model.upNext(for: torrent), case let s = Torrent.episodeNumber(item.fileName)?.season ?? Self.extras,
+        if let item = model.upNext(for: torrent), case let s = Torrent.episodeNumber(model.episodePath(for: item))?.season ?? Self.extras,
            seasons.contains(s) {
             return s
         }
@@ -105,14 +105,14 @@ public struct TitleView: View {
     /// The tab for videos without a season number (shorts, featurettes), after the seasons.
     static let extras = -1
 
-    static func season(of file: TorrentFile) -> Int { Torrent.episodeNumber(file.name)?.season ?? extras }
+    static func season(of file: TorrentFile) -> Int { Torrent.episodeNumber(file.path)?.season ?? extras }
 
     /// Tabs to split a release into: only with two or more seasons; anything unnumbered goes last
     /// under Extras.
     static func seasons(_ videos: [TorrentFile]) -> [Int] {
-        let numbered = Set(videos.compactMap { Torrent.episodeNumber($0.name)?.season }).sorted()
+        let numbered = Set(videos.compactMap { Torrent.episodeNumber($0.path)?.season }).sorted()
         guard numbered.count > 1 else { return [] }
-        return videos.contains { Torrent.episodeNumber($0.name) == nil } ? numbered + [extras] : numbered
+        return videos.contains { Torrent.episodeNumber($0.path) == nil } ? numbered + [extras] : numbered
     }
 
     static func seasonName(_ s: Int) -> String {
@@ -226,7 +226,7 @@ private struct EpisodeRow: View {
     var body: some View {
         let source = MediaSource.torrent(hash: torrent.hash, fileIndex: file.id)
         let state = model.watchState(source)
-        let number = Torrent.episodeNumber(file.name)
+        let number = Torrent.episodeNumber(file.path)
 
         Button { play(model.playRequest(torrent: torrent, file: file)) } label: {
             HStack(spacing: 18) {

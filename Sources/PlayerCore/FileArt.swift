@@ -159,31 +159,8 @@ public enum FileArt {
         return score
     }
 
-    // MARK: Episodes in paths
-
-    private static let folderSeason = [
-        #"(?i)(?:season|сезон)[ ._-]*(\d{1,2})(?!\d)"#,
-        #"(?i)(?<!\d)(\d{1,2})[ ._-]*(?:season|сезон)"#,
-        #"(?i)(?<![a-z0-9])s(\d{1,2})(?![0-9e])"#,
-    ].map(regex)
-    private static let bareEpisode = [
-        #"(?i)(?:серия|episode|ep|эпизод)[ ._-]*(\d{1,3})(?!\d)"#,
-        #"(?i)(\d{1,3})[ ._-]*(?:серия|episode)"#,
-        #"(?i)(?<![a-z0-9])e(\d{1,3})(?!\d)"#,
-        #"^(\d{1,3})(?:\D|$)"#,
-    ].map(regex)
-
-    /// Season and episode of the file at [path]: "Show.S01E02.mkv", "1x02", or a name that holds
-    /// only the episode ("Season 2/Серия 04.avi") with its season from the folders.
-    public static func episodeNumber(path: String) -> Torrent.EpisodeNumber? {
-        let name = (path as NSString).lastPathComponent
-        if let n = Torrent.episodeNumber(name) { return n }
-        let folders = (path as NSString).deletingLastPathComponent.split(separator: "/").map(String.init).reversed()
-        guard let season = folders.lazy.compactMap({ f in folderSeason.lazy.compactMap { group($0, f) }.first }).first else { return nil }
-        let stem = (name as NSString).deletingPathExtension
-        guard let episode = bareEpisode.lazy.compactMap({ group($0, stem) }).first else { return nil }
-        return Torrent.EpisodeNumber(season: season, episode: episode)
-    }
+    /// Season and episode of the file at [path], its season from the folders when the name hasn't one.
+    public static func episodeNumber(path: String) -> Torrent.EpisodeNumber? { Torrent.episodeNumber(path) }
 
     // MARK: Helpers
 
@@ -193,12 +170,6 @@ public enum FileArt {
 
     private static func matches(_ re: NSRegularExpression, _ s: String) -> Bool {
         re.firstMatch(in: s, range: NSRange(location: 0, length: (s as NSString).length)) != nil
-    }
-
-    private static func group(_ re: NSRegularExpression, _ s: String) -> Int? {
-        guard let m = re.firstMatch(in: s, range: NSRange(location: 0, length: (s as NSString).length)),
-              let r = Range(m.range(at: 1), in: s) else { return nil }
-        return Int(s[r])
     }
 }
 

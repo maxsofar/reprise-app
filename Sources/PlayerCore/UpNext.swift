@@ -5,21 +5,28 @@ public struct NextEpisode: Codable, Hashable, Sendable {
     public var fileIndex: Int
     /// File name, shown before the torrent's file list has been loaded.
     public var title: String
+    /// Its path in the release (or on this device), for a season only its folder names
+    /// ("Season 2/Серия 04.avi"). Records from before it was kept, and the TV's, have none.
+    public var path: String?
 
-    public init(fileIndex: Int, title: String) {
+    public init(fileIndex: Int, title: String, path: String? = nil) {
         self.fileIndex = fileIndex
         self.title = title
+        self.path = path
     }
+
+    /// What its season and episode are read from.
+    public var episodePath: String { path ?? title }
 
     /// The video after `file` in `files`, in the order the library lists them. Only for episodes:
     /// a file without a season and episode number (a film) has no "next".
     public static func after(_ file: TorrentFile, in files: [TorrentFile]) -> NextEpisode? {
-        guard Torrent.episodeLabel(file.name) != nil else { return nil }
+        guard Torrent.episodeLabel(file.path) != nil else { return nil }
         let videos = files.filter(\.isVideo).sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
         guard let i = videos.firstIndex(where: { $0.id == file.id }), i + 1 < videos.count else { return nil }
         let next = videos[i + 1]
-        guard Torrent.episodeLabel(next.name) != nil else { return nil }
-        return NextEpisode(fileIndex: next.id, title: next.name)
+        guard Torrent.episodeLabel(next.path) != nil else { return nil }
+        return NextEpisode(fileIndex: next.id, title: next.name, path: next.path)
     }
 }
 

@@ -45,7 +45,7 @@ extension AppModel {
     /// Resume where the viewer is, start the next episode, or play from the beginning.
     public func mainAction(for torrent: Torrent) -> MainAction? {
         if let item = upNext(for: torrent) {
-            let episode = Torrent.episodeLabel(item.fileName)
+            let episode = Torrent.episodeLabel(episodePath(for: item))
             if item.isNextEpisode {
                 return MainAction(title: "Play", detail: episode, systemImage: "play.fill", request: playRequest(for: item))
             }
@@ -55,14 +55,14 @@ extension AppModel {
         }
         let videos = orderedVideos(torrent)
         guard let first = videos.first else { return nil }
-        return MainAction(title: "Play", detail: Torrent.episodeLabel(first.name), systemImage: "play.fill",
+        return MainAction(title: "Play", detail: Torrent.episodeLabel(first.path), systemImage: "play.fill",
                           request: playRequest(torrent: torrent, file: first))
     }
 
     /// Video files in watching order: by season and episode, then by name.
     public func orderedVideos(_ torrent: Torrent) -> [TorrentFile] {
         files(for: torrent).filter(\.isVideo).sorted { a, b in
-            switch (Torrent.episodeNumber(a.name), Torrent.episodeNumber(b.name)) {
+            switch (Torrent.episodeNumber(a.path), Torrent.episodeNumber(b.path)) {
             case let (x?, y?) where x != y: return x < y
             case (_?, nil): return true
             case (nil, _?): return false
@@ -84,9 +84,10 @@ extension AppModel {
 }
 
 extension UpNextItem {
-    /// "S1 · E3 · 32 min left", "Up Next · S1 · E4", "32 min left".
-    public var cardLine: String {
-        let episode = Torrent.episodeLabel(fileName)
+    /// "S1 · E3 · 32 min left", "Up Next · S1 · E4", "32 min left"; the episode read from [path]
+    /// (AppModel's `episodePath(for:)`), else from the file's name.
+    public func cardLine(path: String? = nil) -> String {
+        let episode = Torrent.episodeLabel(path ?? fileName)
         if isNextEpisode { return ["Up Next", episode].compactMap { $0 }.joined(separator: " · ") }
         return [episode, timeLeft(record.duration - record.position)].compactMap { $0 }.joined(separator: " · ")
     }

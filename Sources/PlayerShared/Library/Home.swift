@@ -270,7 +270,7 @@ struct ContinueCard: View {
                 Text(info?.title ?? art.title(for: guess)?.title ?? item.record.collectionTitle ?? item.fileName)
                     .font(.headline)
                     .lineLimit(1)
-                Text(item.cardLine)
+                Text(item.cardLine(path: model.episodePath(for: item)))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)

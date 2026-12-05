@@ -129,23 +129,49 @@ extension Torrent {
         public static func < (a: Self, b: Self) -> Bool { (a.season, a.episode) < (b.season, b.episode) }
     }
 
-    /// "The.White.Lotus.S01E02..." → season 1, episode 2. Also "1x02".
-    public static func episodeNumber(_ fileName: String) -> EpisodeNumber? {
-        let patterns = [#"[Ss](\d{1,2})[ ._-]?[Ee](\d{1,3})"#, #"(?<!\d)(\d{1,2})x(\d{2,3})(?!\d)"#]
-        for p in patterns {
-            guard let regex = try? NSRegularExpression(pattern: p),
-                  let m = regex.firstMatch(in: fileName, range: NSRange(fileName.startIndex..., in: fileName)),
-                  let s = Range(m.range(at: 1), in: fileName), let e = Range(m.range(at: 2), in: fileName),
-                  let season = Int(fileName[s]), let episode = Int(fileName[e])
-            else { continue }
-            return EpisodeNumber(season: season, episode: episode)
+    private static let episodePatterns = [#"[Ss](\d{1,2})[ ._-]?[Ee](\d{1,3})"#, #"(?<!\d)(\d{1,2})x(\d{2,3})(?!\d)"#]
+        .map { try! NSRegularExpression(pattern: $0) }
+
+    /// A season in a folder's name: "Season 2", "Hannah Montana season 2", "Сезон 2", "2 сезон", "S02".
+    private static let folderSeason = [
+        #"(?i)(?:season|сезон)[ ._-]*(\d{1,2})(?!\d)"#,
+        #"(?i)(?<!\d)(\d{1,2})[ ._-]*(?:season|сезон)"#,
+        #"(?i)(?<![a-z0-9])s(\d{1,2})(?![0-9e])"#,
+    ].map { try! NSRegularExpression(pattern: $0) }
+
+    /// An episode in a name with no season in it: "Серия 04", "Episode 4", "E04", "04", "04. Title".
+    private static let bareEpisode = [
+        #"(?i)(?:серия|episode|ep|эпизод)[ ._-]*(\d{1,3})(?!\d)"#,
+        #"(?i)(\d{1,3})[ ._-]*(?:серия|episode)"#,
+        #"(?i)(?<![a-z0-9])e(\d{1,3})(?!\d)"#,
+        #"^(\d{1,3})(?:\D|$)"#,
+    ].map { try! NSRegularExpression(pattern: $0) }
+
+    /// "The.White.Lotus.S01E02..." → season 1, episode 2. Also "1x02". Given a file's path, a name
+    /// that holds only the episode ("Season 2/Серия 04.avi") takes its season from the folders.
+    /// (The same rules as the TV app's.)
+    public static func episodeNumber(_ path: String) -> EpisodeNumber? {
+        let name = (path as NSString).lastPathComponent
+        for regex in episodePatterns {
+            if let n = groups(regex, name), n.count == 2 { return EpisodeNumber(season: n[0], episode: n[1]) }
         }
-        return nil
+        let folders = (path as NSString).deletingLastPathComponent.split(separator: "/").map(String.init).reversed()
+        guard let season = folders.lazy.compactMap({ f in folderSeason.lazy.compactMap { groups($0, f)?.first }.first }).first
+        else { return nil }
+        let stem = (name as NSString).deletingPathExtension
+        guard let episode = bareEpisode.lazy.compactMap({ groups($0, stem)?.first }).first else { return nil }
+        return EpisodeNumber(season: season, episode: episode)
     }
 
-    /// "S1 · E2".
-    public static func episodeLabel(_ fileName: String) -> String? {
-        episodeNumber(fileName).map { "S\($0.season) · E\($0.episode)" }
+    private static func groups(_ regex: NSRegularExpression, _ s: String) -> [Int]? {
+        guard let m = regex.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) else { return nil }
+        let values = (1..<m.numberOfRanges).compactMap { Range(m.range(at: $0), in: s).flatMap { Int(s[$0]) } }
+        return values.isEmpty ? nil : values
+    }
+
+    /// "S1 · E2", for a file's path (or name).
+    public static func episodeLabel(_ path: String) -> String? {
+        episodeNumber(path).map { "S\($0.season) · E\($0.episode)" }
     }
 
     /// What the release is, from its name and file names: "4K", "Dolby Vision", "HDR10", "Atmos".

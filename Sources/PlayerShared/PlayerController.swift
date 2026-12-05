@@ -87,7 +87,7 @@ public final class PlayerController {
             guard let found = LocalFiles.next(after: file) else { return }
             await MainActor.run {
                 self?.nextFile = found
-                self?.next = NextEpisode(fileIndex: 0, title: found.lastPathComponent)
+                self?.next = NextEpisode(fileIndex: 0, title: found.lastPathComponent, path: found.path)
             }
         }
     }

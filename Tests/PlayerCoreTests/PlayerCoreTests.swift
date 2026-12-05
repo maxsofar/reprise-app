@@ -244,7 +244,7 @@ struct UpNextTests {
             TorrentFile(id: 4, path: "Show/Show.S01E02.srt", length: 1),
             TorrentFile(id: 2, path: "Show/Show.S01E09.mkv", length: 1),
         ]
-        #expect(NextEpisode.after(files[1], in: files) == NextEpisode(fileIndex: 2, title: "Show.S01E09.mkv"))
+        #expect(NextEpisode.after(files[1], in: files) == NextEpisode(fileIndex: 2, title: "Show.S01E09.mkv", path: "Show/Show.S01E09.mkv"))
         #expect(NextEpisode.after(files[3], in: files)?.fileIndex == 3)
         #expect(NextEpisode.after(files[0], in: files) == nil)  // last episode
         let film = TorrentFile(id: 0, path: "RoboCop.1987.mkv", length: 1)
@@ -350,6 +350,37 @@ struct ReleaseTests {
         #expect(Torrent.qualityBadges(in: ["Movie.2160p.DV.HDR10+.Atmos.mkv"]) == ["4K", "Dolby Vision", "HDR10+", "Atmos"])
         #expect(Torrent.qualityBadges(in: ["Gravity.Falls.S01E08.WEB-DL.1080p.mkv"]) == ["HD"])
         #expect(Torrent.qualityBadges(in: ["Old.Movie.DVDRip.avi"]) == [])  // "DVD" isn't Dolby Vision
+    }
+
+    @Test func seasonsFromFolderNames() {
+        #expect(Torrent.episodeLabel("Show/Season 2/Серия 04.avi") == "S2 · E4")
+        #expect(Torrent.episodeLabel("Ханна Монтана/Сезон 3/05. Название.mkv") == "S3 · E5")
+        #expect(Torrent.episodeLabel("Lost.S01.720p/Episode 7.mkv") == "S1 · E7")
+        #expect(Torrent.episodeLabel("2 сезон/E03.mkv") == "S2 · E3")
+        // The name's own number wins over the folder's.
+        #expect(Torrent.episodeLabel("Season 2/Show.S03E01.mkv") == "S3 · E1")
+        // No season anywhere, or nothing that's an episode: not an episode.
+        #expect(Torrent.episodeLabel("Show/Серия 04.avi") == nil)
+        #expect(Torrent.episodeLabel("Season 2/Making of.mkv") == nil)
+        #expect(Torrent.episodeLabel("Movie.2021.1080p/Movie.2021.1080p.mkv") == nil)
+    }
+
+    @Test func nextEpisodeInSeasonFolders() {
+        let files = [
+            TorrentFile(id: 0, path: "Show/Season 1/Серия 01.avi", length: 1),
+            TorrentFile(id: 1, path: "Show/Season 1/Серия 02.avi", length: 1),
+            TorrentFile(id: 2, path: "Show/Season 2/Серия 01.avi", length: 1),
+        ]
+        #expect(NextEpisode.after(files[0], in: files)?.fileIndex == 1)
+        let next = NextEpisode.after(files[1], in: files)
+        #expect(next?.fileIndex == 2)
+        #expect(next.flatMap { Torrent.episodeLabel($0.episodePath) } == "S2 · E1")
+    }
+
+    @Test func nextEpisodeDecodesWithoutPath() throws {
+        let old = try JSONDecoder().decode(NextEpisode.self, from: Data(#"{"fileIndex":3,"title":"Show.S01E04.mkv"}"#.utf8))
+        #expect(old.path == nil)
+        #expect(old.episodePath == "Show.S01E04.mkv")
     }
 
     @Test func episodeNumbersSort() {

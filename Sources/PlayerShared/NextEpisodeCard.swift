@@ -11,7 +11,7 @@ public struct NextEpisodeCard: View {
         if let prompt = controller.nextPrompt, let next = controller.next {
             VStack(alignment: .leading, spacing: 10) {
                 Text(heading(prompt)).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                Text(Torrent.episodeLabel(next.title) ?? "Next episode").font(.title3.bold())
+                Text(Torrent.episodeLabel(next.episodePath) ?? "Next episode").font(.title3.bold())
                 Text(next.title).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 HStack(spacing: 10) {
                     Button { controller.playNext() } label: {
