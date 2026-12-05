@@ -31,6 +31,9 @@ object Secrets {
         }.generateKey()
     }
 
+    /** Whether [saved] was written by [encrypt] (rather than saved in the clear before it). */
+    fun isSealed(saved: String) = saved.startsWith(PREFIX)
+
     fun encrypt(text: String): String {
         if (text.isEmpty()) return ""
         val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }

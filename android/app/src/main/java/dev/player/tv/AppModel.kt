@@ -172,7 +172,9 @@ class AppModel private constructor(context: Context) {
         private set
     var username by mutableStateOf(prefs.getString("username", "") ?: "")
         private set
-    private var password = prefs.getString("password", "") ?: ""
+    // The TorrServer password and the sync token are kept encrypted (Secrets: a key in the
+    // Android Keystore), like the shares' passwords; one saved in the clear before is sealed now.
+    private var password = secret("password")
 
     var torrents by mutableStateOf<List<Torrent>>(emptyList())
         private set
@@ -234,10 +236,23 @@ class AppModel private constructor(context: Context) {
         return value
     }
 
+    /**
+     * A setting saved with [Secrets]: read back, and sealed if it was saved before encryption.
+     * Empty when it can't be read (the Keystore's key gone, as after restoring onto another TV):
+     * it's asked for again.
+     */
+    private fun secret(key: String): String {
+        val saved = prefs.getString(key, "") ?: ""
+        if (saved.isEmpty()) return ""
+        val text = dev.player.tv.data.Secrets.decrypt(saved) ?: return ""
+        if (!dev.player.tv.data.Secrets.isSealed(saved)) prefs.edit().putString(key, dev.player.tv.data.Secrets.encrypt(text)).apply()
+        return text
+    }
+
     val store = ProgressRepository(File(context.filesDir, "progress"))
     var syncAddress by mutableStateOf(prefs.getString("syncAddress", "") ?: "")
         private set
-    private var syncToken = prefs.getString("syncToken", "") ?: ""
+    private var syncToken = secret("syncToken")
     var syncState by mutableStateOf<SyncState>(SyncState.Off)
         private set
 
@@ -306,7 +321,7 @@ class AppModel private constructor(context: Context) {
         this.username = username
         this.password = password
         prefs.edit().putString("serverAddress", serverAddress).putString("username", username)
-            .putString("password", password).apply()
+            .putString("password", dev.player.tv.data.Secrets.encrypt(password)).apply()
         serverVersion = version
         details.clear()
         refresh()
@@ -728,7 +743,7 @@ class AppModel private constructor(context: Context) {
         }
         syncAddress = trimmed
         syncToken = token
-        prefs.edit().putString("syncAddress", trimmed).putString("syncToken", token).apply()
+        prefs.edit().putString("syncAddress", trimmed).putString("syncToken", dev.player.tv.data.Secrets.encrypt(token)).apply()
         store.configure(syncConfig)
         store.startLive()
         syncNow()
