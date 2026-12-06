@@ -144,14 +144,15 @@ fun LaunchSplash(model: AppModel) {
     androidx.compose.animation.AnimatedVisibility(showing, enter = androidx.compose.animation.fadeIn(tween(0)), exit = androidx.compose.animation.fadeOut(tween(450))) {
         Box(
             Modifier.fillMaxSize().background(AppColors.background).background(
-                Brush.radialGradient(0f to Tint.blue.copy(alpha = 0.30f), 1f to Color.Transparent, center = Offset(960f, 470f), radius = 900f)
+                Brush.radialGradient(0f to Tint.purple.copy(alpha = 0.30f), 1f to Color.Transparent, center = Offset(960f, 470f), radius = 900f)
             ),
             contentAlignment = Alignment.Center,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = spacedBy(22.dp)) {
-                Box(Modifier.size(150.dp).clip(RoundedCornerShape(36.dp)).background(Tint.blue), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(96.dp))
-                }
+                androidx.compose.foundation.Image(
+                    androidx.compose.ui.res.painterResource(dev.player.tv.R.drawable.icon_mark), contentDescription = null,
+                    modifier = Modifier.size(220.dp),
+                )
                 Text("Reprise", fontSize = 40.sp, fontWeight = FontWeight.Bold)
                 Spinner(Modifier.size(34.dp))
             }

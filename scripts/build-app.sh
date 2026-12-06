@@ -59,6 +59,11 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 </plist>
 PLIST
 
+# The app icon (rendered by assets/icon/make_icon.py).
+mkdir -p "$APP/Contents/Resources"
+cp "$ROOT/assets/icon/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
+/usr/libexec/PlistBuddy -c "Add :CFBundleIconFile string AppIcon" "$APP/Contents/Info.plist"
+
 # The TMDB token (artwork for files), from android/local.properties or $TMDB_TOKEN; never in git.
 TMDB="${TMDB_TOKEN:-$(sed -n 's/^tmdb\.token=//p' "$ROOT/android/local.properties" 2>/dev/null | head -1)}"
 if [ -n "$TMDB" ]; then
