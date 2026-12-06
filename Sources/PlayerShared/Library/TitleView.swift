@@ -1,52 +1,58 @@
 import PlayerCore
 import SwiftUI
 
-/// A title's page: the artwork big, the one button to press, then its episodes or videos.
+/// A title's page, laid out like Apple's TV app: the artwork big with the logo, facts and the one
+/// button to press, then episodes, related titles, cast, and the cards about it.
 public struct TitleView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.play) private var play
     @Environment(\.dismiss) private var dismiss
     let torrent: Torrent
 
-    @State private var season: Int?
     @State private var showAllFiles = false
     @State private var confirmingRemove = false
 
     public init(torrent: Torrent) { self.torrent = torrent }
 
+    private var guess: NameGuess? { FileArt.guess(torrent.title) }
+    /// Lampa's TMDB id, else what TMDB says the release's name is.
+    private var tmdbId: Int? { torrent.info.tmdbId ?? FileArtStore.shared.title(for: guess)?.id }
+    private var isShow: Bool { torrent.isShow }
+
     public var body: some View {
         let videos = model.orderedVideos(torrent)
         let seasons = Self.seasons(videos)
-        let shownSeason = season ?? defaultSeason(videos: videos, seasons: seasons)
+        let extras = TitleExtrasStore.shared.extras(id: tmdbId)
 
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                TitleHeader(torrent: torrent)
+            VStack(alignment: .leading, spacing: 34) {
+                TitleHero(torrent: torrent, extras: extras, videoCount: videos.count)
 
-                VStack(alignment: .leading, spacing: 18) {
-                    if videos.isEmpty {
-                        loadingOrEmpty
-                    } else {
-                        if seasons.count > 1 {
-                            SeasonPicker(seasons: seasons, selection: shownSeason) { season = $0 }
-                        } else {
-                            Text(torrent.isShow ? "Episodes" : videos.count > 1 ? "Videos" : "Video")
-                                .font(.title2.weight(.bold))
-                        }
-                        LazyVStack(spacing: 2) {
-                            ForEach(videos.filter { seasons.count <= 1 || Self.season(of: $0) == shownSeason }) { file in
-                                EpisodeRow(torrent: torrent, file: file, isUpNext: isUpNext(file))
-                            }
-                        }
-                    }
-
-                    ReleaseFooter(torrent: torrent, showAllFiles: $showAllFiles, confirmingRemove: $confirmingRemove)
-                        .padding(.top, 24)
+                if videos.isEmpty {
+                    loadingOrEmpty.padding(.horizontal, Layout.gutter)
+                } else {
+                    EpisodesRow(torrent: torrent, videos: videos, seasons: seasons, tmdbId: tmdbId, upNextFile: upNextFile)
                 }
-                .padding(.horizontal, Layout.gutter)
-                .padding(.top, 8)
-                .padding(.bottom, 48)
+
+                if let extras, !extras.related.isEmpty {
+                    Shelf("Related") {
+                        ForEach(extras.related, id: \.id) { RelatedCard(title: $0) }
+                    }
+                }
+
+                if let extras, !extras.cast.isEmpty {
+                    Shelf("Cast & Crew") {
+                        ForEach(extras.cast) { CastCard(member: $0) }
+                    }
+                }
+
+                InfoCards(torrent: torrent, extras: extras, videoCount: videos.count)
+                    .padding(.horizontal, Layout.gutter)
+
+                ReleaseFooter(torrent: torrent, showAllFiles: $showAllFiles, confirmingRemove: $confirmingRemove)
+                    .padding(.horizontal, Layout.gutter)
             }
+            .padding(.bottom, 56)
         }
         .scrollIndicators(.never)
         .ignoresSafeArea(edges: .top)
@@ -71,6 +77,17 @@ public struct TitleView: View {
         }
         // `list` omits files for stored torrents; activating loads them from peers.
         .task(id: torrent.hash) { await model.loadDetails(for: torrent.hash) }
+        .task(id: torrent.hash) {
+            if torrent.info.tmdbId == nil, let guess { await FileArtStore.shared.load(guess) }
+            guard let id = tmdbId else { return }
+            await TitleExtrasStore.shared.load(id: id, isSeries: isShow)
+        }
+        .task(id: "\(tmdbId ?? 0):\(videos.count)") {
+            guard isShow, let id = tmdbId else { return }
+            for s in Set(videos.compactMap { Torrent.episodeNumber($0.path)?.season }).sorted() {
+                await TitleExtrasStore.shared.loadSeason(id: id, season: s)
+            }
+        }
     }
 
     @ViewBuilder private var loadingOrEmpty: some View {
@@ -88,18 +105,9 @@ public struct TitleView: View {
         }
     }
 
-    private func isUpNext(_ file: TorrentFile) -> Bool {
-        guard let item = model.upNext(for: torrent), case let .torrent(_, index) = item.source else { return false }
-        return index == file.id
-    }
-
-    /// The season of what's up next, else the first.
-    private func defaultSeason(videos: [TorrentFile], seasons: [Int]) -> Int? {
-        if let item = model.upNext(for: torrent), case let s = Torrent.episodeNumber(model.episodePath(for: item))?.season ?? Self.extras,
-           seasons.contains(s) {
-            return s
-        }
-        return seasons.first
+    private var upNextFile: Int? {
+        guard let item = model.upNext(for: torrent), case let .torrent(_, index) = item.source else { return nil }
+        return index
     }
 
     /// The tab for videos without a season number (shorts, featurettes), after the seasons.
@@ -124,11 +132,17 @@ public struct TitleView: View {
     }
 }
 
-/// Full-bleed backdrop with the poster, title, facts and main action over its lower part.
-private struct TitleHeader: View {
+// MARK: Hero
+
+/// Full-bleed backdrop; over its lower left the logo, facts, overview and the main action.
+private struct TitleHero: View {
     @Environment(AppModel.self) private var model
     @Environment(\.play) private var play
     let torrent: Torrent
+    let extras: TMDBExtras?
+    let videoCount: Int
+
+    @State private var expanded = false
 
     var body: some View {
         let info = torrent.info
@@ -138,150 +152,221 @@ private struct TitleHeader: View {
                 Artwork(info.backdropURL ?? info.posterURL)
                     .blur(radius: info.backdropURL == nil ? 40 : 0)
                 LinearGradient(stops: [
-                    .init(color: .clear, location: 0.25),
-                    .init(color: Palette.background.opacity(0.85), location: 0.8),
+                    .init(color: .clear, location: 0.3),
+                    .init(color: Palette.background.opacity(0.9), location: 0.85),
                     .init(color: Palette.background, location: 1),
                 ], startPoint: .top, endPoint: .bottom)
             }
             .clipped()
             .extendsUnderSidebar()
-            LinearGradient(colors: [Palette.background.opacity(0.7), .clear], startPoint: .leading, endPoint: .init(x: 0.7, y: 0.5))
+            LinearGradient(colors: [Palette.background.opacity(0.75), .clear], startPoint: .leading, endPoint: .init(x: 0.75, y: 0.5))
 
-            HStack(alignment: .bottom, spacing: 26) {
-                Artwork(info.posterURL)
-                    .aspectRatio(2 / 3, contentMode: .fit)
-                    .frame(width: 170)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.hairline))
-                    .shadow(color: .black.opacity(0.5), radius: 20, y: 10)
-
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(info.title)
-                        .font(.system(size: 40, weight: .bold))
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.6)
-                    MetaLine(info: info, badges: torrent.qualityBadges)
-                    if let overview = info.overview {
+            VStack(alignment: .leading, spacing: 14) {
+                titleArt(info)
+                if !kindLine.isEmpty {
+                    HStack(spacing: 8) {
+                        Text(kindLine).font(.subheadline.weight(.semibold))
+                        if let age = extras?.ageRating { QualityBadge(age) }
+                    }
+                    .foregroundStyle(.white.opacity(0.85))
+                }
+                if let overview = info.overview {
+                    VStack(alignment: .leading, spacing: 4) {
                         Text(overview)
                             .font(.callout)
-                            .foregroundStyle(.white.opacity(0.78))
-                            .lineLimit(4)
-                            .frame(maxWidth: 620, alignment: .leading)
+                            .foregroundStyle(.white.opacity(0.85))
+                            .lineLimit(expanded ? nil : 3)
+                        if overview.count > 150 {
+                            Button(expanded ? "LESS" : "MORE") { withAnimation(.easeInOut(duration: 0.2)) { expanded.toggle() } }
+                                .buttonStyle(.plain)
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(.white)
+                        }
                     }
+                    .frame(maxWidth: 560, alignment: .leading)
+                }
+                facts
+                HStack(spacing: 12) {
                     if let action {
                         Button { play(action.request) } label: {
                             Label(action.detail.map { "\(action.title) \($0)" } ?? action.title, systemImage: action.systemImage)
                         }
                         .buttonStyle(PrimaryButtonStyle())
-                        .padding(.top, 6)
                     }
+                }
+                .padding(.top, 4)
+                if let cast = extras?.cast.prefix(3), !cast.isEmpty {
+                    (Text("Starring ").foregroundStyle(.white.opacity(0.6))
+                        + Text(cast.map(\.name).joined(separator: ", ")).foregroundStyle(.white.opacity(0.9)))
+                        .font(.footnote)
+                        .lineLimit(2)
+                        .frame(maxWidth: 560, alignment: .leading)
                 }
             }
             .padding(.horizontal, Layout.gutter)
-            .padding(.bottom, 24)
+            .padding(.bottom, 28)
         }
         .frame(maxWidth: .infinity)
-        .containerRelativeFrame(.vertical) { height, _ in min(max(height * 0.62, 400), 600) }
+        .containerRelativeFrame(.vertical) { height, _ in min(max(height * 0.72, 460), 700) }
         .environment(\.colorScheme, .dark)
+    }
+
+    /// The logo where TMDB has one; the name in big type where not.
+    @ViewBuilder private func titleArt(_ info: TitleInfo) -> some View {
+        if let logo = extras?.logo {
+            AsyncImage(url: logo.url) { phase in
+                if let image = phase.image { image.resizable().scaledToFit() } else { Color.clear }
+            }
+            .aspectRatio(logo.aspectRatio, contentMode: .fit)
+            .frame(maxWidth: 380, maxHeight: 130, alignment: .leading)
+            .shadow(color: .black.opacity(0.4), radius: 10)
+            .accessibilityLabel(info.title)
+        } else {
+            Text(info.title)
+                .font(.system(size: 42, weight: .bold))
+                .lineLimit(2)
+                .minimumScaleFactor(0.6)
+                .shadow(color: .black.opacity(0.4), radius: 8)
+        }
+    }
+
+    /// "TV Show · Drama · Comedy".
+    private var kindLine: String {
+        ([torrent.isShow ? "TV Show" : "Movie"] + (extras?.genres.prefix(2) ?? [])).joined(separator: " · ")
+    }
+
+    /// "2021 · 3 seasons · 1h 12m" and what the release is: 4K, Dolby Vision, Atmos.
+    private var facts: some View {
+        let info = torrent.info
+        let parts = [
+            info.year.map(String.init),
+            info.isSeries ? info.seasons.map { $0 == 1 ? "1 season" : "\($0) seasons" } : nil,
+            extras?.runtime.map(Self.duration),
+        ].compactMap { $0 }
+        return HStack(spacing: 10) {
+            if !parts.isEmpty { Text(parts.joined(separator: " · ")) }
+            if let rating = info.rating {
+                Label(String(format: "%.1f", rating), systemImage: "star.fill")
+            }
+            ForEach(torrent.qualityBadges, id: \.self) { QualityBadge($0) }
+        }
+        .font(.subheadline)
+        .foregroundStyle(.white.opacity(0.7))
+        .lineLimit(1)
+    }
+
+    static func duration(_ minutes: Int) -> String {
+        minutes >= 60 ? "\(minutes / 60)h \(minutes % 60)m" : "\(minutes)m"
     }
 }
 
-/// Season chips, like the tabs on a box set.
-private struct SeasonPicker: View {
+// MARK: Episodes
+
+/// Every season one under the other, each with its episodes as cards: their frame, number, name and plot.
+private struct EpisodesRow: View {
+    let torrent: Torrent
+    let videos: [TorrentFile]
     let seasons: [Int]
-    let selection: Int?
-    let select: (Int) -> Void
+    let tmdbId: Int?
+    let upNextFile: Int?
 
     var body: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 30) {
+            if seasons.isEmpty {
+                section(title: torrent.isShow ? "Episodes" : videos.count > 1 ? "Videos" : "Video", files: videos)
+            } else {
                 ForEach(seasons, id: \.self) { s in
-                    let on = s == selection
-                    Button { select(s) } label: {
-                        Text(TitleView.seasonName(s))
-                            .font(.headline)
-                            .foregroundStyle(on ? .black : .white)
-                            .padding(.horizontal, 16).padding(.vertical, 8)
-                            .background(Capsule().fill(on ? .white : Palette.raised))
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
+                    section(title: TitleView.seasonName(s), files: videos.filter { TitleView.season(of: $0) == s })
                 }
             }
         }
-        .scrollIndicators(.never)
+    }
+
+    private func section(title: String, files: [TorrentFile]) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title)
+                .font(.title2.weight(.bold))
+                .padding(.horizontal, Layout.gutter)
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: 18) {
+                    ForEach(files) { file in
+                        EpisodeCard(torrent: torrent, file: file, tmdbId: tmdbId, isUpNext: upNextFile == file.id)
+                    }
+                }
+                .padding(.horizontal, Layout.gutter)
+                .padding(.vertical, 8)
+            }
+            .scrollIndicators(.never)
+            .scrollClipDisabled()
+        }
     }
 }
 
-/// One episode or video: number, name, where you are in it, and play on hover.
-private struct EpisodeRow: View {
+/// One episode or video, as a card: its frame, "EPISODE 3", name, plot, length, and where you are in it.
+private struct EpisodeCard: View {
     @Environment(AppModel.self) private var model
     @Environment(\.play) private var play
     let torrent: Torrent
     let file: TorrentFile
+    let tmdbId: Int?
     let isUpNext: Bool
 
-    @State private var hovering = false
+    private let width: CGFloat = 300
 
     var body: some View {
         let source = MediaSource.torrent(hash: torrent.hash, fileIndex: file.id)
         let state = model.watchState(source)
         let number = Torrent.episodeNumber(file.path)
+        let tmdb = number.flatMap { TitleExtrasStore.shared.episode(id: tmdbId, season: $0.season, episode: $0.episode) }
 
         Button { play(model.playRequest(torrent: torrent, file: file)) } label: {
-            HStack(spacing: 18) {
-                ZStack {
-                    if hovering {
-                        Image(systemName: "play.fill").font(.system(size: 16, weight: .bold))
-                    } else {
-                        Text(number.map { "\($0.episode)" } ?? "•")
-                            .font(.system(size: 20, weight: .semibold, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .frame(width: 36)
-
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack(spacing: 8) {
-                        Text(number.map { "Episode \($0.episode)" } ?? cleanName)
-                            .font(.headline)
-                            .lineLimit(1)
-                        if isUpNext, case .unwatched = state { Tag("Up Next") }
-                        if state == .watched {
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.secondary)
-                        }
-                    }
-                    Text(file.name)
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+            VStack(alignment: .leading, spacing: 6) {
+                ZStack(alignment: .bottom) {
+                    Artwork(tmdb?.stillURL ?? torrent.info.cardBackdropURL ?? torrent.info.posterURL)
+                        .aspectRatio(16 / 9, contentMode: .fit)
+                        .frame(width: width)
                     if case let .inProgress(p) = state {
-                        HStack(spacing: 10) {
-                            ThinProgress(p.fraction).frame(width: 160)
-                            Text(timeLeft(p.duration - p.position))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(.top, 2)
+                        ThinProgress(p.fraction).padding(10)
+                    }
+                    if state == .watched {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.title3)
+                            .foregroundStyle(.white)
+                            .shadow(radius: 4)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                            .padding(10)
                     }
                 }
+                .frame(width: width)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.hairline))
 
-                Spacer(minLength: 12)
-
-                Text(ByteCountFormatter.string(fromByteCount: file.length, countStyle: .file))
+                HStack(spacing: 6) {
+                    Text(number.map { "EPISODE \($0.episode)" } ?? "VIDEO")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    if isUpNext, state == .unwatched { Tag("Up Next") }
+                }
+                .padding(.top, 4)
+                Text(tmdb?.name ?? cleanName)
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                if let overview = tmdb?.overview {
+                    Text(overview)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(3)
+                        .multilineTextAlignment(.leading)
+                }
+                Text(detail(state: state, tmdb: tmdb))
                     .font(.caption)
-                    .monospacedDigit()
                     .foregroundStyle(.tertiary)
+                    .lineLimit(1)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .background(RoundedRectangle(cornerRadius: 10).fill(hovering ? Palette.hover : .clear))
-            .contentShape(RoundedRectangle(cornerRadius: 10))
+            .frame(width: width, alignment: .leading)
         }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
+        .buttonStyle(CardButtonStyle())
         .contextMenu {
             if state != .unwatched, let record = model.progressRecords.first(where: { $0.key == source.key }) {
                 Button("Clear Progress", systemImage: "arrow.counterclockwise") {
@@ -291,9 +376,161 @@ private struct EpisodeRow: View {
         }
     }
 
+    /// "32 min left", or "52m · 2021", else the file's size.
+    private func detail(state: WatchState, tmdb: TMDBEpisode?) -> String {
+        if case let .inProgress(p) = state { return timeLeft(p.duration - p.position) }
+        let parts = [tmdb?.runtime.map(TitleHero.duration), tmdb?.airDate.map { String($0.prefix(4)) }].compactMap { $0 }
+        return parts.isEmpty
+            ? ByteCountFormatter.string(fromByteCount: file.length, countStyle: .file)
+            : parts.joined(separator: " · ")
+    }
+
     /// The file name without extension and dots, for films and extras.
     private var cleanName: String {
         ((file.name as NSString).deletingPathExtension).replacingOccurrences(of: ".", with: " ")
+    }
+}
+
+// MARK: Related and cast
+
+private struct RelatedCard: View {
+    let title: TMDBTitle
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Artwork(title.backdropURL ?? title.posterURL)
+                .aspectRatio(16 / 9, contentMode: .fit)
+                .frame(width: 260)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.hairline))
+            Text(title.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+            Text([title.isSeries ? "TV Show" : "Movie", title.year.map(String.init)].compactMap { $0 }.joined(separator: " · "))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .frame(width: 260, alignment: .leading)
+    }
+}
+
+private struct CastCard: View {
+    let member: CastMember
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Circle()
+                .fill(Palette.raised)
+                .overlay {
+                    if let url = member.photoURL {
+                        AsyncImage(url: url) { phase in
+                            if let image = phase.image { image.resizable().scaledToFill() }
+                        }
+                    } else {
+                        Image(systemName: "person.fill").font(.title).foregroundStyle(.tertiary)
+                    }
+                }
+                .clipShape(Circle())
+                .frame(width: 104, height: 104)
+            Text(member.name)
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+            if let character = member.character {
+                Text(character).font(.caption).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.center)
+            }
+        }
+        .frame(width: 124)
+    }
+}
+
+// MARK: Cards
+
+/// "How to Watch" and "About", then Information, Languages and what the release offers.
+private struct InfoCards: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.play) private var play
+    let torrent: Torrent
+    let extras: TMDBExtras?
+    let videoCount: Int
+
+    var body: some View {
+        let info = torrent.info
+        VStack(alignment: .leading, spacing: 28) {
+            HStack(alignment: .top, spacing: 18) {
+                howToWatch.frame(width: 300)
+                about
+            }
+
+            let rows: [(String, String)] = [
+                (torrent.isShow ? "Network" : "Studio", extras?.studios.joined(separator: ", ") ?? ""),
+                (torrent.isShow ? "Created by" : "Directed by", extras?.creators.joined(separator: ", ") ?? ""),
+                ("Released", info.year.map(String.init) ?? ""),
+                ("Run Time", extras?.runtime.map(TitleHero.duration) ?? ""),
+                ("Rated", extras?.ageRating ?? ""),
+            ].filter { !$0.1.isEmpty }
+            if !rows.isEmpty || !(extras?.spokenLanguages.isEmpty ?? true) {
+                Text("Information").font(.title3.weight(.bold)).padding(.bottom, -14)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 24, alignment: .top)], alignment: .leading, spacing: 18) {
+                    ForEach(rows, id: \.0) { row in
+                        column(row.0, row.1)
+                    }
+                    if let languages = extras?.spokenLanguages, !languages.isEmpty {
+                        column("Languages", languages.joined(separator: ", "))
+                    }
+                    if !torrent.qualityBadges.isEmpty {
+                        column("Video & Sound", torrent.qualityBadges.joined(separator: ", "))
+                    }
+                }
+            }
+        }
+    }
+
+    private func column(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Text(value).font(.callout).foregroundStyle(.white.opacity(0.9))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var howToWatch: some View {
+        card("How to Watch") {
+            let action = model.mainAction(for: torrent)
+            Text("In your library")
+                .font(.headline)
+            Text([ByteCountFormatter.string(fromByteCount: torrent.torrentSize ?? 0, countStyle: .file),
+                  videoCount == 1 ? "1 video" : "\(videoCount) videos"].joined(separator: " · "))
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            if let action {
+                Button { play(action.request) } label: {
+                    Label(action.title, systemImage: action.systemImage)
+                }
+                .buttonStyle(SecondaryButtonStyle())
+                .padding(.top, 6)
+            }
+        }
+    }
+
+    private var about: some View {
+        card("About") {
+            Text(torrent.info.title).font(.headline)
+            if let genres = extras?.genres, !genres.isEmpty {
+                Text(genres.joined(separator: " · ")).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            }
+            if let overview = torrent.info.overview {
+                Text(overview).font(.callout).foregroundStyle(.white.opacity(0.8))
+            }
+        }
+    }
+
+    private func card<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.caption.weight(.bold)).textCase(.uppercase).tracking(0.5).foregroundStyle(.secondary)
+            content()
+        }
+        .frame(maxWidth: .infinity, minHeight: 170, alignment: .topLeading)
+        .padding(20)
+        .background(RoundedRectangle(cornerRadius: 16).fill(Palette.raised))
+        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Palette.hairline))
     }
 }
 

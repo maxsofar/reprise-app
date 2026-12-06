@@ -45,6 +45,20 @@ public struct TMDBEpisode: Hashable, Sendable {
     public let name: String?
     /// A frame from the episode.
     public let stillURL: URL?
+    public let overview: String?
+    /// "2021-07-11".
+    public let airDate: String?
+    /// Minutes.
+    public let runtime: Int?
+
+    public init(number: Int, name: String?, stillURL: URL?, overview: String? = nil, airDate: String? = nil, runtime: Int? = nil) {
+        self.number = number
+        self.name = name
+        self.stillURL = stillURL
+        self.overview = overview
+        self.airDate = airDate
+        self.runtime = runtime
+    }
 }
 
 /// Reads film and show names out of file and folder names, the way people (and release groups)
@@ -210,6 +224,21 @@ public struct TMDBClient: Sendable {
         return Self.parseSeason(try await get(c.url!))
     }
 
+    /// A title's age rating, cast, logo, trailers and recommendations in one answer, as TMDB sent it;
+    /// `TMDBExtras.parse` reads it.
+    public func extrasData(id: Int, isSeries: Bool) async throws -> Data {
+        let more = isSeries ? "content_ratings,credits,images,videos,recommendations" : "release_dates,credits,images,videos,recommendations"
+        // Logos and trailers in other languages come only when asked for by name; null is "no words".
+        let short = language.split(separator: "-").first.map(String.init) ?? language
+        var c = URLComponents(string: "\(base)/\(isSeries ? "tv" : "movie")/\(id)")!
+        c.queryItems = [
+            .init(name: "language", value: language), .init(name: "append_to_response", value: more),
+            .init(name: "include_image_language", value: "\(short),en,null"),
+            .init(name: "include_video_language", value: "\(short),en"),
+        ]
+        return try await get(c.url!)
+    }
+
     private func get(_ url: URL) async throws -> Data {
         var req = URLRequest(url: url, timeoutInterval: 20)
         if !token.isEmpty { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
@@ -248,8 +277,15 @@ public struct TMDBClient: Sendable {
         var out: [Int: TMDBEpisode] = [:]
         for e in episodes {
             guard let n = e["episode_number"] as? Int, n > 0 else { continue }
-            out[n] = TMDBEpisode(number: n, name: (e["name"] as? String)?.nilIfEmpty,
-                                 stillURL: TitleInfo.tmdbImage(e["still_path"] as? String, size: "w500"))
+            func text(_ key: String) -> String? {
+                (e[key] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+            }
+            // TMDB's stand-in when nobody has named it ("Episode 3", "Эпизод 3"); the card says that already.
+            let name = text("name").flatMap { $0.range(of: #"^\D{0,12}\s\#(n)$"#, options: .regularExpression) == nil ? $0 : nil }
+            out[n] = TMDBEpisode(number: n, name: name,
+                                 stillURL: TitleInfo.tmdbImage(e["still_path"] as? String, size: "w500"),
+                                 overview: text("overview"), airDate: text("air_date"),
+                                 runtime: (e["runtime"] as? Int).flatMap { $0 > 0 ? $0 : nil })
         }
         return out
     }
