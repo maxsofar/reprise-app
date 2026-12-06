@@ -11,7 +11,8 @@ swift build --package-path "$ROOT" -c "$CONFIG" --product PlayerMac
 BIN="$(swift build --package-path "$ROOT" -c "$CONFIG" --show-bin-path)/PlayerMac"
 
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp "$ROOT/THIRD-PARTY-NOTICES.md" "$APP/Contents/Resources/"
 # SwiftPM records the deployment target as the SDK version, which makes macOS draw the app
 # in its older look (opaque sidebar, no Liquid Glass). Record the SDK it was really built with.
 SDK_VERSION="$(xcrun --sdk macosx --show-sdk-version)"

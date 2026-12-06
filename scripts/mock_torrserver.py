@@ -56,8 +56,12 @@ def add_tmdb_info(torrents):
             continue
         name, year = m.group(1), m.group(2)
         try:
-            hits = [h for h in tmdb("search/multi", query=name, language="en-US")["results"] if h.get("media_type") in ("movie", "tv")]
-            hit = next((h for h in hits if (h.get("release_date") or h.get("first_air_date") or "")[:4] == year), hits[0] if hits else None)
+            # Episodes make it a show. Matching the type and the exact name keeps the short film "Spring"
+            # from being taken for a series with "Spring" in its title.
+            kind = "tv" if any(re.search(r"S\d+E\d+", f["path"]) for f in t["file_stats"]) else "movie"
+            hits = [h for h in tmdb("search/multi", query=name, language="en-US")["results"] if h.get("media_type") == kind]
+            hits = [h for h in hits if (h.get("title") or h.get("name") or "").lower() == name.lower()]
+            hit = next((h for h in hits if (h.get("release_date") or h.get("first_air_date") or "")[:4] == year), None)
             if not hit:
                 print(f"[mock] no TMDB match for {t['title']}")
                 continue

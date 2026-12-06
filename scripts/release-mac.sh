@@ -42,3 +42,12 @@ spctl --assess --type execute --verbose=2 "$APP"
 ( cd "$ROOT/build" && shasum -a 256 "$(basename "$ZIP")" > "$(basename "$ZIP").sha256" )
 gh release upload "$TAG" "$ZIP" "$ZIP.sha256" --clobber
 echo "Attached $(basename "$ZIP") to $TAG"
+
+# FFmpeg's licence asks for a credit where the app is downloaded.
+NOTES="$(gh release view "$TAG" --json body --jq .body)"
+case "$NOTES" in
+    *FFmpeg*) ;;
+    *) gh release edit "$TAG" --notes "$NOTES
+
+The Mac app includes libraries from FFmpeg (LGPL 2.1 or later): https://github.com/maxsofar/reprise-app/blob/main/THIRD-PARTY-NOTICES.md" ;;
+esac

@@ -19,7 +19,6 @@ movies=(
   "Sintel (2010)|Sintel.2010.1080p.BluRay.x264.mkv"
   "Tears of Steel (2012)|Tears.of.Steel.2012.1080p.BluRay.x264.mkv"
   "Elephants Dream (2006)|Elephants.Dream.2006.1080p.BluRay.x264.mkv"
-  "Spring (2019)|Spring.2019.1080p.WEB-DL.x264.mkv"
   "Cosmos Laundromat (2015)|Cosmos.Laundromat.2015.1080p.WEB-DL.x264.mkv"
   "Night of the Living Dead (1968)|Night.of.the.Living.Dead.1968.1080p.BluRay.x264.mkv"
   "Nosferatu (1922)|Nosferatu.1922.1080p.BluRay.x264.mkv"

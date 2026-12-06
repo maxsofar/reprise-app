@@ -270,6 +270,7 @@ struct SettingsView: View {
         }
         Section("About") {
             TMDBCredit()
+            FFmpegCredit()
         }
     }
 

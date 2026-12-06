@@ -256,3 +256,17 @@ public struct TMDBCredit: View {
         "sSV/ApB5xhDAwTBo4BnEFO3pgZT69NENdu7ogC3mYsj9xzTa4+TQh6VnnjsDwykVn13gQY+bRzXo/wMEgqWbKYqbUAAAAABJRU5E" +
         "rkJggg=="
 }
+
+/// The notice FFmpeg's licence (LGPL) asks of apps that include it.
+public struct FFmpegCredit: View {
+    public init() {}
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("This app uses libraries from FFmpeg, licensed under the LGPL 2.1 or later.")
+                .foregroundStyle(.secondary)
+            Link("Source and build options", destination: URL(string: "https://github.com/maxsofar/reprise-app/blob/main/THIRD-PARTY-NOTICES.md")!)
+        }
+        .padding(.vertical, 4)
+    }
+}

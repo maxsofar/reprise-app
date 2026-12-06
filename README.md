@@ -42,11 +42,10 @@ served by `scripts/demo-library.sh`; the artwork and descriptions come from TMDB
 **Android phone**
 
 <p>
-<img src="docs/screenshots/phone-home.jpg" width="19%" alt="Home">
-<img src="docs/screenshots/phone-title.jpg" width="19%" alt="Title page">
-<img src="docs/screenshots/phone-movies.jpg" width="19%" alt="Movies">
-<img src="docs/screenshots/phone-shows.jpg" width="19%" alt="Shows">
-<img src="docs/screenshots/phone-search.jpg" width="19%" alt="Search">
+<img src="docs/screenshots/phone-home.jpg" width="24%" alt="Home">
+<img src="docs/screenshots/phone-title.jpg" width="24%" alt="Title page">
+<img src="docs/screenshots/phone-movies.jpg" width="24%" alt="Movies">
+<img src="docs/screenshots/phone-search.jpg" width="24%" alt="Search">
 </p>
 
 **Android tablet**
@@ -218,6 +217,7 @@ Reprise is source-available under the [PolyForm Noncommercial License 1.0.0](LIC
 and modify it for personal and other noncommercial purposes. Selling it or using it commercially is not allowed
 without the author's permission.
 
+- Notices for what the released apps include: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 - **FFmpeg** (built by `scripts/build-ffmpeg.sh`, not in this repo) is LGPL. If you distribute a build that includes it,
   credit FFmpeg and make its source available, as the LGPL requires.
 - **TMDB:** artwork and descriptions come from [TMDB](https://www.themoviedb.org); this product uses the TMDB API
