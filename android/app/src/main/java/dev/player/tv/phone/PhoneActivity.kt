@@ -6,6 +6,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
@@ -35,7 +39,12 @@ class PhoneActivity : ComponentActivity() {
                     colors = SurfaceDefaults.colors(containerColor = Color.Transparent, contentColor = Color.White),
                 ) {
                     Box(Modifier.fillMaxSize()) {
-                        if (model.isConfigured) PhoneLibrary(model, onPlay = ::play) else PhoneSetup(model)
+                        var open by rememberSaveable { mutableStateOf<String?>(null) }
+                        when {
+                            !model.isConfigured -> PhoneSetup(model)
+                            open != null -> PhoneTitle(model, open!!, onBack = { open = null }, onPlay = ::play)
+                            else -> PhoneLibrary(model, onPlay = ::play, onOpen = { open = it })
+                        }
                     }
                 }
             }

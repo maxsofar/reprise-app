@@ -48,19 +48,9 @@ import kotlinx.coroutines.launch
 
 /** The phone's home: Continue Watching on top, then every title as a poster. */
 @Composable
-fun PhoneLibrary(model: AppModel, onPlay: (PlayRequest) -> Unit) {
+fun PhoneLibrary(model: AppModel, onPlay: (PlayRequest) -> Unit, onOpen: (String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-
-    fun open(torrent: Torrent) {
-        scope.launch {
-            model.loadDetails(torrent.hash)
-            val files = model.files(torrent)
-            val video = files.firstOrNull()
-            if (files.size == 1 && video != null) onPlay(model.playRequest(torrent, video))
-            else Toast.makeText(context, "Episodes and details are coming to the phone app", Toast.LENGTH_SHORT).show()
-        }
-    }
 
     LazyVerticalGrid(
         columns = GridCells.Adaptive(118.dp),
@@ -101,7 +91,7 @@ fun PhoneLibrary(model: AppModel, onPlay: (PlayRequest) -> Unit) {
                 )
             }
         }
-        items(model.torrents, key = { it.hash }) { torrent -> Poster(torrent) { open(torrent) } }
+        items(model.torrents, key = { it.hash }) { torrent -> Poster(torrent) { onOpen(torrent.hash) } }
     }
 }
 

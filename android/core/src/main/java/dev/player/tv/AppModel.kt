@@ -536,9 +536,14 @@ class AppModel private constructor(context: Context) {
             .filter { !it.deleted && (it.tmdbId to it.isSeries) !in onServer }
             .map { it.torrent() }
         torrents = (serverTorrents + catalog).sortedByDescending { it.timestamp ?: 0 }.map { t ->
-            val found = t.info.tmdbId?.let { localizedTitles[localizedKey(it, t.info.isSeries)] }
-            if (found != null) t.copy(info = t.info.localized(found)) else t
+            localized(t)
         }
+    }
+
+    /** [t] with its title and description in the content language, once TMDB's words for it are known. */
+    private fun localized(t: Torrent): Torrent {
+        val found = t.info.tmdbId?.let { localizedTitles[localizedKey(it, t.info.isSeries)] }
+        return if (found != null) t.copy(info = t.info.localized(found)) else t
     }
 
     // Titles in the content language: TMDB's words for each library title, kept on disk a month.
@@ -932,7 +937,10 @@ class AppModel private constructor(context: Context) {
     fun titleInfo(progress: PlaybackProgress): dev.player.tv.data.TitleInfo? =
         (progress.source as? MediaSource.TorrentItem)?.let { src -> torrents.firstOrNull { it.hash == src.hash }?.info }
 
-    fun torrent(hash: String): Torrent? = details[hash] ?: torrents.firstOrNull { it.hash == hash }
+    fun torrent(hash: String): Torrent? {
+        val library = torrents.firstOrNull { it.hash == hash }  // read first: it changes when titles are localized
+        return details[hash]?.let(::localized) ?: library
+    }
 
     suspend fun remove(torrent: Torrent) {
         catalogEntry(torrent.hash)?.let { entry ->
