@@ -17,7 +17,7 @@ def svg(body, defs=""):
 def pill(xa, xb, fill):
     return f'<rect x="{xa:.1f}" y="{y0:.1f}" width="{xb - xa:.1f}" height="{y1 - y0:.1f}" rx="{r:.1f}" fill="{fill}"/>'
 
-def grid(xa, xb, color, cell=16.4, w=1.6):
+def grid(xa, xb, color, cell=21.3, w=1.8):
     """Lines of a grid clipped to the stadium that runs from xa to xb."""
     out = []
     cy = C
@@ -39,7 +39,7 @@ def grid(xa, xb, color, cell=16.4, w=1.6):
             ext = math.sqrt(r * r - d * d)   # how far into the end caps this row runs
             out.append(f'<line x1="{xa + r - ext:.1f}" y1="{y:.1f}" x2="{xb - r + ext:.1f}" y2="{y:.1f}"/>')
         y += cell
-    return f'<g stroke="{color}" stroke-width="{w}" stroke-linecap="butt">' + "".join(out) + "</g>"
+    return f'<g stroke="{color}" stroke-width="{w}" stroke-linecap="butt" stroke-opacity="0.55">' + "".join(out) + "</g>"
 
 def rounded_triangle(tri, R, arc=14):
     n = len(tri); out = []
@@ -64,19 +64,25 @@ def rounded_triangle(tri, R, arc=14):
 tri = rounded_triangle([(-0.405, -0.594), (0.675, 0.0), (-0.405, 0.594)], 0.19)
 tri_path = "M" + " L".join(f"{C + (x + 0.045) * U:.1f},{C + y * U:.1f}" for x, y in tri) + "Z"
 
-BG, TRACK, TRACK_GRID, FILL, FILL_GRID, GLASS = "url(#bg)", "#C4BBFA", "#E6E1FF", "#8B79DE", "#A596EE", "#F6F4FF"
-bgdefs = '<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#E8E4FC"/><stop offset="1" stop-color="#D0C8F3"/></linearGradient></defs>'
+BG, TRACK, TRACK_GRID, FILL, FILL_GRID, GLASS = "url(#bg)", "url(#track)", "#EEEAFF", "url(#fill)", "#B3A6F2", "#FFFFFF"
+def vgrad(id, top, bottom):
+    return f'<linearGradient id="{id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{top}"/><stop offset="1" stop-color="{bottom}"/></linearGradient>'
+bgdefs = '<defs>' + vgrad("bg", "#E4E0FA", "#DAD4F5") + '</defs>'
+trackdefs = '<defs>' + vgrad("track", "#A99DEB", "#CFC7FB") + '</defs>'
+filldefs = '<defs>' + vgrad("fill", "#6552C4", "#8E7CE0") + '</defs>'
 layers = {
     "1-background": svg(f'<rect width="{S}" height="{S}" fill="{BG}"/>', bgdefs),
-    "2-track": svg(pill(x0, x1, TRACK)),
+    "2-track": svg(pill(x0, x1, TRACK), trackdefs),
     "3-track-grid": svg(grid(x0, x1, TRACK_GRID)),
-    "4-fill": svg(pill(x0, xe, FILL)),
+    "4-fill": svg(pill(x0, xe, FILL), filldefs),
     "5-fill-grid": svg(grid(x0, xe, FILL_GRID)),
-    "6-play-glass": svg(f'<path d="{tri_path}" fill="{GLASS}"/>'),
+    "6-play-glass": svg(f'<path d="{tri_path}" fill="{GLASS}" fill-opacity="0.35"/>'),
 }
 for name, content in layers.items():
     open(os.path.join(OUT, name + ".svg"), "w").write(content)
 # All layers stacked, to check the composition without glass.
 stack = "".join(c[c.index(">") + 1:c.rindex("</svg>")] for c in layers.values())
-open(os.path.join(OUT, "preview-flat.svg"), "w").write(svg(stack.replace(bgdefs.replace("<defs>", "").replace("</defs>", ""), "") , bgdefs))
+defs = "".join(c[c.index("<defs>"):c.index("</defs>") + 7] for c in layers.values() if "<defs>" in c)
+stack = "".join(c[c.index(">") + 1:c.rindex("</svg>")].replace(c[c.index("<defs>"):c.index("</defs>") + 7] if "<defs>" in c else "\0", "") for c in layers.values())
+open(os.path.join(OUT, "preview-flat.svg"), "w").write(svg(stack, defs))
 print("wrote", len(layers) + 1, "files to", OUT)
