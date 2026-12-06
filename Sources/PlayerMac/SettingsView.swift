@@ -111,7 +111,6 @@ struct SettingsView: View {
             Section {
                 Picker("Titles and descriptions", selection: Binding(get: { model.contentLanguage }, set: { model.contentLanguage = $0 })) {
                     Text("Automatic").tag(String?.none)
-                    Text("As added in Lampa").tag(String?.some(ContentLanguage.library))
                     Divider()
                     ForEach(Languages.codes, id: \.self) { Text(Languages.name($0)).tag(String?.some($0)) }
                 }
@@ -128,7 +127,7 @@ struct SettingsView: View {
             } header: {
                 Text("Languages")
             } footer: {
-                Text("Audio and subtitles are used when a file has a track in that language; Automatic plays the file's default audio. Titles and descriptions come from TMDB in the language you choose (Automatic follows this Mac), or stay as Lampa stored them.")
+                Text("Audio and subtitles are used when a file has a track in that language; Automatic plays the file's default audio. Titles and descriptions come from TMDB in the language you choose (Automatic follows this Mac).")
                     .foregroundStyle(.secondary)
             }
 

@@ -210,6 +210,8 @@ public final class AppModel {
 
     /// The saved folder password, for a Save that leaves the field empty.
     public var currentFolderPassword: String { folderPassword }
+    public var currentPassword: String { password }
+    public var currentSyncToken: String { syncToken }
 
     private func apply(_ kind: SyncKind) async {
         syncKind = kind
@@ -247,8 +249,7 @@ public final class AppModel {
         didSet { defaults.set(subtitleLanguage, forKey: "subtitleLanguage") }
     }
 
-    /// The language titles and descriptions are shown in: nil is Automatic (the device's), `ContentLanguage.library`
-    /// keeps whatever Lampa stored, else an ISO 639-1 code. Changing it reloads the library.
+    /// The language titles and descriptions are shown in: nil is Automatic (the device's), else an ISO 639-1 code. Changing it reloads the library.
     public var contentLanguage: String? {
         didSet {
             guard contentLanguage != oldValue else { return }

@@ -414,7 +414,7 @@ fun SettingsScreen(model: AppModel, nav: NavSlot, active: Boolean = true) {
                 column {
                     SettingsRow(
                         "Titles and descriptions", onClick = { go(Route.Content) }, modifier = firstRow, art = languagesArt,
-                        value = when (val c = model.contentLanguage) { null -> "Automatic"; AppModel.CONTENT_LIBRARY -> "As added in Lampa"; else -> Languages.name(c) },
+                        value = when (val c = model.contentLanguage) { null -> "Automatic"; else -> Languages.name(c) },
                     )
                     SettingsRow(
                         "Audio", onClick = { go(Route.Audio) }, art = audioArt,
@@ -429,7 +429,6 @@ fun SettingsScreen(model: AppModel, nav: NavSlot, active: Boolean = true) {
 
             Route.Content -> LanguagePage(
                 "Titles and descriptions", "Automatic", model.contentLanguage, nav, firstRow, languagesArt,
-                extra = listOf(AppModel.CONTENT_LIBRARY to "As added in Lampa"),
             ) { model.updateContentLanguage(it); route = Route.Languages }
 
             Route.Audio -> LanguagePage("Audio", "Automatic", model.audioLanguage, nav, firstRow, audioArt) {

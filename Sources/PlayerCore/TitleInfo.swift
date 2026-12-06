@@ -235,16 +235,12 @@ extension TitleInfo {
 
 /// The "content language" setting: which language the library's titles and descriptions are shown in.
 public enum ContentLanguage {
-    /// Show what Lampa stored with each title, whatever language that is.
-    public static let library = "library"
-
-    /// The TMDB language to ask for; nil leaves the library's own text. `setting` is nil for Automatic
-    /// (the device's language), "library", or an ISO 639-1 code.
+    /// The TMDB language to ask for. `setting` is nil for Automatic (the device's language) or an ISO 639-1 code.
+    /// "library" was an earlier "as added in Lampa" choice; it now means Automatic.
     public static func tmdb(for setting: String?) -> String? {
         switch setting {
-        case ContentLanguage.library: nil
+        case "library", nil: Locale.current.language.languageCode?.identifier ?? "en"
         case let code?: code
-        case nil: Locale.current.language.languageCode?.identifier ?? "en"
         }
     }
 }

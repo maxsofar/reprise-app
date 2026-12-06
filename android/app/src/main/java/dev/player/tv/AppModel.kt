@@ -178,20 +178,15 @@ class AppModel private constructor(context: Context) {
     }
 
     /**
-     * The language titles and descriptions are shown in: null is Automatic (the TV's), [CONTENT_LIBRARY] keeps whatever
-     * Lampa stored, else an ISO 639-1 code. Changing it asks TMDB again for everything shown.
+     * The language titles and descriptions are shown in: null is Automatic (the TV's), else an ISO 639-1 code. Changing it asks TMDB again for everything shown.
      */
     var contentLanguage by mutableStateOf(prefs.getString("contentLanguage", null))
 
-    /** The TMDB language to ask for; null leaves the library's own text. */
-    private fun libraryLanguage(): String? = when (contentLanguage) {
-        CONTENT_LIBRARY -> null
-        null -> java.util.Locale.getDefault().language.ifEmpty { "en" }
-        else -> contentLanguage
+    /** The TMDB language to ask for. "library" was an earlier "as added in Lampa" choice; it now means Automatic. */
+    private fun tmdbLanguage(): String = when (val c = contentLanguage) {
+        null, CONTENT_LIBRARY -> java.util.Locale.getDefault().language.ifEmpty { "en" }
+        else -> c
     }
-
-    /** What the extras, file names and episodes are asked in: the content language, or the TV's for "as added". */
-    private fun tmdbLanguage(): String = libraryLanguage() ?: java.util.Locale.getDefault().language.ifEmpty { "en" }
 
     fun updateContentLanguage(code: String?) {
         if (code == contentLanguage) return
@@ -545,14 +540,14 @@ class AppModel private constructor(context: Context) {
     // Titles in the content language: TMDB's words for each library title, kept on disk a month.
 
     private val localizedTitles = HashMap<String, LocalizedTitle>()
-    private fun localizedKey(id: Int, isSeries: Boolean) = "${libraryLanguage()}-${if (isSeries) "tv" else "movie"}-$id"
+    private fun localizedKey(id: Int, isSeries: Boolean) = "${tmdbLanguage()}-${if (isSeries) "tv" else "movie"}-$id"
     private var localizing: kotlinx.coroutines.Job? = null
 
     /** Reads what's kept, then asks TMDB for the rest, a few at a time; the library updates as answers come. */
     private suspend fun localizeLibrary() {
         localizing?.cancel()
         val client = tmdb ?: return
-        val language = libraryLanguage() ?: return
+        val language = tmdbLanguage()
         val titles = torrents.map { it.info }.filter { it.tmdbId != null }.distinctBy { it.tmdbId to it.isSeries }
         localizing = scope.launch {
             val dir = File(tmdbDir.parentFile, "tmdb-titles").apply { mkdirs() }
@@ -574,7 +569,7 @@ class AppModel private constructor(context: Context) {
                         val found = tmdbLimit.withPermit {
                             LocalizedTitle.parse(client.detailsJson(info.tmdbId, info.isSeries, language), info.isSeries)
                         } ?: return@launch
-                        if (language != libraryLanguage()) return@launch  // the language changed meanwhile
+                        if (language != tmdbLanguage()) return@launch  // the language changed meanwhile
                         withContext(Dispatchers.IO) { runCatching { File(dir, "$key.json").writeText(found.toJson()) } }
                         localizedTitles[key] = found
                         mergeLibrary()

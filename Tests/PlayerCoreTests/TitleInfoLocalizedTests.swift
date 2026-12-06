@@ -29,7 +29,7 @@ struct TitleInfoLocalizedTests {
     }
 
     @Test func contentLanguageSettings() {
-        #expect(ContentLanguage.tmdb(for: ContentLanguage.library) == nil)
+        #expect(ContentLanguage.tmdb(for: "library") == ContentLanguage.tmdb(for: nil))
         #expect(ContentLanguage.tmdb(for: "de") == "de")
         #expect(ContentLanguage.tmdb(for: nil) != nil)
     }
