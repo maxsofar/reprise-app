@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -91,15 +92,19 @@ private enum class Tab(val label: String, val icon: ImageVector) {
     Movies("Movies", Icons.Rounded.Movie),
     Files("Files", Icons.Rounded.Folder),
     Search("Search", Icons.Rounded.Search),
+    Settings("Settings", Icons.Rounded.Settings),
 }
 
 /** The phone's and tablet's frame, like the iPad's tab bar: Home, Shows, Movies and Search along the foot. */
 @Composable
-fun PhoneShell(model: AppModel, onPlay: (PlayRequest) -> Unit, onOpen: (String) -> Unit, onSettings: () -> Unit) {
+fun PhoneShell(model: AppModel, onPlay: (PlayRequest) -> Unit, onOpen: (String) -> Unit, onSettingsScreen: () -> Unit) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val current = Tab.entries[tab]
     val haptic = LocalHapticFeedback.current
     val wide = LocalConfiguration.current.screenWidthDp >= 600
+    // On a tablet Settings is a tab in the side rail; on a phone it is its own screen.
+    val onSettings: () -> Unit = if (wide) ({ tab = Tab.Settings.ordinal }) else onSettingsScreen
+    val tabs = if (wide) Tab.entries else Tab.entries.filter { it != Tab.Settings }
     val colors = NavigationBarItemDefaults.colors(
         selectedIconColor = Color.White, selectedTextColor = Color.White,
         unselectedIconColor = Color.White.copy(alpha = 0.55f), unselectedTextColor = Color.White.copy(alpha = 0.55f),
@@ -112,6 +117,7 @@ fun PhoneShell(model: AppModel, onPlay: (PlayRequest) -> Unit, onOpen: (String) 
             Tab.Movies -> Browse(model, shows = false, onOpen, onSettings)
             Tab.Files -> PhoneFiles(model, onPlay)
             Tab.Search -> PhoneSearch(model, onOpen)
+            Tab.Settings -> PhoneSettings(model, onBack = null)
         }
     }
     fun pick(i: Int) { if (tab != i) haptic.performHapticFeedback(HapticFeedbackType.SegmentTick); tab = i }
@@ -120,7 +126,7 @@ fun PhoneShell(model: AppModel, onPlay: (PlayRequest) -> Unit, onOpen: (String) 
         Row(Modifier.fillMaxSize()) {
             NavigationRail(containerColor = Color(0xFF0A0A0B), contentColor = Color.White, modifier = Modifier.fillMaxHeight()) {
                 Spacer(Modifier.weight(1f))
-                Tab.entries.forEachIndexed { i, t ->
+                tabs.forEach { t -> val i = t.ordinal
                     NavigationRailItem(
                         selected = t == current, onClick = { pick(i) },
                         icon = { Icon(t.icon, contentDescription = t.label) },
@@ -141,7 +147,7 @@ fun PhoneShell(model: AppModel, onPlay: (PlayRequest) -> Unit, onOpen: (String) 
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxWidth()) { content() }
             NavigationBar(containerColor = Color.Black, contentColor = Color.White, tonalElevation = 0.dp) {
-                Tab.entries.forEachIndexed { i, t ->
+                tabs.forEach { t -> val i = t.ordinal
                     NavigationBarItem(
                         selected = t == current, onClick = { pick(i) },
                         icon = { Icon(t.icon, contentDescription = t.label) },

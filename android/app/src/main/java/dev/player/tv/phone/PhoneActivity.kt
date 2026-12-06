@@ -69,7 +69,7 @@ class PhoneActivity : ComponentActivity() {
                                 Screen.Setup -> PhoneSetup(model)
                                 Screen.Settings -> PhoneSettings(model, onBack = { settings = false })
                                 is Screen.Title -> PhoneTitle(model, s.hash, onBack = { open = null }, onPlay = ::play, onOpen = { open = it })
-                                Screen.Shell -> PhoneShell(model, onPlay = ::play, onOpen = { open = it }, onSettings = { settings = true })
+                                Screen.Shell -> PhoneShell(model, onPlay = ::play, onOpen = { open = it }, onSettingsScreen = { settings = true })
                             }
                         }
                     }

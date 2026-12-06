@@ -83,8 +83,8 @@ private data class Note(val text: String, val bad: Boolean = false)
 
 /** Settings on a phone: one page of sections (the server, progress sync, languages, about). */
 @Composable
-fun PhoneSettings(model: AppModel, onBack: () -> Unit) {
-    BackHandler(onBack = onBack)
+fun PhoneSettings(model: AppModel, onBack: (() -> Unit)?) {
+    if (onBack != null) BackHandler(onBack = onBack)
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
@@ -195,10 +195,10 @@ fun PhoneSettings(model: AppModel, onBack: () -> Unit) {
     }
 
     Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
-    Column(Modifier.fillMaxSize().widthIn(max = 640.dp).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.padding(top = 8.dp).size(44.dp).clip(CircleShape).clickable(onClick = onBack), contentAlignment = Alignment.Center) {
+    Column(Modifier.widthIn(max = 640.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (onBack != null) Box(Modifier.padding(top = 8.dp).size(44.dp).clip(CircleShape).clickable(onClick = onBack), contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
-            }
+            } else Spacer(Modifier.height(16.dp))
             Text("Settings", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
 
             Header("TorrServer")
