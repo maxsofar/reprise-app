@@ -19,8 +19,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
@@ -136,11 +136,11 @@ fun SettingsRow(
             }
             if (checked) {
                 Spacer(Modifier.width(10.dp))
-                Icon(Icons.Filled.Check, contentDescription = "In use", tint = if (focused) Color(0xFF168A45) else AppColors.ok,
+                Icon(Icons.Rounded.Check, contentDescription = "In use", tint = if (focused) Color(0xFF168A45) else AppColors.ok,
                     modifier = Modifier.size(28.dp))
             } else if (chevron) {
                 Spacer(Modifier.width(6.dp))
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
+                Icon(Icons.Rounded.ChevronRight, contentDescription = null,
                     tint = LocalContentColor.current.copy(alpha = 0.45f), modifier = Modifier.size(28.dp))
             }
         }

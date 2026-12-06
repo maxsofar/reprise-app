@@ -64,6 +64,14 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ClosedCaption
+import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.slideInHorizontally
@@ -246,7 +254,7 @@ fun SettingsScreen(model: AppModel, nav: NavSlot, active: Boolean = true) {
     }
 
     val serverArt = RowArt(
-        Tint.blue, "Your TorrServer: where the library's files come from.", icon = Icons.AutoMirrored.Filled.List,
+        Tint.blue, "Your TorrServer: where the library's files come from.", icon = Icons.Rounded.Storage,
         status = when {
             model.serverVersion != null -> "Connected · ${model.serverVersion}"
             model.serverAddress.isEmpty() -> "Not set up"
@@ -254,10 +262,10 @@ fun SettingsScreen(model: AppModel, nav: NavSlot, active: Boolean = true) {
         },
         good = model.serverVersion != null,
     )
-    val catalogArt = RowArt(Tint.purple, "Find and watch titles online, through your Lampac.", icon = Icons.Filled.Search,
+    val catalogArt = RowArt(Tint.purple, "Find and watch titles online, through your Lampac.", icon = Icons.Rounded.Public,
         status = catalogOn(model), good = model.catalogClient != null)
     val syncArt = RowArt(
-        Tint.green, "Share where you stopped with your other devices.", icon = Icons.Filled.Refresh,
+        Tint.green, "Share where you stopped with your other devices.", icon = Icons.Rounded.CloudUpload,
         status = when {
             !model.syncOn -> "Off"
             model.syncKind == SyncKind.Drive && model.driveEmail.isNotEmpty() -> "${model.driveEmail} · ${model.syncState.description}"
@@ -265,11 +273,11 @@ fun SettingsScreen(model: AppModel, nav: NavSlot, active: Boolean = true) {
         },
         good = model.syncOn,
     )
-    val languagesArt = RowArt(Tint.orange, "Which audio and subtitle tracks to pick when a file has them.", glyph = "Aa",
+    val languagesArt = RowArt(Tint.orange, "Which audio and subtitle tracks to pick when a file has them.", icon = Icons.Rounded.Translate,
         status = "Audio ${model.audioLanguage?.let(Languages::name) ?: "automatic"} · Subtitles ${model.subtitleLanguage?.let(Languages::name) ?: "off"}")
-    val audioArt = RowArt(Tint.orange, "Automatic plays the TV's language when the file has it, otherwise the file's default.", icon = Icons.Filled.PlayArrow)
-    val subtitleArt = RowArt(Tint.teal, "Shown when a file has subtitles in that language.", glyph = "CC")
-    val aboutArt = RowArt(Tint.gray, "This TV and the app's version.", icon = Icons.Filled.Info, status = "Version ${BuildConfig.VERSION_NAME}")
+    val audioArt = RowArt(Tint.orange, "Automatic plays the TV's language when the file has it, otherwise the file's default.", icon = Icons.Rounded.VolumeUp)
+    val subtitleArt = RowArt(Tint.teal, "Shown when a file has subtitles in that language.", icon = Icons.Rounded.ClosedCaption)
+    val aboutArt = RowArt(Tint.gray, "This TV and the app's version.", icon = Icons.Rounded.Info, status = "Version ${BuildConfig.VERSION_NAME}")
 
     AnimatedContent(
         targetState = route,
@@ -292,7 +300,7 @@ fun SettingsScreen(model: AppModel, nav: NavSlot, active: Boolean = true) {
         fun rowFocus(of: Route) = if (page == Route.Home && of == lastHome) firstRow else Modifier
 
         when (page) {
-            Route.Home -> SettingsPage("Settings", nav, RowArt(Tint.gray, "Set up where your library comes from and how this TV behaves.", icon = Icons.Filled.Settings)) {
+            Route.Home -> SettingsPage("Settings", nav, RowArt(Tint.gray, "Set up where your library comes from and how this TV behaves.", icon = Icons.Rounded.Settings)) {
                 column {
                     SettingsRow(
                         "Library server", onClick = { go(Route.Server) }, modifier = rowFocus(Route.Server), art = serverArt,
@@ -346,7 +354,7 @@ fun SettingsScreen(model: AppModel, nav: NavSlot, active: Boolean = true) {
                     SYNC_ORDER.forEach { kind ->
                         SettingsRow(
                             syncLabel(kind), modifier = if (kind == model.syncKind) firstRow else Modifier,
-                            caption = syncCaption(kind), art = RowArt(Tint.green, syncCaption(kind), icon = Icons.Filled.Refresh),
+                            caption = syncCaption(kind), art = RowArt(Tint.green, syncCaption(kind), icon = Icons.Rounded.CloudUpload),
                             checked = model.syncKind == kind, chevron = kind != SyncKind.Off,
                             onClick = { if (kind == SyncKind.Off) scope.launch { model.turnSyncOff() } else go(Route.SyncSetup(kind)) },
                         )
@@ -356,7 +364,7 @@ fun SettingsScreen(model: AppModel, nav: NavSlot, active: Boolean = true) {
             }
 
             is Route.SyncSetup -> when (page.kind) {
-                SyncKind.Drive -> SettingsPage("Google Drive", nav, RowArt(Tint.green, "Sync through a folder in your own Google Drive.", icon = Icons.Filled.Refresh)) {
+                SyncKind.Drive -> SettingsPage("Google Drive", nav, RowArt(Tint.green, "Sync through a folder in your own Google Drive.", icon = Icons.Rounded.CloudUpload)) {
                     column {
                         DriveSync(model, driveCode, syncStatus, driveFocus, ::signInToDrive, ::cancelDriveSignIn,
                             onUse = { scope.launch { model.useDrive() } },
@@ -364,7 +372,7 @@ fun SettingsScreen(model: AppModel, nav: NavSlot, active: Boolean = true) {
                             onSyncNow = { scope.launch { model.syncNow() } })
                     }
                 }
-                SyncKind.Server -> SettingsPage("Sync server", nav, RowArt(Tint.green, "The player-sync service on your network.", icon = Icons.Filled.Refresh)) {
+                SyncKind.Server -> SettingsPage("Sync server", nav, RowArt(Tint.green, "The player-sync service on your network.", icon = Icons.Rounded.CloudUpload)) {
                     column {
                         TvTextField(syncAddress, { syncAddress = it }, "Address", "192.168.1.10:8095", firstRow, keyboardType = KeyboardType.Ascii)
                         TvTextField(syncToken, { syncToken = it }, "Access token (optional)", "unchanged if left empty", password = true)
@@ -373,7 +381,7 @@ fun SettingsScreen(model: AppModel, nav: NavSlot, active: Boolean = true) {
                     found(model, DiscoveredServer.Kind.Sync, syncAddress, { scope.launch { findServers() } }, ::pick)
                     note("Run the service from this project's sync-server folder. Port 8095 is assumed when none is given.")
                 }
-                SyncKind.Folder -> SettingsPage("WebDAV folder", nav, RowArt(Tint.green, "A folder in your own cloud storage.", icon = Icons.Filled.Refresh)) {
+                SyncKind.Folder -> SettingsPage("WebDAV folder", nav, RowArt(Tint.green, "A folder in your own cloud storage.", icon = Icons.Rounded.CloudUpload)) {
                     column {
                         TvTextField(folderUrl, { folderUrl = it }, "Folder address", "https://cloud.example.com/remote.php/dav/files/me/Player",
                             firstRow, keyboardType = KeyboardType.Uri)
