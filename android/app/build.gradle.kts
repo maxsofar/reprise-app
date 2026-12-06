@@ -1,7 +1,15 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+// Release signing comes from keystore.properties (out of git) or, in CI, from the REPRISE_* variables.
+val signing = Properties().apply {
+    rootProject.file("keystore.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+}
+fun signingValue(key: String, env: String): String? = signing.getProperty(key) ?: System.getenv(env)?.takeIf { it.isNotEmpty() }
 
 android {
     namespace = "dev.player.tv"
@@ -11,13 +19,26 @@ android {
         applicationId = "dev.reprise.tv"
         minSdk = 28
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1"
+        // A release sets these: ./gradlew :app:assembleRelease -PversionName=0.2 -PversionCode=2
+        versionCode = (project.findProperty("versionCode") as String?)?.toInt() ?: 1
+        versionName = (project.findProperty("versionName") as String?) ?: "0.1"
+    }
+
+    val keystorePath = signingValue("storeFile", "REPRISE_KEYSTORE")
+    signingConfigs {
+        if (keystorePath != null) create("release") {
+            storeFile = file(keystorePath)
+            storePassword = signingValue("storePassword", "REPRISE_KEYSTORE_PASSWORD")
+            keyAlias = signingValue("keyAlias", "REPRISE_KEY_ALIAS") ?: "reprise"
+            keyPassword = signingValue("keyPassword", "REPRISE_KEY_PASSWORD")
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            // Unsigned when there's no keystore: the build still works, the APK just can't be installed.
+            signingConfigs.findByName("release")?.let { signingConfig = it }
         }
     }
     buildFeatures {

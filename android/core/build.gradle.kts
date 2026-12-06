@@ -11,8 +11,9 @@ val localProps = Properties().apply {
     rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
 }
 val tmdbToken: String = (project.findProperty("tmdb.token") as String?) ?: localProps.getProperty("tmdb.token", "")
-val googleClientId: String = localProps.getProperty("google.clientId", "")
-val googleClientSecret: String = localProps.getProperty("google.clientSecret", "")
+// CI has no local.properties: the same keys can come from the environment.
+val googleClientId: String = localProps.getProperty("google.clientId") ?: System.getenv("GOOGLE_CLIENT_ID") ?: ""
+val googleClientSecret: String = localProps.getProperty("google.clientSecret") ?: System.getenv("GOOGLE_CLIENT_SECRET") ?: ""
 
 android {
     namespace = "dev.player.tv.core"

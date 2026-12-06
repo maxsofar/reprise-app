@@ -1,6 +1,6 @@
 # Reprise
 
-A video player for Mac, iPad and Google TV, designed after Apple's TV app. It streams from your own
+A video player for Mac, iPad, Android phones and tablets, and Google TV, designed after Apple's TV app. It streams from your own
 TorrServer (or any HTTP URL, or local files) and keeps your place in every video in step across your
 devices. Torrenting happens on the server; the apps only play `/stream` URLs. They find TorrServer and
 the sync service on the local network by themselves.
@@ -26,7 +26,7 @@ to one usually touches the others, and one history keeps them in step.
 | `Sources/PlayerShared` | App state and player logic shared by the Mac and iPad apps |
 | `Sources/PlayerMac` | SwiftUI macOS app: library, settings, player windows (AVPlayer) |
 | `iPad/` | iPadOS app (Xcode project using this package) |
-| `android/` | Google TV app (Kotlin, Compose for TV, Media3); see [android/README.md](android/README.md) |
+| `android/` | Android app for Google TV, phones and tablets (Kotlin, Compose, Media3); see [android/README.md](android/README.md) |
 | `Frameworks/CFFmpeg.xcframework` | Minimal LGPL FFmpeg for macOS and iPadOS, built by `scripts/build-ffmpeg.sh` (not in git) |
 | `Tests/PlayerCoreTests` | Unit tests for the client, address parsing and progress rules |
 | `sync-server/` | Self-hosted progress sync service (one Python file, SQLite), plus Docker and systemd setup |
@@ -86,6 +86,21 @@ It allows only a few read-only paths and caches answers for a day. Change the ad
 
 `scripts/build-app.sh` signs the Mac app with your Apple Development certificate (or `$SIGN_IDENTITY`), so the
 Keychain keeps trusting it between builds; with no certificate it signs ad hoc and the Keychain asks again each build.
+
+## Releasing the Android app
+
+Releases are signed APKs on the GitHub Releases page, built by `.github/workflows/android-release.yml`
+when a version tag is pushed:
+
+```bash
+git tag v0.2 && git push origin v0.2
+```
+
+The signing key is a keystore kept out of git (locally `~/.reprise/release.jks`, described by the untracked
+`android/keystore.properties`). Back it up: an app signed with a different key can't update an installed one.
+The workflow reads it from two repository secrets, `ANDROID_KEYSTORE_BASE64` (`base64 -i release.jks`) and
+`ANDROID_KEYSTORE_PASSWORD`; `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are optional and switch Drive sync on.
+To build one by hand: `./gradlew :app:assembleRelease -PversionName=0.2 -PversionCode=2` in `android/`.
 
 ## How it works
 
