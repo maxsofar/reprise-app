@@ -135,3 +135,14 @@ How Dolby Vision is handled:
 - **A subtitle cue that starts before a seek point** isn't shown until the next cue starts.
 - **Files without a keyframe index** (some MKVs, AVI, MPEG-TS) can't be segmented yet.
 - **Starting at the resume point:** resuming currently loads segment 0 first and then seeks. `EXT-X-START` would avoid that.
+
+## License
+
+Reprise is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE.md): you can read, build, use
+and modify it for personal and other noncommercial purposes. Selling it or using it commercially is not allowed
+without the author's permission.
+
+- **FFmpeg** (built by `scripts/build-ffmpeg.sh`, not in this repo) is LGPL. If you distribute a build that includes it,
+  credit FFmpeg and make its source available, as the LGPL requires.
+- **TMDB:** artwork and descriptions come from [TMDB](https://www.themoviedb.org); this product uses the TMDB API
+  but is not endorsed or certified by TMDB. TMDB's API terms limit commercial use.
