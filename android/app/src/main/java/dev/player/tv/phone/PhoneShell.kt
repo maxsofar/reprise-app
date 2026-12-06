@@ -32,6 +32,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material.icons.Icons
@@ -92,28 +96,55 @@ fun PhoneShell(model: AppModel, onPlay: (PlayRequest) -> Unit, onOpen: (String) 
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val current = Tab.entries[tab]
     val haptic = LocalHapticFeedback.current
-    Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            when (current) {
-                Tab.Home -> PhoneLibrary(model, onPlay, onOpen, onSettings)
-                Tab.Shows -> Browse(model, shows = true, onOpen, onSettings)
-                Tab.Movies -> Browse(model, shows = false, onOpen, onSettings)
-                Tab.Search -> PhoneSearch(model, onOpen)
-            }
+    val wide = LocalConfiguration.current.screenWidthDp >= 600
+    val colors = NavigationBarItemDefaults.colors(
+        selectedIconColor = Color.White, selectedTextColor = Color.White,
+        unselectedIconColor = Color.White.copy(alpha = 0.55f), unselectedTextColor = Color.White.copy(alpha = 0.55f),
+        indicatorColor = Color.White.copy(alpha = 0.2f),
+    )
+    val content: @Composable () -> Unit = {
+        when (current) {
+            Tab.Home -> PhoneLibrary(model, onPlay, onOpen, onSettings)
+            Tab.Shows -> Browse(model, shows = true, onOpen, onSettings)
+            Tab.Movies -> Browse(model, shows = false, onOpen, onSettings)
+            Tab.Search -> PhoneSearch(model, onOpen)
         }
-        NavigationBar(containerColor = Color.Black, contentColor = Color.White, tonalElevation = 0.dp) {
-            Tab.entries.forEachIndexed { i, t ->
-                NavigationBarItem(
-                    selected = t == current,
-                    onClick = { if (tab != i) haptic.performHapticFeedback(HapticFeedbackType.SegmentTick); tab = i },
-                    icon = { Icon(t.icon, contentDescription = t.label) },
-                    label = { Text(t.label, fontSize = 11.sp, fontWeight = if (t == current) FontWeight.SemiBold else FontWeight.Normal) },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = Color.White, selectedTextColor = Color.White,
-                        unselectedIconColor = Color.White.copy(alpha = 0.55f), unselectedTextColor = Color.White.copy(alpha = 0.55f),
-                        indicatorColor = Color.White.copy(alpha = 0.2f),
-                    ),
-                )
+    }
+    fun pick(i: Int) { if (tab != i) haptic.performHapticFeedback(HapticFeedbackType.SegmentTick); tab = i }
+    if (wide) {
+        // A tablet: the tabs stand along the side, as in the iPad's sidebar.
+        Row(Modifier.fillMaxSize()) {
+            NavigationRail(containerColor = Color(0xFF0A0A0B), contentColor = Color.White, modifier = Modifier.fillMaxHeight()) {
+                Spacer(Modifier.weight(1f))
+                Tab.entries.forEachIndexed { i, t ->
+                    NavigationRailItem(
+                        selected = t == current, onClick = { pick(i) },
+                        icon = { Icon(t.icon, contentDescription = t.label) },
+                        label = { Text(t.label, fontSize = 12.sp, fontWeight = if (t == current) FontWeight.SemiBold else FontWeight.Normal) },
+                        colors = androidx.compose.material3.NavigationRailItemDefaults.colors(
+                            selectedIconColor = Color.White, selectedTextColor = Color.White,
+                            unselectedIconColor = Color.White.copy(alpha = 0.55f), unselectedTextColor = Color.White.copy(alpha = 0.55f),
+                            indicatorColor = Color.White.copy(alpha = 0.2f),
+                        ),
+                        modifier = Modifier.padding(vertical = 4.dp),
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+            }
+            Box(Modifier.weight(1f).fillMaxHeight()) { content() }
+        }
+    } else {
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxWidth()) { content() }
+            NavigationBar(containerColor = Color.Black, contentColor = Color.White, tonalElevation = 0.dp) {
+                Tab.entries.forEachIndexed { i, t ->
+                    NavigationBarItem(
+                        selected = t == current, onClick = { pick(i) },
+                        icon = { Icon(t.icon, contentDescription = t.label) },
+                        label = { Text(t.label, fontSize = 11.sp, fontWeight = if (t == current) FontWeight.SemiBold else FontWeight.Normal) },
+                        colors = colors,
+                    )
+                }
             }
         }
     }
