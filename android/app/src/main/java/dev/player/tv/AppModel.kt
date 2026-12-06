@@ -446,11 +446,21 @@ class AppModel private constructor(context: Context) {
             errorMessage = "Can't reach TorrServer: ${e.message ?: e.javaClass.simpleName}"
         } finally {
             isRefreshing = false
-            hasLoaded = true
             mergeLibrary()
         }
-        prefetchExtras(torrents.map { it.info })
         refreshContinueWatching()
+        // The first screen is what the splash waits for: the logos and details of what the banner and
+        // first rows show, so they don't pop in a moment after it lifts.
+        val first = if (hasLoaded) emptyList() else
+            (upNext.take(5).mapNotNull { (it.source as? MediaSource.TorrentItem)?.let { s -> torrent(s.hash) } } + torrents.take(12)).map { it.info }
+        val firstIds = first.mapNotNullTo(HashSet()) { it.tmdbId }
+        prefetchExtras(torrents.map { it.info }.filter { it.tmdbId !in firstIds })
+        if (!hasLoaded) {
+            kotlinx.coroutines.withTimeoutOrNull(3500) {
+                kotlinx.coroutines.coroutineScope { first.map { info -> launch { loadExtras(info) } }.forEach { it.join() } }
+            }
+            hasLoaded = true
+        }
     }
 
     // The library is TorrServer's torrents and the catalog titles saved to it, newest first.
