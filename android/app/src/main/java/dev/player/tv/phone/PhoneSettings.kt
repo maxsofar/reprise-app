@@ -49,6 +49,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.Text
 import dev.player.tv.AppModel
 import dev.player.tv.BuildConfig
@@ -62,7 +75,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 private val Dim = Color.White.copy(alpha = 0.6f)
-private val Card = Color.White.copy(alpha = 0.08f)
+private val Card = Color(0xFF1C1C1E)
+private val Line = Color.White.copy(alpha = 0.08f)
 
 /** A message under a button: good news, bad news, or neither. */
 private data class Note(val text: String, val bad: Boolean = false)
@@ -160,19 +174,19 @@ fun PhoneSettings(model: AppModel, onBack: () -> Unit) {
         else -> false
     }
 
-    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp).clip(RoundedCornerShape(22.dp)).clickable(onClick = onBack), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+    Column(Modifier.fillMaxSize().widthIn(max = 640.dp).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.padding(top = 8.dp).size(44.dp).clip(CircleShape).clickable(onClick = onBack), contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
             }
-            Text("Settings", fontSize = 28.sp, color = Color.White, modifier = Modifier.padding(start = 8.dp))
-        }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Settings", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
 
             Header("TorrServer")
             Group {
                 Field("Address", address, { address = it }, "192.168.1.10:8090", keyboard = KeyboardType.Uri)
+                Rule()
                 Field("Username", username, { username = it }, "Optional")
+                Rule()
                 Field("Password", password, { password = it }, if (model.currentPassword().isEmpty()) "Optional" else "Unchanged if empty", secret = true)
             }
             Footer("Port 8090 is assumed when none is given. Username and password are only needed if the server runs with --httpauth.")
@@ -184,14 +198,19 @@ fun PhoneSettings(model: AppModel, onBack: () -> Unit) {
             Finder(model, DiscoveredServer.Kind.TorrServer, ::pick)
 
             Header("Progress sync")
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(SyncKind.Off to "Off", SyncKind.Server to "Server", SyncKind.Drive to "Drive", SyncKind.Folder to "WebDAV").forEach { (k, label) ->
-                    val on = kind == k
-                    Box(
-                        Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(if (on) Color.White else Card)
-                            .clickable { kind = k; syncNote = null; if (k == SyncKind.Off) scope.launch { model.turnSyncOff() } }.padding(vertical = 10.dp),
-                        contentAlignment = Alignment.Center,
-                    ) { Text(label, fontSize = 14.sp, color = if (on) Color.Black else Color.White) }
+            val kinds = listOf(SyncKind.Off to "Off", SyncKind.Server to "Server", SyncKind.Drive to "Drive", SyncKind.Folder to "WebDAV")
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                kinds.forEachIndexed { i, (k, label) ->
+                    SegmentedButton(
+                        selected = kind == k,
+                        onClick = { kind = k; syncNote = null; if (k == SyncKind.Off) scope.launch { model.turnSyncOff() } },
+                        shape = SegmentedButtonDefaults.itemShape(i, kinds.size),
+                        colors = SegmentedButtonDefaults.colors(
+                            activeContainerColor = Color.White, activeContentColor = Color.Black, activeBorderColor = Color.White,
+                            inactiveContainerColor = Card, inactiveContentColor = Color.White, inactiveBorderColor = Line,
+                        ),
+                        icon = {},
+                    ) { Text(label, fontSize = 14.sp, maxLines = 1) }
                 }
             }
             when (kind) {
@@ -199,6 +218,7 @@ fun PhoneSettings(model: AppModel, onBack: () -> Unit) {
                 SyncKind.Server -> {
                     Group {
                         Field("Address", syncAddress, { syncAddress = it }, "192.168.1.10:8095", keyboard = KeyboardType.Uri)
+                        Rule()
                         Field("Access token", syncToken, { syncToken = it }, "Optional", secret = true)
                     }
                     Finder(model, DiscoveredServer.Kind.Sync, ::pick)
@@ -207,7 +227,9 @@ fun PhoneSettings(model: AppModel, onBack: () -> Unit) {
                 SyncKind.Folder -> {
                     Group {
                         Field("Folder", folderUrl, { folderUrl = it }, "https://cloud.example.com/…/Player", keyboard = KeyboardType.Uri)
+                        Rule()
                         Field("User name", folderUser, { folderUser = it }, "")
+                        Rule()
                         Field("Password", folderPassword, { folderPassword = it }, "Unchanged if empty", secret = true)
                     }
                     Footer("A folder in your own cloud storage, over WebDAV: Nextcloud, ownCloud, Yandex Disk, Koofr, a NAS. Use an app password where the service offers them.")
@@ -234,25 +256,22 @@ fun PhoneSettings(model: AppModel, onBack: () -> Unit) {
             Header("Languages")
             Group {
                 Choice("Titles and descriptions", model.contentLanguage, "Automatic") { model.updateContentLanguage(it) }
+                Rule()
                 Choice("Audio", model.audioLanguage, "Automatic") { model.updateAudioLanguage(it) }
+                Rule()
                 Choice("Subtitles", model.subtitleLanguage, "Off") { model.updateSubtitleLanguage(it) }
             }
             Footer("Titles and descriptions come from TMDB in the language you choose (Automatic follows this phone). Audio and subtitles are used when a file has a track in that language.")
 
             Header("About")
             Group {
-                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                    Text("This device", fontSize = 16.sp, color = Color.White, modifier = Modifier.weight(1f))
-                    Text(model.deviceName, fontSize = 16.sp, color = Dim)
-                }
-                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                    Text("Version", fontSize = 16.sp, color = Color.White, modifier = Modifier.weight(1f))
-                    Text(BuildConfig.VERSION_NAME, fontSize = 16.sp, color = Dim)
-                }
+                InfoRow("This device", model.deviceName)
+                Rule()
+                InfoRow("Version", BuildConfig.VERSION_NAME)
             }
             Footer("Artwork and descriptions come from TMDB; this product uses the TMDB API but is not endorsed or certified by TMDB.")
             Spacer(Modifier.height(32.dp))
-        }
+    }
     }
 }
 
@@ -297,31 +316,45 @@ private fun DriveSection(
 
 @Composable
 private fun Header(text: String) {
-    Text(text.uppercase(), fontSize = 13.sp, color = Dim, letterSpacing = 1.sp, modifier = Modifier.padding(top = 22.dp, bottom = 2.dp))
+    Text(text, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.padding(start = 4.dp, top = 24.dp, bottom = 2.dp))
 }
 
 @Composable
 private fun Footer(text: String) {
-    Text(text, fontSize = 13.sp, lineHeight = 18.sp, color = Dim, modifier = Modifier.padding(top = 2.dp, bottom = 4.dp))
+    Text(text, fontSize = 13.sp, lineHeight = 18.sp, color = Dim, modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 4.dp))
 }
 
 @Composable
 private fun Group(content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Card).padding(horizontal = 14.dp, vertical = 6.dp), content = { content() })
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Card).padding(horizontal = 16.dp, vertical = 4.dp), content = { content() })
+}
+
+@Composable
+private fun Rule() = HorizontalDivider(color = Line)
+
+@Composable
+private fun InfoRow(label: String, value: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, fontSize = 16.sp, color = Color.White)
+        Text(value, fontSize = 16.sp, color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End, modifier = Modifier.padding(start = 16.dp).weight(1f))
+    }
 }
 
 @Composable
 private fun Action(label: String, prominent: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
-    Box(
-        Modifier.clip(RoundedCornerShape(12.dp))
-            .background(if (prominent) AppColors.accent.copy(alpha = if (enabled) 1f else 0.4f) else Color.White.copy(alpha = if (enabled) 0.14f else 0.07f))
-            .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 18.dp, vertical = 11.dp),
-    ) { Text(label, fontSize = 15.sp, color = Color.White) }
+    Button(
+        onClick = onClick, enabled = enabled, shape = RoundedCornerShape(12.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (prominent) Color.White else Color.White.copy(alpha = 0.14f), contentColor = if (prominent) Color.Black else Color.White,
+            disabledContainerColor = Color.White.copy(alpha = 0.08f), disabledContentColor = Color.White.copy(alpha = 0.4f),
+        ),
+    ) { Text(label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
 }
 
 @Composable
 private fun Field(label: String, value: String, onChange: (String) -> Unit, hint: String, secret: Boolean = false, keyboard: KeyboardType = KeyboardType.Text) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
         Text(label, fontSize = 12.sp, color = Dim)
         BasicTextField(
             value = value, onValueChange = onChange, singleLine = true,
@@ -341,19 +374,20 @@ private fun Field(label: String, value: String, onChange: (String) -> Unit, hint
 @Composable
 private fun Choice(label: String, current: String?, none: String, onPick: (String?) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().clickable { open = true }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clickable { open = true }.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, fontSize = 16.sp, color = Color.White, modifier = Modifier.weight(1f))
         Text(current?.let { Languages.name(it) } ?: none, fontSize = 16.sp, color = Dim)
+        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = Color.White.copy(alpha = 0.3f), modifier = Modifier.padding(start = 4.dp))
     }
     if (open) Dialog(onDismissRequest = { open = false }) {
-        Column(Modifier.clip(RoundedCornerShape(16.dp)).background(Color(0xFF3A3F4A)).padding(vertical = 8.dp)) {
+        Column(Modifier.clip(RoundedCornerShape(28.dp)).background(Color(0xFF232326)).padding(vertical = 12.dp)) {
             Text(label, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Color.White, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp))
             val options = listOf<String?>(null) + Languages.codes
             LazyColumn(Modifier.height(380.dp)) {
                 items(options) { code ->
                     Row(Modifier.fillMaxWidth().clickable { onPick(code); open = false }.padding(horizontal = 20.dp, vertical = 13.dp)) {
                         Text(code?.let { Languages.name(it) } ?: none, fontSize = 16.sp, color = Color.White, modifier = Modifier.weight(1f))
-                        if (code == current) Text("✓", fontSize = 16.sp, color = Color.White)
+                        if (code == current) Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = Color.White)
                     }
                 }
             }
@@ -370,7 +404,7 @@ private fun Finder(model: AppModel, kind: DiscoveredServer.Kind, onPick: (Discov
         Action(if (model.isScanning) "Looking…" else "Find on Network", prominent = false, enabled = !model.isScanning) { scope.launch { model.scanNetwork() } }
     }
     found.forEach { s ->
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Card).clickable { onPick(s) }.padding(14.dp)) {
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Card).clickable { onPick(s) }.padding(16.dp)) {
             Text(s.address, fontSize = 16.sp, color = Color.White, modifier = Modifier.weight(1f))
             Text(s.detail, fontSize = 13.sp, color = Dim, maxLines = 1)
         }
