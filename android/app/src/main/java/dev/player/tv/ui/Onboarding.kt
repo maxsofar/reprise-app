@@ -132,7 +132,7 @@ private fun FindLibrary(model: AppModel, next: () -> Unit, manual: () -> Unit, s
         model.isScanning || connecting -> EmptyState(
             Tint.blue, Icons.AutoMirrored.Filled.List, if (connecting) "Connecting" else "Looking for your library",
             "Searching this network for TorrServer.", busy = true,
-        )
+        ) { PillButton("Skip", skip, Modifier.focusRequester(first)) }
 
         servers.isNotEmpty() -> EmptyState(
             Tint.blue, Icons.AutoMirrored.Filled.List, "Found TorrServer",
@@ -142,6 +142,7 @@ private fun FindLibrary(model: AppModel, next: () -> Unit, manual: () -> Unit, s
                 PillButton(s.address, { connect(s.address) }, if (i == 0) Modifier.focusRequester(first) else Modifier, primary = i == 0)
             }
             PillButton("Enter Manually", manual)
+            PillButton("Skip", skip)
         }
 
         else -> EmptyState(
@@ -186,7 +187,7 @@ private fun OnlineStep(model: AppModel, next: () -> Unit) {
         model.isScanning || connecting -> EmptyState(
             Tint.purple, Icons.Filled.Search, if (connecting) "Connecting" else "Looking for Lampac",
             "Searching this network for Lampac, to watch titles online.", busy = true,
-        )
+        ) { PillButton("Skip", next, Modifier.focusRequester(first)) }
 
         found.isNotEmpty() -> EmptyState(
             Tint.purple, Icons.Filled.Search, "Found Lampac",
