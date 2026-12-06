@@ -24,8 +24,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -129,7 +134,10 @@ private fun Browse(model: AppModel, shows: Boolean, onOpen: (String) -> Unit, on
             Sort.Year -> list.sortedByDescending { it.info.year ?: 0 }
         }
     }
+    val grid = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    Box(Modifier.fillMaxSize()) {
     LazyVerticalGrid(
+        state = grid,
         columns = GridCells.Adaptive(if (wide) 150.dp else 104.dp),
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = gutter, end = gutter, bottom = 24.dp),
@@ -153,23 +161,38 @@ private fun Browse(model: AppModel, shows: Boolean, onOpen: (String) -> Unit, on
         }
         items(items, key = { it.hash }) { t -> Poster(t, Modifier.fillMaxWidth()) { onOpen(t.hash) } }
     }
+    // The big title scrolls away; a compact bar takes its place, so the page always says where it is.
+    val collapsed by remember { androidx.compose.runtime.derivedStateOf { grid.firstVisibleItemIndex > 0 } }
+    val barAlpha by androidx.compose.animation.core.animateFloatAsState(if (collapsed) 1f else 0f, androidx.compose.animation.core.tween(180), label = "bar")
+    if (barAlpha > 0f) {
+        Row(
+            Modifier.fillMaxWidth().graphicsLayer { alpha = barAlpha }.background(Color.Black.copy(alpha = 0.92f)).statusBarsPadding()
+                .padding(horizontal = gutter).height(52.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(if (shows) "Shows" else "Movies", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.weight(1f))
+            Text(Sort.entries[sort].label, fontSize = 13.sp, color = Color.White.copy(alpha = 0.55f))
+        }
+    }
+    }
 }
 
 @Composable
 private fun SortMenu(selected: Sort, select: (Sort) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box(Modifier.padding(vertical = 8.dp)) {
-        Row(Modifier.clip(RoundedCornerShape(8.dp)).clickable { open = true }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(selected.label, fontSize = 15.sp, color = Color.White.copy(alpha = 0.7f))
-            Column(Modifier.padding(start = 4.dp)) {
-                Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = null, tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(14.dp))
-                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(14.dp))
-            }
-        }
-        DropdownMenu(open, { open = false }, shape = RoundedCornerShape(16.dp), containerColor = Color(0xFF2C2C2E)) {
-            Sort.entries.forEach { s ->
-                DropdownMenuItem(text = { Text(s.label, fontSize = 16.sp) }, onClick = { open = false; select(s) })
-            }
+    Row(Modifier.padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Sort.entries.forEach { s ->
+            FilterChip(
+                selected = s == selected, onClick = { select(s) },
+                label = { Text(s.label, fontSize = 14.sp) },
+                shape = RoundedCornerShape(10.dp),
+                colors = FilterChipDefaults.filterChipColors(
+                    containerColor = Color.Transparent, labelColor = Color.White.copy(alpha = 0.75f),
+                    selectedContainerColor = Color.White, selectedLabelColor = Color.Black,
+                ),
+                border = FilterChipDefaults.filterChipBorder(
+                    enabled = true, selected = s == selected, borderColor = Color.White.copy(alpha = 0.25f), selectedBorderColor = Color.White,
+                ),
+            )
         }
     }
 }
@@ -213,23 +236,23 @@ private fun PhoneSearch(model: AppModel, onOpen: (String) -> Unit) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(Modifier.statusBarsPadding().padding(top = 14.dp)) {
                 Text("Search", fontSize = 32.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                Row(
-                    Modifier.padding(top = 14.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF1C1C1E)).padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Rounded.Search, contentDescription = null, tint = Color.White.copy(alpha = 0.5f), modifier = Modifier.size(20.dp))
-                    Box(Modifier.padding(start = 10.dp).weight(1f)) {
-                        if (query.isEmpty()) Text("Shows and movies", fontSize = 17.sp, color = Color.White.copy(alpha = 0.4f))
-                        BasicTextField(
-                            query, { query = it }, Modifier.fillMaxWidth().focusRequester(focus),
-                            singleLine = true,
-                            textStyle = TextStyle(color = Color.White, fontSize = 17.sp),
-                            cursorBrush = SolidColor(Color.White),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-                        )
-                    }
-                }
+                TextField(
+                    query, { query = it }, Modifier.padding(top = 14.dp).fillMaxWidth().focusRequester(focus),
+                    placeholder = { Text("Shows and movies", fontSize = 17.sp) },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                    trailingIcon = { if (query.isNotEmpty()) Icon(Icons.Rounded.Close, contentDescription = "Clear", modifier = Modifier.clip(CircleShape).clickable { query = "" }.padding(4.dp)) },
+                    singleLine = true, shape = RoundedCornerShape(28.dp),
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = Color(0xFF1C1C1E), unfocusedContainerColor = Color(0xFF1C1C1E),
+                        focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+                        focusedTextColor = Color.White, unfocusedTextColor = Color.White, cursorColor = Color.White,
+                        focusedLeadingIconColor = Color.White.copy(alpha = 0.6f), unfocusedLeadingIconColor = Color.White.copy(alpha = 0.6f),
+                        focusedTrailingIconColor = Color.White.copy(alpha = 0.6f), unfocusedTrailingIconColor = Color.White.copy(alpha = 0.6f),
+                        focusedPlaceholderColor = Color.White.copy(alpha = 0.4f), unfocusedPlaceholderColor = Color.White.copy(alpha = 0.4f),
+                    ),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                )
                 Text(
                     when {
                         words.isEmpty() -> "Find shows and movies by title, original title or release name."
