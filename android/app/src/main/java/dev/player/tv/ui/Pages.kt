@@ -68,12 +68,18 @@ import dev.player.tv.data.Torrent
 
 /** Every show or every movie, as a wall of posters. */
 @Composable
-fun LibraryGrid(title: String, torrents: List<Torrent>, model: AppModel, nav: NavSlot, onOpen: OpenTitle, empty: String) {
+fun LibraryGrid(title: String, torrents: List<Torrent>, model: AppModel, nav: NavSlot, onOpen: OpenTitle, noun: String, onSettings: () -> Unit) {
+    if (torrents.isEmpty()) {
+        Box(Modifier.fillMaxSize()) {
+            EmptyLibrary(model, onSettings, noun = if (model.torrents.isEmpty()) null else noun)
+            nav(Modifier.padding(top = 24.dp).padding(start = 34.dp))
+        }
+        return
+    }
     PosterGrid(torrents, model, onOpen) {
         Column {
             nav(Modifier.padding(top = 24.dp).offset(x = 34.dp - Gutter))
             Text(title, fontSize = 34.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 18.dp, bottom = 4.dp))
-            if (torrents.isEmpty()) Hint(if (model.isRefreshing) "Loading…" else empty, Modifier.padding(top = 12.dp))
         }
     }
 }

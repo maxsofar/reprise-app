@@ -267,8 +267,8 @@ private fun TabShell(
             pages.SaveableStateProvider(tab.name) {
                 when (tab) {
                     Tab.Home -> HomePage(model, active && !menuOpen, nav, open, onPlay, onTab)
-                    Tab.Shows -> LibraryGrid("Shows", model.shows, model, nav, open, "Shows from TorrServer appear here.")
-                    Tab.Movies -> LibraryGrid("Movies", model.movies, model, nav, open, "Movies from TorrServer appear here.")
+                    Tab.Shows -> LibraryGrid("Shows", model.shows, model, nav, open, "Shows") { onTab(Tab.Settings) }
+                    Tab.Movies -> LibraryGrid("Movies", model.movies, model, nav, open, "Movies") { onTab(Tab.Settings) }
                     Tab.Files -> FilesPage(model, active && !menuOpen, nav, onPlay)
                     Tab.Search -> SearchPage(model, nav, open)
                     Tab.Settings -> SettingsScreen(model, nav, active && !menuOpen)

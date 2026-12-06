@@ -256,11 +256,11 @@ fun HomePage(
                                 .graphicsLayer { translationY = -dotsLift * (glider.offset / firstStop).coerceIn(0f, 1f) })
                         }
                     } else {
-                        EmptyHome(model, playFocus, onTab, Modifier.align(Alignment.CenterStart))
+                        EmptyLibrary(model, { onTab(Tab.Settings) }, Modifier.fillMaxSize())
                     }
                 }
 
-                model.errorMessage?.let { message ->
+                model.errorMessage?.takeIf { current != null }?.let { message ->
                     Text(message, color = AppColors.danger, modifier = Modifier.padding(horizontal = Gutter))
                 }
 
@@ -370,23 +370,6 @@ private fun Banner(
                 CircleButton(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next", { onStep(1) }, Modifier.focusRequester(it))
             }
         }
-    }
-}
-
-/** Before there's anything to show: say why, and offer the way forward. */
-@Composable
-private fun EmptyHome(model: AppModel, focus: FocusRequester, onTab: (Tab) -> Unit, modifier: Modifier) {
-    Column(modifier.padding(start = Gutter, end = Gutter), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text("Player", fontSize = 38.sp, fontWeight = FontWeight.Bold)
-        Hint(
-            when {
-                !model.isConfigured -> "Connect to your TorrServer and your library shows up here."
-                model.isRefreshing -> "Loading your library…"
-                else -> "Nothing on the server yet. Add something from Lampa or TorrServer's web page."
-            }
-        )
-        PillButton(if (model.isConfigured) "Settings" else "Set Up TorrServer", { onTab(Tab.Settings) },
-            Modifier.focusRequester(focus), primary = true)
     }
 }
 
