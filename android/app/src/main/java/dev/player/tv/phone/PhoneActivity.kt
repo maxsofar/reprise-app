@@ -30,7 +30,8 @@ class PhoneActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.setBackgroundDrawable(ColorDrawable(AppColors.background.toArgb()))
+        // True black: the pixels are off on an AMOLED screen.
+        window.setBackgroundDrawable(ColorDrawable(Color.Black.toArgb()))
         setContent {
             PlayerTheme {
                 Surface(

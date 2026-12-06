@@ -206,7 +206,7 @@ private fun Hero(
         val heroHeight = minOf(screen.screenWidthDp / (if (wide) 16f / 8f else 16f / 11f), screen.screenHeightDp * 0.62f).dp
         Box(Modifier.fillMaxWidth().height(heroHeight)) {
             RemoteImage(info.backdropUrl ?: info.posterUrl, Modifier.fillMaxSize())
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to AppColors.background)))
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to Color.Black)))
             Box(
                 Modifier.statusBarsPadding().padding(12.dp).size(42.dp).clip(CircleShape)
                     .background(Color.Black.copy(alpha = 0.45f)).clickable(onClick = onBack),
@@ -357,7 +357,7 @@ private fun EpisodeCard(
     val state = model.watchState(MediaSource.TorrentItem(file.torrent.hash, file.file.id))
     val width = if (wide) 300.dp else 240.dp
     Column(Modifier.width(width).clickable { onPlay(model.playRequest(file.torrent, file.file)) }) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(AppColors.field)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(Color(0xFF1C1C1E))) {
             RemoteImage(tmdb?.stillUrl ?: info.backdropUrl ?: info.posterUrl, Modifier.fillMaxSize())
             if (state is WatchState.InProgress) {
                 Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color.White.copy(alpha = 0.25f))) {
@@ -396,7 +396,7 @@ private fun TrailerCard(video: TmdbVideo, wide: Boolean, onError: (String) -> Un
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(video.watchUrl))) }
             .onFailure { onError("Couldn't open YouTube to play the trailer.") }
     }) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(AppColors.field)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(Color(0xFF1C1C1E))) {
             RemoteImage(video.thumbnailUrl, Modifier.fillMaxSize())
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color(0x99000000))))
             Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.align(Alignment.BottomStart).padding(10.dp).size(20.dp))
@@ -422,7 +422,7 @@ private fun CastCard(person: CastMember, wide: Boolean) {
 @Composable
 private fun RelatedCard(item: TmdbTitle, inLibrary: Boolean, wide: Boolean, onClick: () -> Unit) {
     Column(Modifier.width(if (wide) 260.dp else 210.dp).clickable(enabled = inLibrary, onClick = onClick)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(AppColors.field)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(Color(0xFF1C1C1E))) {
             RemoteImage(item.backdropUrl ?: item.posterUrl, Modifier.fillMaxSize())
             if (inLibrary) {
                 Text("IN LIBRARY", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color.Black,

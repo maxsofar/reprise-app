@@ -146,21 +146,25 @@ private fun Hero(
 ) {
     val screen = LocalConfiguration.current
     val height = minOf(screen.screenWidthDp / (if (wide) 1.9f else 0.78f), screen.screenHeightDp * (if (wide) 0.62f else 0.68f)).dp
-    val pager = rememberPagerState { slides.size }
+    // Endless: a huge page count wrapped around the slides, starting in the middle, so swiping
+    // past the last goes to the first (and back from the first to the last).
+    val loopPages = 10_000
+    val pager = rememberPagerState(initialPage = loopPages / 2 - (loopPages / 2) % maxOf(1, slides.size)) { if (slides.size < 2) slides.size else loopPages }
+    val current = if (slides.isEmpty()) 0 else pager.currentPage % slides.size
     // Turns by itself every ten seconds; a swipe restarts the wait.
     LaunchedEffect(pager.currentPage, slides.size) {
         if (slides.size < 2) return@LaunchedEffect
         delay(10_000)
-        pager.animateScrollToPage((pager.currentPage + 1) % slides.size)
+        pager.animateScrollToPage(pager.currentPage + 1)
     }
     Box(Modifier.fillMaxWidth().height(height)) {
-        HorizontalPager(pager, Modifier.fillMaxSize(), key = { slides[it].hash }) { page ->
-            Slide(model, slides[page], page == pager.currentPage, wide, gutter, onOpen, onPlay)
+        HorizontalPager(pager, Modifier.fillMaxSize(), key = { it }) { page ->
+            Slide(model, slides[page % slides.size], page == pager.currentPage, wide, gutter, onOpen, onPlay)
         }
         if (slides.size > 1) {
             Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 repeat(slides.size) { n ->
-                    Box(Modifier.size(6.dp).clip(CircleShape).background(Color.White.copy(alpha = if (n == pager.currentPage) 1f else 0.4f)))
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(Color.White.copy(alpha = if (n == current) 1f else 0.4f)))
                 }
             }
         }
@@ -179,7 +183,7 @@ private fun Slide(model: AppModel, torrent: Torrent, current: Boolean, wide: Boo
     val watching = model.titleUpNext(torrent) != null
     Box(Modifier.fillMaxSize().clickable { onOpen(torrent.hash) }) {
         RemoteImage(info.heroBackdropUrl ?: info.backdropUrl ?: info.posterUrl, Modifier.fillMaxSize())
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.3f to Color.Transparent, 1f to AppColors.background)))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.3f to Color.Transparent, 1f to Color.Black)))
         Column(
             Modifier.align(Alignment.BottomStart).padding(start = gutter, end = gutter, bottom = 30.dp).then(if (wide) Modifier.widthIn(max = 520.dp) else Modifier),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -258,7 +262,7 @@ private fun UpNextCard(model: AppModel, item: UpNextItem, wide: Boolean, onClick
     val title = torrent?.info?.title ?: record.collectionTitle ?: record.title
     val fraction = if (item.isNextEpisode || record.duration <= 0) 0f else (record.position / record.duration).toFloat().coerceIn(0f, 1f)
     Column(Modifier.width(if (wide) 300.dp else 240.dp).clickable(onClick = onClick)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(AppColors.field)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(Color(0xFF1C1C1E))) {
             RemoteImage(url = torrent?.info?.backdropUrl ?: torrent?.info?.posterUrl, modifier = Modifier.fillMaxSize())
             if (fraction > 0f) {
                 Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color.White.copy(alpha = 0.25f))) {
