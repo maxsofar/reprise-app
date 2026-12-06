@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.runtime.Composable
@@ -48,10 +49,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-private const val STEPS = 4
+private const val STEPS = 5
 
 /**
- * First run: welcome, find the library on the network, optionally sign in for sync, done. Each page
+ * First run: welcome, find the library on the network, optionally find Lampac for watching online, sign in for sync, done. Each page
  * is an [EmptyState] in its own colour; the way forward is always under the remote already.
  */
 @Composable
@@ -74,7 +75,8 @@ fun Onboarding(model: AppModel) {
             when (page) {
                 0 -> Welcome { go(1) }
                 1 -> FindLibrary(model, next = { go(2) }, manual = { model.finishOnboarding(settings = true) }, skip = { go(2) })
-                2 -> SyncStep(model, next = { go(3) })
+                2 -> OnlineStep(model, next = { go(3) })
+                3 -> SyncStep(model, next = { go(4) })
                 else -> AllSet { model.finishOnboarding() }
             }
         }
@@ -153,6 +155,59 @@ private fun FindLibrary(model: AppModel, next: () -> Unit, manual: () -> Unit, s
 }
 
 @Composable
+private fun OnlineStep(model: AppModel, next: () -> Unit) {
+    val first = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
+    var connecting by remember { mutableStateOf(false) }
+    var failure by remember { mutableStateOf<String?>(null) }
+
+    fun connect(address: String) {
+        connecting = true; failure = null
+        scope.launch {
+            try { model.updateCatalog(address) }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { failure = e.message ?: e.javaClass.simpleName }
+            connecting = false
+        }
+    }
+    fun search() { failure = null; scope.launch { model.scanNetwork() } }
+    // The library page's scan already looked for Lampac too; look again only if it hasn't run.
+    LaunchedEffect(Unit) { if (!model.hasScanned && model.catalogClient == null) search() }
+    val found = model.discovered.filter { it.kind == DiscoveredServer.Kind.Catalog }
+    LaunchedEffect(model.catalogClient, model.isScanning, connecting, found.size, failure) { runCatching { first.requestFocus() } }
+
+    when {
+        model.catalogClient != null -> EmptyState(
+            Tint.purple, Icons.Filled.Check, "Watching online is on",
+            "Connected to Lampac. Search for a title and stream it right from the TV.",
+        ) { PillButton("Continue", next, Modifier.focusRequester(first), primary = true) }
+
+        model.isScanning || connecting -> EmptyState(
+            Tint.purple, Icons.Filled.Search, if (connecting) "Connecting" else "Looking for Lampac",
+            "Searching this network for Lampac, to watch titles online.", busy = true,
+        )
+
+        found.isNotEmpty() -> EmptyState(
+            Tint.purple, Icons.Filled.Search, "Found Lampac",
+            "Watch titles online through it?", detail = failure,
+        ) {
+            found.take(3).forEachIndexed { i, s ->
+                PillButton(s.address, { connect(s.address) }, if (i == 0) Modifier.focusRequester(first) else Modifier, primary = i == 0)
+            }
+            PillButton("Not Now", next)
+        }
+
+        else -> EmptyState(
+            Tint.purple, Icons.Filled.Search, "Watch online",
+            "No Lampac found on this network. It's optional: you can add its address later in Settings → Online catalog.", detail = failure,
+        ) {
+            PillButton("Search Again", { search() }, Modifier.focusRequester(first), primary = true, icon = Icons.Filled.Refresh)
+            PillButton("Not Now", next)
+        }
+    }
+}
+
+@Composable
 private fun SyncStep(model: AppModel, next: () -> Unit) {
     val first = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
@@ -195,7 +250,7 @@ private fun SyncStep(model: AppModel, next: () -> Unit) {
         else -> EmptyState(
             Tint.green, Icons.Filled.Refresh, "Keep your place everywhere",
             if (model.googleSignIn.configured)
-                "Sign in with Google and your progress follows you between this TV, your Mac and iPad. Only a small \"Player Sync\" folder is used."
+                "Sign in with Google and your progress follows you between this TV, your Mac and iPad. Only a small \"Reprise Sync\" folder is used."
             else "Sync through Google Drive isn't available in this build. You can set up another way in Settings later.",
             detail = failure,
         ) {

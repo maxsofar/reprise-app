@@ -116,7 +116,7 @@ class GoogleSignIn(private val clientId: String, private val clientSecret: Strin
 }
 
 /**
- * A "Player Sync" folder in the viewer's Google Drive, made by the app: the same small files as
+ * A "Reprise Sync" folder (or an older install's "Player Sync") in the viewer's Google Drive, made by the app: the same small files as
  * in a WebDAV folder, synced the same way. The app sees only what it made (and so does any other
  * app of the same Google Cloud project); the rest of the Drive stays out of its reach.
  */
@@ -128,7 +128,7 @@ class GoogleDriveFolder(private val signIn: GoogleSignIn, private val refreshTok
     private val ids = HashMap<String, String>()
     private var folderId: String? = null
 
-    /** The sync folder's id: the oldest the app made, so two devices that made one at once agree; or a new one. */
+    /** The sync folder's id: the oldest the app made (under either name, so the old one wins), so two devices that made one at once agree; or a new one. */
     private suspend fun folder(): String {
         folderId?.let { return it }
         val r = send("$FILES_URL?q=" + query(FOLDER_QUERY) + "&orderBy=createdTime&pageSize=10&fields=files(id%2Cname)", "GET")
@@ -213,9 +213,11 @@ class GoogleDriveFolder(private val signIn: GoogleSignIn, private val refreshTok
     companion object {
         private const val FILES_URL = "https://www.googleapis.com/drive/v3/files"
         private const val UPLOAD_URL = "https://www.googleapis.com/upload/drive/v3/files"
-        const val FOLDER_NAME = "Player Sync"
+        const val FOLDER_NAME = "Reprise Sync"
+        /** What installs before the rename called it: still found and used, so their progress stays. */
+        const val LEGACY_FOLDER_NAME = "Player Sync"
         private const val FOLDER_TYPE = "application/vnd.google-apps.folder"
-        private const val FOLDER_QUERY = "name = '$FOLDER_NAME' and mimeType = '$FOLDER_TYPE' and trashed = false"
+        private const val FOLDER_QUERY = "(name = '$FOLDER_NAME' or name = '$LEGACY_FOLDER_NAME') and mimeType = '$FOLDER_TYPE' and trashed = false"
         // Newest first, so when two files share a name (two first writes at once) the newer one is used.
         private const val LIST_PARAMS = "&pageSize=1000&orderBy=modifiedTime%20desc" +
             "&fields=files(id%2Cname%2Cmd5Checksum%2CmodifiedTime%2Csize)"
@@ -243,6 +245,6 @@ class GoogleDriveFolder(private val signIn: GoogleSignIn, private val refreshTok
     }
 }
 
-/** Sync through the app's "Player Sync" folder in Google Drive: see [FolderSyncTransport]. */
+/** Sync through the app's sync folder in Google Drive: see [FolderSyncTransport]. */
 class GoogleDriveTransport(signIn: GoogleSignIn, refreshToken: String, account: String, deviceID: String, deviceName: String) :
     FolderSyncTransport(GoogleDriveFolder(signIn, refreshToken), "gdrive:$account", deviceID, deviceName)

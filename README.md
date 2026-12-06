@@ -11,8 +11,8 @@ the sync service on the local network by themselves.
 - First-run tour, empty and loading states, and an Apple TV-style Settings on the TV
 
 The name is Reprise (bundle and application ids `dev.reprise.*`). Code-level names keep the working name (the `Player…`
-Swift targets, the Kotlin package `dev.player.tv`) and so does the `Player Sync` Drive folder, so synced progress is
-unchanged.
+Swift targets, the Kotlin package `dev.player.tv`) and so does the legacy `Player Sync` Drive folder: an existing one is still found and used, so synced progress is
+unchanged. New setups get a `Reprise Sync` folder.
 
 One repository holds all the apps because they share a sync protocol, record format and design; a change
 to one usually touches the others, and one history keeps them in step.

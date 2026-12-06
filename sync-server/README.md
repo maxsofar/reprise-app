@@ -76,7 +76,7 @@ own network.
 
 With **Settings → Progress sync → Google Drive**, the TV shows a short code; enter it at
 google.com/device on a phone or computer and pick your Google account. Progress goes into a
-**Player Sync** folder the app makes in your Drive, in the same per-device files as above. The
+**Reprise Sync** folder (an older **Player Sync** one is reused) the app makes in your Drive, in the same per-device files as above. The
 app asks only for files it makes itself (the `drive.file` scope), so it can't see the rest of
 your Drive. (Google doesn't allow the hidden app folder, `drive.appdata`, in TV sign-in.)
 

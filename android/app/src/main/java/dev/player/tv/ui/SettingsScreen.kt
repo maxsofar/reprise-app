@@ -541,7 +541,7 @@ private fun SyncButtons(model: AppModel, shown: SyncKind, status: Status, onSave
     }
 }
 
-/** Google Drive: sign in with a code on another device, then sync through a "Player Sync" folder in Drive. */
+/** Google Drive: sign in with a code on another device, then sync through a "Reprise Sync" folder in Drive. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DriveSync(
@@ -622,7 +622,7 @@ private fun DriveSync(
         }
     }
     if (model.googleSignIn.configured) Text(
-        "Progress is kept in a \"Player Sync\" folder in your Google Drive. The app sees only what it made there, " +
+        "Progress is kept in a \"Reprise Sync\" folder in your Google Drive. The app sees only what it made there, " +
             "not the rest of your Drive. Sign in with the same account on your other devices.",
         fontSize = 16.sp, lineHeight = 22.sp, color = AppColors.secondaryText,
     )

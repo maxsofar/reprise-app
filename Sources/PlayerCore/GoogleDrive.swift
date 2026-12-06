@@ -170,11 +170,13 @@ public struct GoogleSignIn: Sendable {
     }
 }
 
-/// A "Player Sync" folder in the viewer's Google Drive, made by the app: the same small files as
+/// A "Reprise Sync" folder (or an older install's "Player Sync") in the viewer's Google Drive, made by the app: the same small files as
 /// in a WebDAV folder, synced the same way. The app sees only what it made (and so does any other
 /// app of the same Google Cloud project, like the TV's); the rest of the Drive stays out of reach.
 public actor GoogleDriveFolder: SyncFolder {
-    public static let folderName = "Player Sync"
+    public static let folderName = "Reprise Sync"
+    /// What installs before the rename called it: still found and used, so their progress stays.
+    public static let legacyFolderName = "Player Sync"
     static let folderType = "application/vnd.google-apps.folder"
     static let filesURL = "https://www.googleapis.com/drive/v3/files"
     static let uploadURL = "https://www.googleapis.com/upload/drive/v3/files"
@@ -231,11 +233,11 @@ public actor GoogleDriveFolder: SyncFolder {
         if let id = (try? JSONSerialization.jsonObject(with: answer) as? [String: Any])?["id"] as? String { ids[name] = id }
     }
 
-    /// The sync folder's id: the oldest the app made, so two devices that made one at once agree; or a new one.
+    /// The sync folder's id: the oldest the app made (under either name, so the old one wins), so two devices that made one at once agree; or a new one.
     private func folder() async throws -> String {
         if let folderID { return folderID }
         let (data, code) = try await send(Self.filesURL, query: [
-            "q": "name = '\(Self.folderName)' and mimeType = '\(Self.folderType)' and trashed = false",
+            "q": "(name = '\(Self.folderName)' or name = '\(Self.legacyFolderName)') and mimeType = '\(Self.folderType)' and trashed = false",
             "orderBy": "createdTime", "pageSize": "10", "fields": "files(id,name)",
         ])
         try check(code, data, "find the Drive folder")
@@ -326,7 +328,7 @@ public actor GoogleDriveFolder: SyncFolder {
 }
 
 extension FolderSyncTransport {
-    /// Sync through the app's "Player Sync" folder in Google Drive.
+    /// Sync through the app's sync folder in Google Drive.
     public init(signIn: GoogleSignIn, refreshToken: String, account: String, deviceID: String, deviceName: String) {
         self.init(folder: GoogleDriveFolder(signIn: signIn, refreshToken: refreshToken), id: "gdrive:" + account,
                   deviceID: deviceID, deviceName: deviceName)

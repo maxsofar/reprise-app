@@ -7,7 +7,7 @@ import UIKit
 #endif
 
 /// Google Drive sync's rows in Settings: sign in with a code at google.com/device (on this device
-/// or another), then sync through a "Player Sync" folder in Drive, like the TV does.
+/// or another), then sync through a "Reprise Sync" folder in Drive, like the TV does.
 public struct DriveSyncRows: View {
     @Environment(AppModel.self) private var model
     @State private var code: GoogleSignIn.DeviceCode?
@@ -69,7 +69,7 @@ public struct DriveSyncRows: View {
         }
     }
 
-    public static let footer = "Progress is kept in a \"Player Sync\" folder in your Google Drive; no server needed. "
+    public static let footer = "Progress is kept in a \"Reprise Sync\" folder in your Google Drive; no server needed. "
         + "The app can see only what it made there, not the rest of your Drive. Sign in with the same account "
         + "on your other devices. Their changes show up within a minute or so."
 
