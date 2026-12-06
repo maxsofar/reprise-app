@@ -315,6 +315,12 @@ fun SettingsScreen(model: AppModel, nav: NavSlot) {
         }
 
         item { Text("This device: ${model.deviceName}", color = AppColors.secondaryText, modifier = Modifier.padding(top = 12.dp)) }
+        item {
+            Text(
+                "This product uses the TMDB API but is not endorsed or certified by TMDB.",
+                style = MaterialTheme.typography.bodySmall, color = AppColors.secondaryText,
+            )
+        }
     }
 }
 
