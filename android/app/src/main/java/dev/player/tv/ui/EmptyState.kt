@@ -17,12 +17,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -117,6 +119,40 @@ fun EmptyLibrary(model: AppModel, onSettings: () -> Unit, modifier: Modifier = M
         ) {
             PillButton("Refresh", { scope.launch { model.refresh() } }, Modifier.focusRequester(first), primary = true, icon = Icons.Filled.Refresh)
             PillButton("Settings", onSettings, icon = Icons.Filled.Settings)
+        }
+    }
+}
+
+/**
+ * Shown over the app from launch until the first look at the server has finished (or a few
+ * seconds have passed), so the screen never opens on a blank page. Afterwards, while the library
+ * refreshes behind content, a small spinner turns in the corner.
+ */
+@Composable
+fun LaunchSplash(model: AppModel) {
+    var timedOut by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(6000); timedOut = true }
+    val showing = model.isConfigured && !model.hasLoaded && !timedOut
+    androidx.compose.animation.AnimatedVisibility(showing, enter = androidx.compose.animation.fadeIn(tween(0)), exit = androidx.compose.animation.fadeOut(tween(450))) {
+        Box(
+            Modifier.fillMaxSize().background(AppColors.background).background(
+                Brush.radialGradient(0f to Tint.blue.copy(alpha = 0.30f), 1f to Color.Transparent, center = Offset(960f, 470f), radius = 900f)
+            ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = spacedBy(22.dp)) {
+                Box(Modifier.size(150.dp).clip(RoundedCornerShape(36.dp)).background(Tint.blue), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(96.dp))
+                }
+                Text("Player", fontSize = 40.sp, fontWeight = FontWeight.Bold)
+                Spinner(Modifier.size(34.dp))
+            }
+        }
+    }
+    val quiet = model.hasLoaded && model.isRefreshing && model.torrents.isNotEmpty()
+    androidx.compose.animation.AnimatedVisibility(quiet, enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) {
+        Box(Modifier.fillMaxSize().padding(top = 34.dp, end = Gutter), contentAlignment = Alignment.TopEnd) {
+            Spinner(Modifier.size(28.dp))
         }
     }
 }

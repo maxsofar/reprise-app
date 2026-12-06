@@ -7,6 +7,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,7 +40,10 @@ class MainActivity : ComponentActivity() {
                     // White text everywhere: a transparent surface leaves the default to the device (black on some).
                     colors = SurfaceDefaults.colors(containerColor = Color.Transparent, contentColor = Color.White),
                 ) {
-                    App(model, onPlay = ::play)
+                    Box {
+                        App(model, onPlay = ::play)
+                        LaunchSplash(model)
+                    }
                 }
             }
         }

@@ -193,6 +193,9 @@ class AppModel private constructor(context: Context) {
         private set
     var isRefreshing by mutableStateOf(false)
         private set
+    /** True once the first look at the server has finished, however it ended: the splash waits for it. */
+    var hasLoaded by mutableStateOf(false)
+        private set
     var errorMessage by mutableStateOf<String?>(null)
     var serverVersion by mutableStateOf<String?>(null)
         private set
@@ -443,6 +446,7 @@ class AppModel private constructor(context: Context) {
             errorMessage = "Can't reach TorrServer: ${e.message ?: e.javaClass.simpleName}"
         } finally {
             isRefreshing = false
+            hasLoaded = true
             mergeLibrary()
         }
         prefetchExtras(torrents.map { it.info })
