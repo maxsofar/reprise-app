@@ -28,6 +28,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -58,8 +60,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
-import androidx.tv.material3.Icon
-import androidx.tv.material3.Text
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import dev.player.tv.AppModel
 import dev.player.tv.PlayRequest
 import dev.player.tv.data.CastMember
@@ -318,25 +320,16 @@ private fun EpisodeStrip(
 private fun SeasonPicker(seasons: List<Int>, selected: Int, modifier: Modifier, select: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
-        Row(Modifier.clickable { open = true }, verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.clip(RoundedCornerShape(8.dp)).clickable { open = true }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(seasonName(selected), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
             Column(Modifier.padding(start = 6.dp)) {
                 Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = null, tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(16.dp))
                 Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(16.dp).padding(top = 0.dp))
             }
         }
-        if (open) {
-            Popup(offset = IntOffset(0, 96), onDismissRequest = { open = false }, properties = PopupProperties(focusable = true)) {
-                Column(
-                    Modifier.width(200.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFF2B2E36)).padding(vertical = 6.dp),
-                ) {
-                    seasons.forEach { s ->
-                        Text(
-                            seasonName(s), fontSize = 17.sp, color = Color.White,
-                            modifier = Modifier.fillMaxWidth().clickable { open = false; select(s) }.padding(horizontal = 18.dp, vertical = 12.dp),
-                        )
-                    }
-                }
+        DropdownMenu(open, { open = false }, shape = RoundedCornerShape(16.dp), containerColor = Color(0xFF2C2C2E)) {
+            seasons.forEach { s ->
+                DropdownMenuItem(text = { Text(seasonName(s), fontSize = 17.sp) }, onClick = { open = false; select(s) })
             }
         }
     }

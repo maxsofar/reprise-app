@@ -48,8 +48,8 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import androidx.tv.material3.Icon
-import androidx.tv.material3.Text
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import dev.player.tv.AppModel
 import dev.player.tv.BuildConfig
 import dev.player.tv.SyncKind

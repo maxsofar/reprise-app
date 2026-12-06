@@ -24,6 +24,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -47,7 +52,9 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -57,8 +64,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
-import androidx.tv.material3.Icon
-import androidx.tv.material3.Text
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import dev.player.tv.AppModel
 import dev.player.tv.PlayRequest
 import dev.player.tv.data.Torrent
@@ -79,6 +86,7 @@ private enum class Tab(val label: String, val icon: ImageVector) {
 fun PhoneShell(model: AppModel, onPlay: (PlayRequest) -> Unit, onOpen: (String) -> Unit, onSettings: () -> Unit) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val current = Tab.entries[tab]
+    val haptic = LocalHapticFeedback.current
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (current) {
@@ -88,19 +96,19 @@ fun PhoneShell(model: AppModel, onPlay: (PlayRequest) -> Unit, onOpen: (String) 
                 Tab.Search -> PhoneSearch(model, onOpen)
             }
         }
-        Row(
-            Modifier.fillMaxWidth().background(Color.Black).navigationBarsPadding().height(58.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        NavigationBar(containerColor = Color.Black, contentColor = Color.White, tonalElevation = 0.dp) {
             Tab.entries.forEachIndexed { i, t ->
-                val on = t == current
-                Column(
-                    Modifier.weight(1f).fillMaxSize().clickable { tab = i },
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
-                ) {
-                    Icon(t.icon, contentDescription = null, tint = Color.White.copy(alpha = if (on) 1f else 0.5f), modifier = Modifier.size(24.dp))
-                    Text(t.label, fontSize = 11.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, color = Color.White.copy(alpha = if (on) 1f else 0.5f))
-                }
+                NavigationBarItem(
+                    selected = t == current,
+                    onClick = { if (tab != i) haptic.performHapticFeedback(HapticFeedbackType.SegmentTick); tab = i },
+                    icon = { Icon(t.icon, contentDescription = t.label) },
+                    label = { Text(t.label, fontSize = 11.sp, fontWeight = if (t == current) FontWeight.SemiBold else FontWeight.Normal) },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = Color.White, selectedTextColor = Color.White,
+                        unselectedIconColor = Color.White.copy(alpha = 0.55f), unselectedTextColor = Color.White.copy(alpha = 0.55f),
+                        indicatorColor = Color.White.copy(alpha = 0.2f),
+                    ),
+                )
             }
         }
     }
@@ -151,21 +159,16 @@ private fun Browse(model: AppModel, shows: Boolean, onOpen: (String) -> Unit, on
 private fun SortMenu(selected: Sort, select: (Sort) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box(Modifier.padding(vertical = 8.dp)) {
-        Row(Modifier.clickable { open = true }, verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.clip(RoundedCornerShape(8.dp)).clickable { open = true }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(selected.label, fontSize = 15.sp, color = Color.White.copy(alpha = 0.7f))
             Column(Modifier.padding(start = 4.dp)) {
                 Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = null, tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(14.dp))
                 Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(14.dp))
             }
         }
-        if (open) {
-            Popup(offset = IntOffset(0, 80), onDismissRequest = { open = false }, properties = PopupProperties(focusable = true)) {
-                Column(Modifier.width(200.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFF2B2E36)).padding(vertical = 6.dp)) {
-                    Sort.entries.forEach { s ->
-                        Text(s.label, fontSize = 16.sp, color = Color.White,
-                            modifier = Modifier.fillMaxWidth().clickable { open = false; select(s) }.padding(horizontal = 18.dp, vertical = 12.dp))
-                    }
-                }
+        DropdownMenu(open, { open = false }, shape = RoundedCornerShape(16.dp), containerColor = Color(0xFF2C2C2E)) {
+            Sort.entries.forEach { s ->
+                DropdownMenuItem(text = { Text(s.label, fontSize = 16.sp) }, onClick = { open = false; select(s) })
             }
         }
     }
