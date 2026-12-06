@@ -242,7 +242,7 @@ private fun SyncStep(model: AppModel, next: () -> Unit) {
             compact = true,
             extra = {
                 Row(horizontalArrangement = spacedBy(26.dp), verticalAlignment = Alignment.CenterVertically) {
-                    QrImage(code!!.qrUrl, 130.dp)
+                    QrImage(code!!.url, 130.dp)
                     Text(code!!.userCode, fontSize = 44.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 5.sp)
                 }
             },
