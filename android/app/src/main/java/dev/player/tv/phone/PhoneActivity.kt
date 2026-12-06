@@ -29,6 +29,7 @@ import dev.player.tv.ui.PlayerTheme
 import kotlinx.coroutines.launch
 
 private sealed interface Screen {
+    data object Onboarding : Screen
     data object Setup : Screen
     data object Settings : Screen
     data class Title(val hash: String) : Screen
@@ -52,6 +53,7 @@ class PhoneActivity : ComponentActivity() {
                         var settings by rememberSaveable { mutableStateOf(false) }
                         // Rendered from the target, not the live state, so the outgoing screen keeps its own title while it fades.
                         val screen = when {
+                            !model.onboarded -> Screen.Onboarding
                             !model.isConfigured -> Screen.Setup
                             settings -> Screen.Settings
                             open != null -> Screen.Title(open!!)
@@ -66,6 +68,7 @@ class PhoneActivity : ComponentActivity() {
                             label = "screen",
                         ) { s ->
                             when (s) {
+                                Screen.Onboarding -> PhoneOnboarding(model)
                                 Screen.Setup -> PhoneSetup(model)
                                 Screen.Settings -> PhoneSettings(model, onBack = { settings = false })
                                 is Screen.Title -> PhoneTitle(model, s.hash, onBack = { open = null }, onPlay = ::play, onOpen = { open = it })

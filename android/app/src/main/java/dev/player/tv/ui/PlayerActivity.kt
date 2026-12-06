@@ -1225,14 +1225,14 @@ class PlayerActivity : ComponentActivity() {
                 }
             }
 
+            // Touch: a tap outside a menu closes it. Under the panels, so their own buttons and rows still take their taps.
+            if (touchMode && popup != null) {
+                Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { if (!handleBack()) finish() } })
+            }
+
             val src = torrentSource
             AnimatedVisibility(episodesOpen && src != null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
                 if (src != null) PlayerEpisodes(model, src.hash, src.fileIndex, ::playFile)
-            }
-
-            // Touch: a tap outside a menu closes it.
-            if (touchMode && popup != null && popup != Popup.Episodes) {
-                Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { if (!handleBack()) finish() } })
             }
 
             when (popup) {
