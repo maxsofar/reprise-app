@@ -39,7 +39,7 @@ def grid(xa, xb, color, cell=21.3, w=1.8):
             ext = math.sqrt(r * r - d * d)   # how far into the end caps this row runs
             out.append(f'<line x1="{xa + r - ext:.1f}" y1="{y:.1f}" x2="{xb - r + ext:.1f}" y2="{y:.1f}"/>')
         y += cell
-    return f'<g stroke="{color}" stroke-width="{w}" stroke-linecap="butt" stroke-opacity="0.55">' + "".join(out) + "</g>"
+    return f'<g stroke="{color}" stroke-width="{w}" stroke-linecap="butt" stroke-opacity="1">' + "".join(out) + "</g>"
 
 def rounded_triangle(tri, R, arc=14):
     n = len(tri); out = []
@@ -64,12 +64,9 @@ def rounded_triangle(tri, R, arc=14):
 tri = rounded_triangle([(-0.405, -0.594), (0.675, 0.0), (-0.405, 0.594)], 0.19)
 tri_path = "M" + " L".join(f"{C + (x + 0.045) * U:.1f},{C + y * U:.1f}" for x, y in tri) + "Z"
 
-BG, TRACK, TRACK_GRID, FILL, FILL_GRID, GLASS = "url(#bg)", "url(#track)", "#EEEAFF", "url(#fill)", "#B3A6F2", "#FFFFFF"
-def vgrad(id, top, bottom):
-    return f'<linearGradient id="{id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{top}"/><stop offset="1" stop-color="{bottom}"/></linearGradient>'
-bgdefs = '<defs>' + vgrad("bg", "#E4E0FA", "#DAD4F5") + '</defs>'
-trackdefs = '<defs>' + vgrad("track", "#A99DEB", "#CFC7FB") + '</defs>'
-filldefs = '<defs>' + vgrad("fill", "#6552C4", "#8E7CE0") + '</defs>'
+# Flat colours sampled from the Blender render (no shadows: the system adds those).
+BG, TRACK, TRACK_GRID, FILL, FILL_GRID, GLASS = "#DEDAF8", "#C1BAEA", "#D2CEED", "#AB9CEA", "#C1B4F6", "#FFFFFF"
+bgdefs = trackdefs = filldefs = ""
 layers = {
     "1-background": svg(f'<rect width="{S}" height="{S}" fill="{BG}"/>', bgdefs),
     "2-track": svg(pill(x0, x1, TRACK), trackdefs),
