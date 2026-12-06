@@ -9,7 +9,6 @@ public struct TitleView: View {
     @Environment(\.dismiss) private var dismiss
     let torrent: Torrent
 
-    @State private var showAllFiles = false
     @State private var removing: Torrent?
 
     public init(torrent: Torrent) { self.torrent = torrent }
@@ -48,9 +47,6 @@ public struct TitleView: View {
 
                 InfoCards(torrent: torrent, extras: extras, videoCount: videos.count)
                     .padding(.horizontal, Layout.gutter)
-
-                ReleaseFooter(releases: model.releases(of: torrent), showAllFiles: $showAllFiles, removing: $removing)
-                    .padding(.horizontal, Layout.gutter)
             }
             .padding(.bottom, 56)
         }
@@ -58,6 +54,17 @@ public struct TitleView: View {
         .ignoresSafeArea(edges: .top)
         .background(Palette.background, ignoresSafeAreaEdges: .all)
         .toolbarScrim()
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    ForEach(model.releases(of: torrent)) { release in
+                        Button("Remove “\(release.title)” from TorrServer…", role: .destructive) { removing = release }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+            }
+        }
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
@@ -606,65 +613,5 @@ private struct Tag: View {
             .foregroundStyle(.black)
             .padding(.horizontal, 6).padding(.vertical, 2)
             .background(Capsule().fill(.white.opacity(0.85)))
-    }
-}
-
-/// The releases themselves: name, size, every file, and removing one from the server.
-private struct ReleaseFooter: View {
-    @Environment(AppModel.self) private var model
-    let releases: [Torrent]
-    @Binding var showAllFiles: Bool
-    @Binding var removing: Torrent?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Divider().overlay(Palette.hairline)
-            Text(releases.count > 1 ? "Releases" : "Release").font(.headline).foregroundStyle(.secondary).padding(.top, 8)
-            ForEach(releases) { release in
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(release.title)
-                        .font(.callout)
-                        .textSelection(.enabled)
-                    HStack(spacing: 14) {
-                        if let size = release.torrentSize, size > 0 {
-                            Text(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
-                        }
-                        let count = model.files(for: release).count
-                        if count > 0 { Text(count == 1 ? "1 file" : "\(count) files") }
-                        Button("Remove from TorrServer…", role: .destructive) { removing = release }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(.red.opacity(0.9))
-                    }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                }
-                .padding(.bottom, 6)
-            }
-
-            Button(showAllFiles ? "Hide Files" : "Show All Files") {
-                withAnimation(.easeInOut(duration: 0.2)) { showAllFiles.toggle() }
-            }
-            .buttonStyle(.plain)
-            .font(.callout.weight(.medium))
-            .padding(.top, 4)
-
-            if showAllFiles {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(releases) { release in
-                        ForEach(model.files(for: release)) { file in
-                            HStack {
-                                Image(systemName: file.isVideo ? "film" : "doc").foregroundStyle(.tertiary).frame(width: 18)
-                                Text(file.path).lineLimit(1).truncationMode(.middle)
-                                Spacer()
-                                Text(ByteCountFormatter.string(fromByteCount: file.length, countStyle: .file))
-                                    .foregroundStyle(.tertiary)
-                            }
-                            .font(.caption)
-                        }
-                    }
-                }
-                .padding(.top, 6)
-            }
-        }
     }
 }
