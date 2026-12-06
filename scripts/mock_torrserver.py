@@ -131,11 +131,11 @@ class Handler(BaseHTTPRequestHandler):
     def stream(self, q, head):
         t = self.torrents.get(q.get("link", [""])[0].lower())
         index = int(q.get("index", ["0"])[0] or 0)
+        if t and "stat" in q:  # asked without an index, to list the files
+            return self.send_json(public(t))
         f = next((f for f in (t or {}).get("file_stats", []) if f["id"] == index), None)
         if not f:
             return self.send_error(404)
-        if "stat" in q:
-            return self.send_json(public(t))
         if "preload" in q:
             self.send_response(200); self.end_headers(); return
         if self.delay:

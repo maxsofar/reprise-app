@@ -22,6 +22,23 @@ to one usually touches the others, and one history keeps them in step.
 Every screenshot is taken against a demo library of freely licensed films (Blender Foundation shorts, public-domain classics)
 served by `scripts/demo-library.sh`; the artwork and descriptions come from TMDB.
 
+**Mac**
+
+<p>
+<img src="docs/screenshots/mac-home.jpg" width="49%" alt="Home on the Mac">
+<img src="docs/screenshots/mac-title.jpg" width="49%" alt="Title page on the Mac">
+</p>
+
+<img src="docs/screenshots/mac-movies.jpg" width="49%" alt="Movies on the Mac">
+
+**iPad**
+
+<p>
+<img src="docs/screenshots/ipad-home.jpg" width="32%" alt="Home on the iPad">
+<img src="docs/screenshots/ipad-title.jpg" width="32%" alt="Title page on the iPad">
+<img src="docs/screenshots/ipad-movies.jpg" width="32%" alt="Movies on the iPad">
+</p>
+
 **Android phone**
 
 <p>
