@@ -71,6 +71,21 @@ extension AppModel {
         }
     }
 
+    /// Home's hero carousel: what's being watched first, then the newest arrivals, each with a backdrop.
+    public var carousel: [Torrent] {
+        var seen = Set<String>()
+        var list: [Torrent] = []
+        for item in upNext {
+            if case let .torrent(hash, _) = item.source,
+               let t = torrents.first(where: { $0.hash.lowercased() == hash.lowercased() }) { list.append(t) }
+        }
+        list += torrents
+        list = list.filter { $0.info.backdropURL != nil && seen.insert($0.hash.lowercased()).inserted }
+        if list.count > 7 { list = Array(list.prefix(7)) }
+        if list.isEmpty, let first = torrents.first { return [first] }
+        return list
+    }
+
     /// The torrent to feature at the top of Home: what's being watched, else the newest arrival.
     public var featured: Torrent? {
         for item in upNext {

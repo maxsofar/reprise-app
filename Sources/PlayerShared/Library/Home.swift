@@ -10,9 +10,7 @@ public struct HomeView: View {
     public var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 36) {
-                if let featured = model.featured {
-                    HeroBanner(torrent: featured)
-                }
+                HeroCarousel()
                 if !model.upNext.isEmpty {
                     Shelf("Continue Watching") {
                         ForEach(model.upNext) { ContinueCard(item: $0) }
@@ -41,6 +39,120 @@ public struct HomeView: View {
         .toolbarScrim()
     }
 }
+
+/// The titles across the top of Home, turning by themselves every ten seconds (not while the
+/// pointer is over them). Arrows on hover, dots below, and a swipe (touch, or two fingers on a
+/// trackpad) moves between them.
+struct HeroCarousel: View {
+    @Environment(AppModel.self) private var model
+    @State private var index = 0
+    @State private var hovering = false
+    @State private var tick = 0
+
+    var body: some View {
+        let list = model.carousel
+        if !list.isEmpty {
+            let i = min(index, list.count - 1)
+            let current = list[i]
+            ZStack {
+                HeroBanner(torrent: current)
+                    .id(current.hash)
+                    .transition(.opacity)
+            }
+            .animation(.easeInOut(duration: 0.5), value: current.hash)
+            .overlay(alignment: .leading) {
+                if hovering && list.count > 1 { ShelfArrow(systemImage: "chevron.left") { step(-1, of: list.count) }.padding(.leading, 12) }
+            }
+            .overlay(alignment: .trailing) {
+                if hovering && list.count > 1 { ShelfArrow(systemImage: "chevron.right") { step(1, of: list.count) }.padding(.trailing, 12) }
+            }
+            .overlay(alignment: .bottom) {
+                if list.count > 1 {
+                    HStack(spacing: 9) {
+                        ForEach(list.indices, id: \.self) { n in
+                            Circle().fill(.white.opacity(n == i ? 1 : 0.4)).frame(width: 6, height: 6)
+                                .contentShape(Rectangle().inset(by: -6))
+                                .onTapGesture { index = n; tick += 1 }
+                        }
+                    }
+                    .padding(.bottom, 8)
+                }
+            }
+            .animation(.easeInOut(duration: 0.2), value: hovering)
+            .onHover { hovering = $0 }
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 28).onEnded { drag in
+                    guard abs(drag.translation.width) > abs(drag.translation.height) * 1.5 else { return }
+                    step(drag.translation.width < 0 ? 1 : -1, of: list.count)
+                }
+            )
+            #if canImport(AppKit)
+            .background(TrackpadSwipe { step($0, of: list.count) })
+            #endif
+            .task(id: "\(index)-\(tick)-\(hovering)-\(list.count)") {
+                guard list.count > 1, !hovering else { return }
+                try? await Task.sleep(for: .seconds(10))
+                if !Task.isCancelled { step(1, of: list.count) }
+            }
+        }
+    }
+
+    private func step(_ direction: Int, of count: Int) {
+        guard count > 1 else { return }
+        index = (min(index, count - 1) + direction + count) % count
+        tick += 1
+    }
+}
+
+#if canImport(AppKit)
+import AppKit
+
+/// Two fingers swiped sideways across the view on a trackpad: calls [onSwipe] once per swipe
+/// (-1 for back, 1 for forward). Vertical scrolling passes through untouched.
+private struct TrackpadSwipe: NSViewRepresentable {
+    let onSwipe: (Int) -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        context.coordinator.view = view
+        context.coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak coordinator = context.coordinator] event in
+            coordinator?.handle(event) ?? event
+        }
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) { context.coordinator.onSwipe = onSwipe }
+    func makeCoordinator() -> Coordinator { Coordinator(onSwipe: onSwipe) }
+    static func dismantleNSView(_ view: NSView, coordinator: Coordinator) {
+        if let monitor = coordinator.monitor { NSEvent.removeMonitor(monitor) }
+    }
+
+    final class Coordinator {
+        var onSwipe: (Int) -> Void
+        weak var view: NSView?
+        var monitor: Any?
+        private var travelled: CGFloat = 0
+        private var fired = false
+        init(onSwipe: @escaping (Int) -> Void) { self.onSwipe = onSwipe }
+
+        func handle(_ event: NSEvent) -> NSEvent? {
+            guard let view, let window = view.window, event.window === window else { return event }
+            let point = view.convert(event.locationInWindow, from: nil)
+            guard view.bounds.contains(point), event.hasPreciseScrollingDeltas else { return event }
+            if event.phase == .began { travelled = 0; fired = false }
+            guard abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) else { return event }
+            if !fired {
+                travelled += event.scrollingDeltaX
+                if abs(travelled) > 60 {
+                    fired = true
+                    onSwipe(travelled < 0 ? 1 : -1)
+                }
+            }
+            return nil
+        }
+    }
+}
+#endif
 
 /// The featured title across the top of Home.
 struct HeroBanner: View {
