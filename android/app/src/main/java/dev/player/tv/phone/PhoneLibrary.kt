@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -48,7 +49,7 @@ import kotlinx.coroutines.launch
 
 /** The phone's home: Continue Watching on top, then every title as a poster. */
 @Composable
-fun PhoneLibrary(model: AppModel, onPlay: (PlayRequest) -> Unit, onOpen: (String) -> Unit) {
+fun PhoneLibrary(model: AppModel, onPlay: (PlayRequest) -> Unit, onOpen: (String) -> Unit, onSettings: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -66,6 +67,10 @@ fun PhoneLibrary(model: AppModel, onPlay: (PlayRequest) -> Unit, onOpen: (String
                     Modifier.size(44.dp).clip(RoundedCornerShape(22.dp)).clickable { scope.launch { model.syncNow(); model.refresh() } },
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = Color.White.copy(alpha = if (model.isRefreshing) 0.4f else 0.9f)) }
+                Box(
+                    Modifier.size(44.dp).clip(RoundedCornerShape(22.dp)).clickable(onClick = onSettings),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = Color.White.copy(alpha = 0.9f)) }
             }
         }
 

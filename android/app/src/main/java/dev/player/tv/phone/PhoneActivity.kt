@@ -40,10 +40,12 @@ class PhoneActivity : ComponentActivity() {
                 ) {
                     Box(Modifier.fillMaxSize()) {
                         var open by rememberSaveable { mutableStateOf<String?>(null) }
+                        var settings by rememberSaveable { mutableStateOf(false) }
                         when {
                             !model.isConfigured -> PhoneSetup(model)
+                            settings -> PhoneSettings(model, onBack = { settings = false })
                             open != null -> PhoneTitle(model, open!!, onBack = { open = null }, onPlay = ::play)
-                            else -> PhoneLibrary(model, onPlay = ::play, onOpen = { open = it })
+                            else -> PhoneLibrary(model, onPlay = ::play, onOpen = { open = it }, onSettings = { settings = true })
                         }
                     }
                 }
