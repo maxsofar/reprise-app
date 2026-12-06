@@ -17,7 +17,10 @@ import java.net.URLEncoder
  */
 class GoogleSignIn(private val clientId: String, private val clientSecret: String) {
     /** What to show the viewer while they sign in on another device. */
-    data class DeviceCode(val deviceCode: String, val userCode: String, val url: String, val expiresAtMs: Long, val intervalS: Int)
+    data class DeviceCode(val deviceCode: String, val userCode: String, val url: String, val expiresAtMs: Long, val intervalS: Int) {
+        /** The link for the QR code: Google fills the code in, so the viewer only has to confirm it matches. */
+        val qrUrl: String get() = "$url?user_code=${java.net.URLEncoder.encode(userCode, "UTF-8")}"
+    }
 
     /** A finished sign-in: the long-lived refresh token, and the account's email (null if Google didn't say). */
     data class Account(val refreshToken: String, val email: String?)

@@ -574,7 +574,7 @@ private fun DriveSync(
             ) {
                 // Scanning opens the page, so only the code needs typing.
                 Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                    QrImage(code.url, 130.dp)
+                    QrImage(code.qrUrl, 130.dp)
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("Scan with your phone,", fontSize = 18.sp, color = AppColors.secondaryText)
                         Text("or go to", fontSize = 18.sp, color = AppColors.secondaryText)
