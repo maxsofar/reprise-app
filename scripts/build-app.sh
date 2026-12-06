@@ -84,5 +84,14 @@ fi
 # trusting the app from build to build; an ad-hoc signature changes every build, and the Keychain
 # asks for access again each time.
 IDENTITY="${SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(Apple Development:[^"]*\)".*/\1/p' | head -1)}"
-codesign --force --sign "${IDENTITY:--}" "$APP" >/dev/null
+# VERSION=1.2 sets the version shown in About; HARDENED=1 (scripts/release-mac.sh) adds the hardened runtime and a
+# secure timestamp, which Apple's notarization requires.
+if [ -n "${VERSION:-}" ]; then
+    /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" -c "Set :CFBundleVersion ${BUILD:-$VERSION}" "$APP/Contents/Info.plist"
+fi
+if [ -n "${HARDENED:-}" ]; then
+    codesign --force --options runtime --timestamp --sign "${IDENTITY:--}" "$APP" >/dev/null
+else
+    codesign --force --sign "${IDENTITY:--}" "$APP" >/dev/null
+fi
 echo "Built $APP"

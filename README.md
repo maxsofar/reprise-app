@@ -102,6 +102,20 @@ The workflow reads it from two repository secrets, `ANDROID_KEYSTORE_BASE64` (`b
 `ANDROID_KEYSTORE_PASSWORD`; `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are optional and switch Drive sync on.
 To build one by hand: `./gradlew :app:assembleRelease -PversionName=0.2 -PversionCode=2` in `android/`.
 
+
+## Releasing the Mac app
+
+The Mac app isn't built on GitHub (it needs FFmpeg, which is built locally, and your Developer ID). After the Android
+workflow has made the release for a tag, run on your Mac:
+
+```bash
+scripts/release-mac.sh v0.3
+```
+
+It builds `Reprise.app`, signs it with your "Developer ID Application" certificate (hardened runtime), notarizes it with
+Apple, staples the ticket and attaches `Reprise-<version>-mac.zip` and its checksum to the same release. One-time setup is
+described at the top of the script: the certificate in your Keychain, and `xcrun notarytool store-credentials reprise-notary`.
+
 ## How it works
 
 - **Library:** `POST /torrents {"action":"list"}`. Opening a torrent calls `get` to fetch its file list.
