@@ -146,6 +146,9 @@ fun PhoneTitle(model: AppModel, hash: String, onBack: () -> Unit, onPlay: (PlayR
     val loading = releases.any { it.hash in model.loadingDetails }
     val hasList = videos.size > 1 || isShow
 
+    var sheet by remember { mutableStateOf<TmdbTitle?>(null) }
+    sheet?.let { t -> PhoneRelatedSheet(model, t, onDismiss = { sheet = null }, onAdded = { hash -> sheet = null; onOpen(hash) }) }
+
     LazyColumn(Modifier.fillMaxSize().navigationBarsPadding()) {
         item { Hero(model, torrent, extras, action?.let { it.label }, wide, gutter, onBack, onPlay = { action?.let { a -> onPlay(a.request) } }, loading = loading, hasAction = action != null) }
 
@@ -176,7 +179,7 @@ fun PhoneTitle(model: AppModel, hash: String, onBack: () -> Unit, onPlay: (PlayR
                 Shelf("More Like This", gutter) {
                     items(related, key = { (if (it.isSeries) "tv" else "movie") + it.id }) { t ->
                         val owned = model.torrentFor(t.id, t.isSeries)
-                        RelatedCard(t, owned != null, wide) { owned?.let { onOpen(it.hash) } }
+                        RelatedCard(t, owned != null, wide) { if (owned != null) onOpen(owned.hash) else sheet = t }
                     }
                 }
             }
@@ -415,10 +418,10 @@ private fun CastCard(person: CastMember, wide: Boolean) {
     }
 }
 
-/** A title TMDB suggests; one in the library opens on a tap. */
+/** A title TMDB suggests: one in the library opens on a tap, another offers to find it. */
 @Composable
 private fun RelatedCard(item: TmdbTitle, inLibrary: Boolean, wide: Boolean, onClick: () -> Unit) {
-    Column(Modifier.width(if (wide) 260.dp else 210.dp).clickable(enabled = inLibrary, onClick = onClick)) {
+    Column(Modifier.width(if (wide) 260.dp else 210.dp).clickable(onClick = onClick)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(Color(0xFF1C1C1E))) {
             RemoteImage(item.backdropUrl ?: item.posterUrl, Modifier.fillMaxSize())
             if (inLibrary) {

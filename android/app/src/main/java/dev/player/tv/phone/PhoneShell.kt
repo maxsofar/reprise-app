@@ -36,6 +36,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -259,6 +260,10 @@ private fun PhoneSearch(model: AppModel, onOpen: (String) -> Unit) {
         val byTmdb = tmdbHits.mapNotNull { model.torrentFor(it.id, it.isSeries) }
         (byName + byTmdb).distinctBy { it.hash }
     }
+    // What TMDB found that the library doesn't hold: tapping one offers to add it.
+    val elsewhere = if (words.isEmpty()) emptyList() else tmdbHits.filter { model.torrentFor(it.id, it.isSeries) == null }
+    var sheet by remember { mutableStateOf<dev.player.tv.data.TmdbTitle?>(null) }
+    sheet?.let { t -> PhoneRelatedSheet(model, t, onDismiss = { sheet = null }, onAdded = { hash -> sheet = null; onOpen(hash) }) }
 
     LazyVerticalGrid(
         columns = GridCells.Adaptive(if (wide) 150.dp else 104.dp),
@@ -290,6 +295,7 @@ private fun PhoneSearch(model: AppModel, onOpen: (String) -> Unit) {
                 Text(
                     when {
                         words.isEmpty() -> "Find shows and movies by title, original title or release name."
+                        results.isEmpty() && elsewhere.isNotEmpty() -> "Nothing in your library matches “$q”"
                         results.isEmpty() -> "Nothing matches “$q”"
                         results.size == 1 -> "1 result"
                         else -> "${results.size} results"
@@ -299,5 +305,23 @@ private fun PhoneSearch(model: AppModel, onOpen: (String) -> Unit) {
             }
         }
         items(results, key = { it.hash }) { t -> Poster(t, Modifier.fillMaxWidth()) { onOpen(t.hash) } }
+        if (elsewhere.isNotEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }, key = "elsewhere") {
+                Text("Not in Your Library", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.padding(top = 10.dp))
+            }
+            items(elsewhere, key = { (if (it.isSeries) "tv" else "movie") + it.id }) { t -> ElsewherePoster(t) { sheet = t } }
+        }
+    }
+}
+
+/** A TMDB title the library doesn't hold: its poster, and the year beneath. */
+@Composable
+private fun ElsewherePoster(item: dev.player.tv.data.TmdbTitle, onClick: () -> Unit) {
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(12.dp)).background(Color(0xFF1C1C1E))) {
+            dev.player.tv.ui.RemoteImage(item.posterUrl ?: item.backdropUrl, Modifier.fillMaxSize())
+        }
+        Text(item.title, fontSize = 14.sp, color = Color.White, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
+        Text(listOfNotNull(if (item.isSeries) "Show" else "Movie", item.year?.toString()).joinToString(" · "), fontSize = 12.sp, color = Color.White.copy(alpha = 0.55f))
     }
 }
