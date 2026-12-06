@@ -341,8 +341,8 @@ private struct EpisodeStrip: View {
         HStack(spacing: 12) {
             if seasons.count > 1, let current = currentSeason {
                 Menu {
-                    Picker("Season", selection: Binding(get: { current }, set: { jump(to: $0) })) {
-                        ForEach(seasons, id: \.self) { Text(TitleView.seasonName($0)).tag($0) }
+                    ForEach(seasons, id: \.self) { s in
+                        Button(TitleView.seasonName(s)) { jump(to: s) }
                     }
                 } label: {
                     HStack(spacing: 8) {
