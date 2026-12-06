@@ -168,16 +168,13 @@ struct HeroBanner: View {
     var body: some View {
         let slide: CGFloat = forward ? 36 : -36
         ZStack(alignment: .bottomLeading) {
-            // The picture slides a little and fades; the words come in after it, as on the TV.
-            backdrop
-                .id("bg-\(torrent.hash)")
-                .transition(.asymmetric(
-                    insertion: .offset(x: slide).combined(with: .opacity),
-                    removal: .offset(x: -slide).combined(with: .opacity)))
+            // Only the picture slides and fades; the scrims over it stay put, as if part of the image.
+            // The words come in well after it, as on the TV.
+            backdrop(slide: slide)
             details
                 .id("info-\(torrent.hash)")
                 .transition(.asymmetric(
-                    insertion: .opacity.combined(with: .offset(y: 8)).animation(.easeOut(duration: 0.45).delay(0.4)),
+                    insertion: .opacity.combined(with: .offset(y: 10)).animation(.easeOut(duration: 0.5).delay(0.95)),
                     removal: .opacity.animation(.easeOut(duration: 0.15))))
         }
         .animation(.easeInOut(duration: 0.55), value: torrent.hash)
@@ -186,11 +183,19 @@ struct HeroBanner: View {
         .environment(\.colorScheme, .dark)
     }
 
-    private var backdrop: some View {
+    private func backdrop(slide: CGFloat) -> some View {
         ZStack {
             // Fade into the page at the bottom; on the Mac it carries on under the sidebar.
             ZStack {
-                Artwork(torrent.info.backdropURL)
+                Palette.background
+                ZStack {
+                    Artwork(torrent.info.backdropURL)
+                        .id("bg-\(torrent.hash)")
+                        .transition(.asymmetric(
+                            insertion: .offset(x: slide).combined(with: .opacity),
+                            removal: .offset(x: -slide).combined(with: .opacity)))
+                }
+                .clipped()
                 LinearGradient(stops: [
                     .init(color: .clear, location: 0.3),
                     .init(color: Palette.background.opacity(0.75), location: 0.78),
