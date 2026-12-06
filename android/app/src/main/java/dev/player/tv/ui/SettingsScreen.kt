@@ -382,10 +382,19 @@ private fun DriveSync(
                 Modifier.bringIntoViewRequester(panel).background(AppColors.field, RoundedCornerShape(16.dp)).padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("On your phone or computer, go to", color = AppColors.secondaryText)
-                Text(code.url.removePrefix("https://").removePrefix("www."), style = MaterialTheme.typography.headlineSmall)
-                Text("and enter this code:", color = AppColors.secondaryText)
-                Text(code.userCode, style = MaterialTheme.typography.displaySmall, letterSpacing = 4.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("On your phone or computer, go to", color = AppColors.secondaryText)
+                        Text(code.url.removePrefix("https://").removePrefix("www."), style = MaterialTheme.typography.headlineSmall)
+                        Text("and enter this code:", color = AppColors.secondaryText)
+                        Text(code.userCode, style = MaterialTheme.typography.displaySmall, letterSpacing = 4.sp)
+                    }
+                    // Scanning it opens the page, so only the code needs typing.
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        QrImage(code.url, 150.dp)
+                        Text("Scan to open the page", color = AppColors.secondaryText, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
                 Text("Then choose your Google account and allow access. This TV moves on by itself.",
                     color = AppColors.secondaryText, style = MaterialTheme.typography.bodySmall)
             }

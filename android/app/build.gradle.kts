@@ -64,6 +64,9 @@ dependencies {
     implementation("androidx.media3:media3-ui:$media3")
 
     // SMB network shares (the Files section): Android has no SMB client of its own.
+    // Draws the sign-in QR code on the TV.
+    implementation("com.google.zxing:core:3.5.3")
+
     implementation("com.hierynomus:smbj:0.14.0")
     // Lists a server's shares (Windows' SRVSVC), which smbj alone can't.
     implementation("com.rapid7.client:dcerpc:0.12.13")
