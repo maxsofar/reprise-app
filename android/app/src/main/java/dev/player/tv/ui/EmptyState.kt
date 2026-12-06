@@ -57,6 +57,7 @@ fun EmptyState(
     modifier: Modifier = Modifier,
     busy: Boolean = false,
     detail: String? = null,
+    extra: @Composable () -> Unit = {},
     actions: @Composable () -> Unit = {},
 ) {
     val glow by animateColorAsState(tint.copy(alpha = 0.28f), tween(500), label = "glow")
@@ -76,6 +77,7 @@ fun EmptyState(
             if (detail != null) {
                 Text(detail, fontSize = 17.sp, color = AppColors.secondaryText, textAlign = TextAlign.Center, maxLines = 2, modifier = Modifier.width(560.dp))
             }
+            extra()
             Row(Modifier.padding(top = 10.dp), horizontalArrangement = spacedBy(14.dp)) { actions() }
         }
     }
@@ -132,7 +134,7 @@ fun EmptyLibrary(model: AppModel, onSettings: () -> Unit, modifier: Modifier = M
 fun LaunchSplash(model: AppModel) {
     var timedOut by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(6000); timedOut = true }
-    val showing = model.isConfigured && !model.hasLoaded && !timedOut
+    val showing = model.onboarded && model.isConfigured && !model.hasLoaded && !timedOut
     androidx.compose.animation.AnimatedVisibility(showing, enter = androidx.compose.animation.fadeIn(tween(0)), exit = androidx.compose.animation.fadeOut(tween(450))) {
         Box(
             Modifier.fillMaxSize().background(AppColors.background).background(

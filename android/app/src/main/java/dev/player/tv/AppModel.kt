@@ -180,6 +180,21 @@ class AppModel private constructor(context: Context) {
 
     var serverAddress by mutableStateOf(prefs.getString("serverAddress", "") ?: "")
         private set
+
+    /** Whether the welcome tour has been through; a TV that already has a server never needs it. */
+    var onboarded by mutableStateOf(prefs.getBoolean("onboarded", false) || serverAddress.isNotEmpty())
+        private set
+    /** Set when the tour hands over to Settings to type an address by hand. */
+    var openSettingsFirst = false
+
+    /** Shows the tour again (Settings > About); nothing is forgotten, and finishing it saves nothing new. */
+    fun replayOnboarding() { onboarded = false }
+
+    fun finishOnboarding(settings: Boolean = false) {
+        openSettingsFirst = settings
+        onboarded = true
+        prefs.edit().putBoolean("onboarded", true).apply()
+    }
     var username by mutableStateOf(prefs.getString("username", "") ?: "")
         private set
     // The TorrServer password and the sync token are kept encrypted (Secrets: a key in the

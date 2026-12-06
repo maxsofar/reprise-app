@@ -41,7 +41,7 @@ class MainActivity : ComponentActivity() {
                     colors = SurfaceDefaults.colors(containerColor = Color.Transparent, contentColor = Color.White),
                 ) {
                     Box {
-                        App(model, onPlay = ::play)
+                        if (model.onboarded) App(model, onPlay = ::play) else Onboarding(model)
                         LaunchSplash(model)
                     }
                 }

@@ -426,6 +426,7 @@ fun SettingsScreen(model: AppModel, nav: NavSlot, active: Boolean = true) {
                 column {
                     SettingsRow("This TV", onClick = {}, modifier = firstRow, value = model.deviceName, chevron = false)
                     SettingsRow("Version", onClick = {}, value = BuildConfig.VERSION_NAME, chevron = false)
+                    SettingsRow("Welcome Tour", onClick = { model.replayOnboarding() })
                 }
                 item {
                     Column(Modifier.padding(start = 6.dp, top = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

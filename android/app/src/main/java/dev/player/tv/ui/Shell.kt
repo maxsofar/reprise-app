@@ -138,7 +138,7 @@ typealias NavSlot = @Composable (Modifier) -> Unit
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun App(model: AppModel, onPlay: (PlayRequest) -> Unit) {
-    var tab by rememberSaveable { mutableStateOf(if (model.isConfigured) Tab.Home else Tab.Settings) }
+    var tab by rememberSaveable { mutableStateOf(if (model.openSettingsFirst) Tab.Settings else Tab.Home) }
     var title by rememberSaveable { mutableStateOf<String?>(null) }
     // The titles it was opened among (a row, the carousel, a grid): Left and Right step through them.
     var siblings by rememberSaveable { mutableStateOf(ArrayList<String>()) }
