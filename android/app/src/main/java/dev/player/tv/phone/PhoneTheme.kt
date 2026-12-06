@@ -1,5 +1,6 @@
 package dev.player.tv.phone
 
+import androidx.compose.runtime.getValue
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
@@ -44,4 +45,32 @@ private fun typography(): Typography {
 @Composable
 fun PhoneTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = Scheme, typography = typography(), content = content)
+}
+
+/**
+ * The colour an artwork leans toward, for tinting the page around it: the saturated pixels of a
+ * tiny copy averaged, so a grey sky doesn't wash out the one orange that gives the picture its feel.
+ * Null until the picture has loaded, or for artwork with no colour in it.
+ */
+@Composable
+internal fun artworkTint(url: String?): Color? {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val tint by androidx.compose.runtime.produceState<Color?>(null, url) {
+        value = null
+        if (url == null) return@produceState
+        val bitmap = dev.player.tv.ui.ImageLoader.cached(url) ?: dev.player.tv.ui.ImageLoader.load(context, url) ?: return@produceState
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val small = android.graphics.Bitmap.createScaledBitmap(bitmap.copy(android.graphics.Bitmap.Config.ARGB_8888, false), 24, 24, true)
+            var r = 0f; var g = 0f; var b = 0f; var weight = 0f
+            val hsv = FloatArray(3)
+            for (y in 0 until 24) for (x in 0 until 24) {
+                val p = small.getPixel(x, y)
+                android.graphics.Color.colorToHSV(p, hsv)
+                val w = hsv[1] * hsv[2] // vivid and bright counts most
+                r += android.graphics.Color.red(p) * w; g += android.graphics.Color.green(p) * w; b += android.graphics.Color.blue(p) * w; weight += w
+            }
+            if (weight < 1f) null else Color(r / weight / 255f, g / weight / 255f, b / weight / 255f)
+        }
+    }
+    return tint
 }

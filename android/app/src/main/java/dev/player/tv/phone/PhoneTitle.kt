@@ -202,13 +202,17 @@ private fun Hero(
 ) {
     val info = torrent.info
     var more by remember(info.title) { mutableStateOf(false) }
+    // The page leans toward the artwork's colour: a dark wash under the hero, fading to black.
+    val tint = artworkTint(info.backdropUrl ?: info.posterUrl)
+    val wash by androidx.compose.animation.animateColorAsState(
+        tint?.let { androidx.compose.ui.graphics.lerp(Color.Black, it, 0.34f) } ?: Color.Black, androidx.compose.animation.core.tween(600), label = "wash")
     Column {
         val screen = LocalConfiguration.current
         // On a landscape tablet the artwork stops short of the whole screen, so the story shows under it.
         val heroHeight = minOf(screen.screenWidthDp / (if (wide) 16f / 8f else 16f / 11f), screen.screenHeightDp * 0.62f).dp
         Box(Modifier.fillMaxWidth().height(heroHeight)) {
             RemoteImage(info.backdropUrl ?: info.posterUrl, Modifier.fillMaxSize())
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to Color.Black)))
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to wash)))
             Box(
                 Modifier.statusBarsPadding().padding(12.dp).size(42.dp).clip(CircleShape)
                     .background(Color.Black.copy(alpha = 0.45f)).clickable(onClick = onBack),
@@ -226,11 +230,11 @@ private fun Hero(
                 MetaLine(info, model.qualityBadges(torrent), if (wide) extras else extras?.copy(genres = extras.genres.take(1)))
             }
         }
-        Column(Modifier.padding(horizontal = gutter).padding(top = 14.dp)) {
+        Column(Modifier.background(Brush.verticalGradient(0f to wash, 1f to Color.Black)).padding(horizontal = gutter).padding(top = 14.dp)) {
             if (hasAction) {
                 Row(
                     Modifier.then(if (wide) Modifier.widthIn(max = 360.dp) else Modifier).fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp)).background(Color.White).clickable(onClick = onPlay).padding(vertical = 14.dp),
+                        .clip(RoundedCornerShape(12.dp)).background(tint?.let { androidx.compose.ui.graphics.lerp(Color.White, it, 0.22f) } ?: Color.White).clickable(onClick = onPlay).padding(vertical = 14.dp),
                     horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.Black, modifier = Modifier.size(22.dp))
