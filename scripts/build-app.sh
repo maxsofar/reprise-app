@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Builds PlayerMac and wraps it in build/Player.app with the Info.plist keys a networked
+# Builds PlayerMac and wraps it in build/Reprise.app with the Info.plist keys a networked
 # player needs (plain-HTTP streams from a LAN server, local network access).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CONFIG="${1:-release}"
-APP="$ROOT/build/Player.app"
+APP="$ROOT/build/Reprise.app"
 
 swift build --package-path "$ROOT" -c "$CONFIG" --product PlayerMac
 BIN="$(swift build --package-path "$ROOT" -c "$CONFIG" --show-bin-path)/PlayerMac"
@@ -22,8 +22,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleName</key><string>Player</string>
-    <key>CFBundleDisplayName</key><string>Player</string>
+    <key>CFBundleName</key><string>Reprise</string>
+    <key>CFBundleDisplayName</key><string>Reprise</string>
     <key>CFBundleIdentifier</key><string>dev.player.mac</string>
     <key>CFBundleExecutable</key><string>Player</string>
     <key>CFBundlePackageType</key><string>APPL</string>

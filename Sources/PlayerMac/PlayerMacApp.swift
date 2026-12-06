@@ -26,7 +26,7 @@ struct PlayerMacApp: App {
     @State private var model = AppModel.shared
 
     var body: some Scene {
-        WindowGroup("Player", id: "library") {
+        WindowGroup("Reprise", id: "library") {
             LibraryView()
                 .environment(model)
                 .frame(minWidth: 820, minHeight: 500)

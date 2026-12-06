@@ -146,7 +146,7 @@ fun LaunchSplash(model: AppModel) {
                 Box(Modifier.size(150.dp).clip(RoundedCornerShape(36.dp)).background(Tint.blue), contentAlignment = Alignment.Center) {
                     Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(96.dp))
                 }
-                Text("Player", fontSize = 40.sp, fontWeight = FontWeight.Bold)
+                Text("Reprise", fontSize = 40.sp, fontWeight = FontWeight.Bold)
                 Spinner(Modifier.size(34.dp))
             }
         }

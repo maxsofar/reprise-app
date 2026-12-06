@@ -333,7 +333,7 @@ private fun Menu(model: AppModel, current: Tab, onSelect: (Tab) -> Unit, onClose
                 Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color.White)
             }
             Spacer(Modifier.width(10.dp))
-            Text("Player", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text("Reprise", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             Text(android.text.format.DateFormat.getTimeFormat(context).format(Date(now)),
                 style = MaterialTheme.typography.bodySmall, color = Color(0xCCFFFFFF))
         }

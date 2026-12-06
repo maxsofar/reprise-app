@@ -1,4 +1,4 @@
-# Player
+# Reprise
 
 A video player for Mac, iPad and Google TV, designed after Apple's TV app. It streams from your own
 TorrServer (or any HTTP URL, or local files) and keeps your place in every video in step across your
@@ -9,6 +9,9 @@ the sync service on the local network by themselves.
 - Native HDR10, Dolby Vision and Atmos on Apple devices; Media3 on Google TV
 - Progress sync through Google Drive, a self-hosted sync server, or a WebDAV folder
 - First-run tour, empty and loading states, and an Apple TV-style Settings on the TV
+
+The name is Reprise. Internal identifiers keep the working name (`Player…` targets, `dev.player.*` bundle and package ids,
+the `Player Sync` Drive folder) so existing installs, Keychain items and synced data carry on unchanged.
 
 One repository holds all the apps because they share a sync protocol, record format and design; a change
 to one usually touches the others, and one history keeps them in step.
@@ -27,7 +30,7 @@ to one usually touches the others, and one history keeps them in step.
 | `Tests/PlayerCoreTests` | Unit tests for the client, address parsing and progress rules |
 | `sync-server/` | Self-hosted progress sync service (one Python file, SQLite), plus Docker and systemd setup |
 | `site/` | The home page, privacy policy and the TMDB proxy (`api/tmdb.js`), deployed on Vercel |
-| `scripts/build-app.sh` | Builds `build/Player.app` (Info.plist allows plain-HTTP LAN servers) |
+| `scripts/build-app.sh` | Builds `build/Reprise.app` (Info.plist allows plain-HTTP LAN servers) |
 | `scripts/mock_torrserver.py` | Fake TorrServer serving local files, for testing without a real server |
 
 ## Build
@@ -45,7 +48,7 @@ scripts/build-ffmpeg.sh
 Mac app:
 
 ```bash
-./scripts/build-app.sh && open build/Player.app
+./scripts/build-app.sh && open build/Reprise.app
 ```
 
 iPad app: open `iPad/PlayerPad.xcodeproj` in Xcode and run on an iPad.

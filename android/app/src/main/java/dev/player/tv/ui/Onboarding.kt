@@ -87,7 +87,7 @@ private fun Welcome(onNext: () -> Unit) {
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
     EmptyState(
-        Tint.blue, Icons.Filled.PlayArrow, "Welcome to Player",
+        Tint.blue, Icons.Filled.PlayArrow, "Welcome to Reprise",
         "Your own films and shows, in a beautiful library: pick up where you left off on any screen.",
     ) { PillButton("Get Started", onNext, Modifier.focusRequester(first), primary = true) }
 }
