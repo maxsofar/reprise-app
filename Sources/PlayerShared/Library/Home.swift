@@ -166,7 +166,7 @@ struct HeroBanner: View {
     var forward = true
 
     var body: some View {
-        let slide: CGFloat = forward ? 36 : -36
+        let slide: CGFloat = forward ? 14 : -14
         ZStack(alignment: .bottomLeading) {
             // Only the picture slides and fades; the scrims over it stay put, as if part of the image.
             // The words come in well after it, as on the TV.
@@ -189,11 +189,14 @@ struct HeroBanner: View {
             ZStack {
                 Palette.background
                 ZStack {
+                    // A little larger than its frame, so the slight drift never shows an edge. The new
+                    // picture dissolves in over the old one, which goes only once it has covered it.
                     Artwork(torrent.info.backdropURL)
+                        .scaleEffect(1.06)
                         .id("bg-\(torrent.hash)")
                         .transition(.asymmetric(
                             insertion: .offset(x: slide).combined(with: .opacity),
-                            removal: .offset(x: -slide).combined(with: .opacity)))
+                            removal: .opacity.animation(.linear(duration: 0.05).delay(0.55))))
                 }
                 .clipped()
                 LinearGradient(stops: [
