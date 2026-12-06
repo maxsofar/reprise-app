@@ -14,7 +14,6 @@ struct LibraryView: View {
     @State private var query = ""
     @State private var playing: PlayRequest?
     @State private var showingSettings = false
-    @State private var showingAdd = false
     @State private var showingOpenURL = false
     /// What the file picker is choosing, while it's open.
     @State private var picking = false
@@ -47,7 +46,6 @@ struct LibraryView: View {
         .environment(\.play, PlayAction { playing = $0 })
         .preferredColorScheme(.dark)
         .sheet(isPresented: $showingSettings) { SettingsView().preferredColorScheme(nil) }
-        .sheet(isPresented: $showingAdd) { AddTorrentSheet() }
         .sheet(isPresented: $showingOpenURL) { OpenURLSheet { playing = $0 } }
         // One picker for both: two fileImporters in one view tree don't open.
         .fileImporter(isPresented: $picking, allowedContentTypes: pickMode == .folder ? [.folder] : VideoTypes.all) { result in
@@ -95,8 +93,6 @@ struct LibraryView: View {
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         StatusWarning { showingSettings = true }
                         Menu {
-                            Button { showingAdd = true } label: { Label("Add Torrent", systemImage: "plus") }
-                                .disabled(!model.isConfigured)
                             Button { showingOpenURL = true } label: { Label("Open Stream URL", systemImage: "link") }
                             Button { pick(.file) } label: { Label("Open File…", systemImage: "doc") }
                         } label: {
@@ -125,41 +121,6 @@ struct LibraryView: View {
 }
 
 // MARK: - Sheets
-
-private struct AddTorrentSheet: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
-    @State private var link = ""
-    @State private var adding = false
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                TextField("Magnet link, info hash or .torrent URL", text: $link, axis: .vertical)
-                    .lineLimit(3...6)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                if adding { HStack { ProgressView(); Text("Adding…").foregroundStyle(.secondary) } }
-            }
-            .navigationTitle("Add to TorrServer")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Add") {
-                        adding = true
-                        Task {
-                            await model.add(link: link.trimmingCharacters(in: .whitespacesAndNewlines))
-                            dismiss()
-                        }
-                    }
-                    .disabled(link.trimmingCharacters(in: .whitespaces).isEmpty || adding)
-                }
-            }
-        }
-        .presentationDetents([.medium])
-    }
-}
 
 private struct OpenURLSheet: View {
     @Environment(\.dismiss) private var dismiss

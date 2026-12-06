@@ -12,7 +12,6 @@ struct LibraryView: View {
     @AppStorage("showsSidebar") private var showsSidebar = true
     @State private var path = NavigationPath()
     @State private var query = ""
-    @State private var showingAdd = false
     @State private var showingOpenURL = false
     @State private var showingOpenFile = false
     @State private var sidebarWidth: CGFloat = 0
@@ -51,16 +50,11 @@ struct LibraryView: View {
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 StatusWarning { openSettings() }
-                Button { showingAdd = true } label: { Label("Add Torrent", systemImage: "plus") }
-                    .disabled(!model.isConfigured)
-                Button { Task { await model.refresh() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
-                    .disabled(!model.isConfigured || model.isRefreshing)
             }
         }
         .onChange(of: section) { path = NavigationPath() }
         .environment(\.play, PlayAction { openWindow(id: "player", value: $0) })
         .preferredColorScheme(.dark)
-        .sheet(isPresented: $showingAdd) { AddTorrentSheet() }
         .sheet(isPresented: $showingOpenURL) { OpenURLSheet { openWindow(id: "player", value: $0) } }
         .onReceive(NotificationCenter.default.publisher(for: .showOpenURL)) { _ in showingOpenURL = true }
         .onReceive(NotificationCenter.default.publisher(for: .showOpenFile)) { _ in showingOpenFile = true }
@@ -71,6 +65,10 @@ struct LibraryView: View {
             if case let .success(url) = result { openFiles([url]) }
         }
         .task { await model.refresh() }
+        // New things added from Lampa or TorrServer show up on coming back to the app.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await model.refresh() }
+        }
         .overlay(alignment: .bottom) {
             if let error = model.errorMessage {
                 ErrorBanner(message: error) { model.errorMessage = nil }
@@ -134,38 +132,6 @@ private extension View {
 }
 
 // MARK: - Sheets
-
-private struct AddTorrentSheet: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
-    @State private var link = ""
-    @State private var adding = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Add to TorrServer").font(.headline)
-            TextField("Magnet link, info hash or .torrent URL", text: $link, axis: .vertical)
-                .lineLimit(3...6)
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 460)
-            HStack {
-                if adding { ProgressView().controlSize(.small); Text("Adding…").foregroundStyle(.secondary) }
-                Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Add") {
-                    adding = true
-                    Task {
-                        await model.add(link: link.trimmingCharacters(in: .whitespacesAndNewlines))
-                        dismiss()
-                    }
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(link.trimmingCharacters(in: .whitespaces).isEmpty || adding)
-            }
-        }
-        .padding(20)
-    }
-}
 
 private struct OpenURLSheet: View {
     @Environment(\.dismiss) private var dismiss
