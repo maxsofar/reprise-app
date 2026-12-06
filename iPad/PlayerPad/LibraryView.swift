@@ -11,6 +11,7 @@ struct LibraryView: View {
     @Environment(AppModel.self) private var model
 
     @SceneStorage("section") private var section = LibrarySection.home
+    @AppStorage("onboardingDone") private var onboardingDone = false
     @State private var query = ""
     @State private var playing: PlayRequest?
     @State private var showingSettings = false
@@ -67,8 +68,9 @@ struct LibraryView: View {
         .fullScreenCover(item: $playing) { request in
             PlayerScreen(request: request)
         }
-        .task {
-            if model.isConfigured { await model.refresh() } else { showingSettings = true }
+        .task(id: onboardingDone) {
+            // The first-run tour finds the library itself; without it, Settings is the way in.
+            if model.isConfigured { await model.refresh() } else if onboardingDone { showingSettings = true }
         }
         .overlay(alignment: .bottom) {
             if let error = model.errorMessage {
