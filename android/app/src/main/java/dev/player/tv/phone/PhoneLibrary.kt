@@ -249,7 +249,7 @@ internal fun Poster(torrent: Torrent, modifier: Modifier, onClick: () -> Unit) {
             modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp)),
         )
         Text(
-            torrent.info.title, fontSize = 13.sp, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            torrent.info.title, fontSize = 13.sp, color = Color.White, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 6.dp),
         )
     }

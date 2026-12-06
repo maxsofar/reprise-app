@@ -373,10 +373,10 @@ private fun EpisodeCard(
             Text("EPISODE ${it.episode}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(alpha = 0.6f), modifier = Modifier.padding(top = 8.dp))
         }
         val name = tmdb?.name ?: file.file.name.substringBeforeLast('.')
-        Text(name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis,
+        Text(name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = if (number == null) 8.dp else 2.dp))
-        tmdb?.overview?.takeIf { it.isNotBlank() }?.let {
-            Text(it, fontSize = 12.sp, lineHeight = 16.sp, color = Color.White.copy(alpha = 0.6f), maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+        if (tmdb != null) (tmdb.overview ?: "").let {
+            Text(it, fontSize = 12.sp, lineHeight = 16.sp, color = Color.White.copy(alpha = 0.6f), minLines = 3, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
         }
         val sub = when {
             isUpNext && state !is WatchState.InProgress -> "Up next"
@@ -401,7 +401,7 @@ private fun TrailerCard(video: TmdbVideo, wide: Boolean, onError: (String) -> Un
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color(0x99000000))))
             Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.align(Alignment.BottomStart).padding(10.dp).size(20.dp))
         }
-        Text(video.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
+        Text(video.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
     }
 }
 
