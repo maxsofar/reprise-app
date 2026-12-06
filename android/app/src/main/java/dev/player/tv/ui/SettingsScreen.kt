@@ -50,6 +50,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import dev.player.tv.R
 
 private sealed interface Status {
     data object Idle : Status
@@ -316,10 +319,13 @@ fun SettingsScreen(model: AppModel, nav: NavSlot) {
 
         item { Text("This device: ${model.deviceName}", color = AppColors.secondaryText, modifier = Modifier.padding(top = 12.dp)) }
         item {
-            Text(
-                "This product uses the TMDB API but is not endorsed or certified by TMDB.",
-                style = MaterialTheme.typography.bodySmall, color = AppColors.secondaryText,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Image(painterResource(R.drawable.tmdb_logo), contentDescription = "TMDB", modifier = Modifier.width(120.dp))
+                Text(
+                    "This product uses the TMDB API but is not endorsed or certified by TMDB.",
+                    style = MaterialTheme.typography.bodySmall, color = AppColors.secondaryText,
+                )
+            }
         }
     }
 }

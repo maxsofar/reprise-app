@@ -130,9 +130,7 @@ struct SettingsView: View {
                 }
 
                 Section("About") {
-                    Text("This product uses the TMDB API but is not endorsed or certified by TMDB.")
-                        .foregroundStyle(.secondary)
-                    Link("themoviedb.org", destination: URL(string: "https://www.themoviedb.org")!)
+                    TMDBCredit()
                 }
             }
             .textInputAutocapitalization(.never)
