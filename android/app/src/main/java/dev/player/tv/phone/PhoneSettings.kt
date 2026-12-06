@@ -12,6 +12,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -194,13 +200,39 @@ fun PhoneSettings(model: AppModel, onBack: (() -> Unit)?) {
         else -> false
     }
 
-    Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+    // A tablet, like the iPad: the pages down the left, the chosen one on the right. A phone: one long page.
+    val wide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
+    var page by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
+    fun show(p: Int) = !wide || page == p
+    Row(Modifier.fillMaxSize().safeDrawingPadding()) {
+    if (wide) Column(Modifier.width(280.dp).fillMaxHeight().padding(start = 12.dp, end = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text("Settings", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.padding(start = 12.dp, top = 24.dp, bottom = 16.dp))
+        listOf(
+            Triple("Library", Icons.Rounded.Dns, Color(0xFF3880F2)),
+            Triple("Sync", Icons.Rounded.Cloud, Color(0xFF33AD6B)),
+            Triple("Languages", Icons.Rounded.Language, Color(0xFFF28C33)),
+            Triple("About", Icons.Rounded.Info, Color(0xFF8C80D9)),
+        ).forEachIndexed { i, (name, icon, tint) ->
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (page == i) Color(0xFF2A2A2E) else Color.Transparent)
+                    .clickable { page = i }.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(30.dp).clip(RoundedCornerShape(7.dp)).background(tint), contentAlignment = Alignment.Center) {
+                    Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                }
+                Text(name, fontSize = 17.sp, color = Color.White, modifier = Modifier.padding(start = 12.dp))
+            }
+        }
+    }
+    Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
     Column(Modifier.widthIn(max = 640.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (onBack != null) Box(Modifier.padding(top = 8.dp).size(44.dp).clip(CircleShape).clickable(onClick = onBack), contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
             } else Spacer(Modifier.height(16.dp))
-            Text("Settings", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+            Text(if (wide) listOf("Library", "Sync", "Languages", "About")[page] else "Settings", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
 
+            if (show(0)) {
             Header("TorrServer")
             Group {
                 Field("Address", address, { address = it }, "192.168.1.10:8090", keyboard = KeyboardType.Uri)
@@ -231,6 +263,8 @@ fun PhoneSettings(model: AppModel, onBack: (() -> Unit)?) {
             }
             Finder(model, DiscoveredServer.Kind.Catalog, ::pick)
 
+            }
+            if (show(1)) {
             Header("Progress sync")
             val kinds = listOf(SyncKind.Off to "Off", SyncKind.Server to "Server", SyncKind.Drive to "Drive", SyncKind.Folder to "WebDAV")
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -287,6 +321,8 @@ fun PhoneSettings(model: AppModel, onBack: (() -> Unit)?) {
                 }
             } else if (syncNote != null) Text(syncNote!!.text, fontSize = 14.sp, color = Color(0xFFFF6B6B))
 
+            }
+            if (show(2)) {
             Header("Languages")
             Group {
                 Choice("Titles and descriptions", model.contentLanguage, "Automatic") { model.updateContentLanguage(it) }
@@ -297,6 +333,8 @@ fun PhoneSettings(model: AppModel, onBack: (() -> Unit)?) {
             }
             Footer("Titles and descriptions come from TMDB in the language you choose (Automatic follows this phone). Audio and subtitles are used when a file has a track in that language.")
 
+            }
+            if (show(3)) {
             Header("About")
             Group {
                 InfoRow("This device", model.deviceName)
@@ -304,7 +342,9 @@ fun PhoneSettings(model: AppModel, onBack: (() -> Unit)?) {
                 InfoRow("Version", BuildConfig.VERSION_NAME)
             }
             Footer("Artwork and descriptions come from TMDB; this product uses the TMDB API but is not endorsed or certified by TMDB.")
+            }
             Spacer(Modifier.height(32.dp))
+    }
     }
     }
 }
