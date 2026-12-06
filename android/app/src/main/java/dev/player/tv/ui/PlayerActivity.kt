@@ -13,6 +13,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
@@ -885,7 +886,7 @@ class PlayerActivity : ComponentActivity() {
         mediaInfo = describeMedia(p)
         pendingResume?.let { resume ->
             val from = if (resume.deviceID == model.deviceID) "" else " (watched on ${resume.deviceName})"
-            resumeNotice = "Resumed at ${formatTime(resume.position)}$from  ·  ▼ Info to start from the beginning"
+            resumeNotice = "Resumed at ${formatTime(resume.position)}$from" + if (touchMode) "" else "  ·  ▼ Info to start from the beginning"
             pendingResume = null
         }
         lifecycleScope.launch {
@@ -1212,7 +1213,16 @@ class PlayerActivity : ComponentActivity() {
 
             AnimatedVisibility(resumeNotice != null && !controlsVisible && !upNext, enter = fadeIn(), exit = fadeOut(),
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 56.dp)) {
-                Panel { Text(resumeNotice ?: "", style = MaterialTheme.typography.bodyLarge, color = Color.White) }
+                Panel {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(resumeNotice ?: "", style = MaterialTheme.typography.bodyLarge, color = Color.White)
+                        if (touchMode) Text(
+                            "Start over", fontWeight = FontWeight.Bold, color = Color.White,
+                            modifier = Modifier.padding(start = 16.dp).clip(RoundedCornerShape(50)).background(Color(0x33FFFFFF))
+                                .clickable { startOver() }.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                    }
+                }
             }
 
             val src = torrentSource
@@ -1242,14 +1252,27 @@ class PlayerActivity : ComponentActivity() {
                         onGoToShow = if (info != null) ({ finish() }) else null,
                     )
                 }
-                Popup.Subtitles -> ChoicePopup("Subtitles", null, trackChoices(C.TRACK_TYPE_TEXT)) { closeChoice() }
-                Popup.Audio -> ChoicePopup("Audio", player?.audioFormat?.let(::audioName), trackChoices(C.TRACK_TYPE_AUDIO)) { closeChoice() }
-                Popup.Speed -> ChoicePopup("Speed", null, speedChoices()) { closeChoice() }
+                Popup.Subtitles -> if (touchMode) TouchChoiceSheet("Subtitles", null, trackChoices(C.TRACK_TYPE_TEXT)) { closeChoice() } else ChoicePopup("Subtitles", null, trackChoices(C.TRACK_TYPE_TEXT)) { closeChoice() }
+                Popup.Audio -> if (touchMode) TouchChoiceSheet("Audio", player?.audioFormat?.let(::audioName), trackChoices(C.TRACK_TYPE_AUDIO)) { closeChoice() } else ChoicePopup("Audio", player?.audioFormat?.let(::audioName), trackChoices(C.TRACK_TYPE_AUDIO)) { closeChoice() }
+                Popup.Speed -> if (touchMode) TouchChoiceSheet("Speed", null, speedChoices()) { closeChoice() } else ChoicePopup("Speed", null, speedChoices()) { closeChoice() }
                 Popup.Episodes, null -> {}
             }
 
             when (val ph = phase) {
-                Phase.Connecting -> Panel(Modifier.align(Alignment.Center)) {
+                Phase.Connecting -> if (touchMode) Column(
+                    Modifier.align(Alignment.Center).widthIn(max = 420.dp).padding(24.dp)
+                        .background(Color(0xE61C1F26), RoundedCornerShape(24.dp)).padding(horizontal = 28.dp, vertical = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Spinner(Modifier.size(40.dp))
+                    Text("Opening stream…", style = MaterialTheme.typography.titleLarge, color = Color.White, modifier = Modifier.padding(top = 8.dp))
+                    Text(request.fileName, color = AppColors.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp)
+                    serverStatus?.takeIf { it.isNotEmpty() }?.let { Text(it, color = AppColors.secondaryText, fontSize = 13.sp, textAlign = TextAlign.Center) }
+                    Box(
+                        Modifier.padding(top = 12.dp).clip(RoundedCornerShape(50)).background(Color(0x33FFFFFF))
+                            .clickable { if (!handleBack()) finish() }.padding(horizontal = 28.dp, vertical = 10.dp),
+                    ) { Text("Cancel", color = Color.White, fontWeight = FontWeight.SemiBold) }
+                } else Panel(Modifier.align(Alignment.Center)) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Opening stream…", style = MaterialTheme.typography.titleLarge, color = Color.White)
                         Text(request.fileName, color = AppColors.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
