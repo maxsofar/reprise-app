@@ -33,6 +33,10 @@ struct PlayerMacApp: App {
         }
         .commands {
             SidebarCommands()
+            CommandGroup(after: .sidebar) {
+                Button("Refresh Library") { Task { await AppModel.shared.refresh() } }
+                    .keyboardShortcut("r", modifiers: [.command])
+            }
             CommandGroup(after: .newItem) {
                 OpenFileCommand()
                 OpenURLCommand()
