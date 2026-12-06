@@ -94,6 +94,10 @@ fun PhoneSettings(model: AppModel, onBack: () -> Unit) {
     var serverNote by remember { mutableStateOf<Note?>(null) }
     var connecting by remember { mutableStateOf(false) }
 
+    var catalogAddress by remember { mutableStateOf(model.catalogAddress) }
+    var catalogNote by remember { mutableStateOf<Note?>(null) }
+    var catalogBusy by remember { mutableStateOf(false) }
+
     var kind by remember { mutableStateOf(model.syncKind) }
     var syncAddress by remember { mutableStateOf(model.syncAddress) }
     var syncToken by remember { mutableStateOf("") }
@@ -119,6 +123,21 @@ fun PhoneSettings(model: AppModel, onBack: () -> Unit) {
                 Note(e.message ?: e.javaClass.simpleName, bad = true)
             }
             connecting = false
+        }
+    }
+
+    fun saveCatalog(value: String = catalogAddress) {
+        catalogBusy = true
+        catalogNote = null
+        scope.launch {
+            catalogNote = try {
+                model.updateCatalog(value)
+                Note(if (value.isBlank()) "Off" else "Connected")
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Note(e.message ?: e.javaClass.simpleName, bad = true)
+            }
+            catalogBusy = false
         }
     }
 
@@ -162,6 +181,7 @@ fun PhoneSettings(model: AppModel, onBack: () -> Unit) {
         when (server.kind) {
             DiscoveredServer.Kind.TorrServer -> { address = server.address; connect(server.address) }
             DiscoveredServer.Kind.Sync -> { kind = SyncKind.Server; syncAddress = server.address; saveSync() }
+            DiscoveredServer.Kind.Catalog -> { catalogAddress = server.address; saveCatalog(server.address) }
             else -> {}
         }
     }
@@ -196,6 +216,20 @@ fun PhoneSettings(model: AppModel, onBack: () -> Unit) {
                 shown?.let { Text(it.text, fontSize = 14.sp, color = if (it.bad) Color(0xFFFF6B6B) else Color(0xFF5BD68A), modifier = Modifier.padding(start = 12.dp).weight(1f), maxLines = 3) }
             }
             Finder(model, DiscoveredServer.Kind.TorrServer, ::pick)
+
+            Header("Online catalog")
+            Group {
+                Field("Lampac address", catalogAddress, { catalogAddress = it }, "192.168.1.10:9118", keyboard = KeyboardType.Uri)
+            }
+            Footer("Optional. With a Lampac server you can watch titles that aren't in your library and add them to it. Port 9118 is assumed when none is given. Leave empty to turn it off.")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val changed = catalogAddress != model.catalogAddress
+                Action(if (catalogBusy) "Checking…" else "Save", prominent = changed, enabled = !catalogBusy && changed) { saveCatalog() }
+                val shown = catalogNote ?: if (model.catalogClient != null) Note("Connected") else Note("Off")
+                Text(shown.text, fontSize = 14.sp, color = if (shown.bad) Color(0xFFFF6B6B) else if (model.catalogClient != null) Color(0xFF5BD68A) else Dim,
+                    modifier = Modifier.padding(start = 12.dp).weight(1f), maxLines = 3)
+            }
+            Finder(model, DiscoveredServer.Kind.Catalog, ::pick)
 
             Header("Progress sync")
             val kinds = listOf(SyncKind.Off to "Off", SyncKind.Server to "Server", SyncKind.Drive to "Drive", SyncKind.Folder to "WebDAV")
