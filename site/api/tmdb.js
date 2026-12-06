@@ -1,4 +1,4 @@
-// A thin proxy to TMDB that adds this project's API key, so people using the Player apps
+// A thin proxy to TMDB that adds this project's API key, so people using the Reprise apps
 // don't need one. Only the three read-only calls the apps make are passed through.
 const ALLOWED = [
   /^(movie|tv)\/\d+$/, // a title's details
