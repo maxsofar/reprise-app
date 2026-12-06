@@ -44,7 +44,7 @@ class PhoneActivity : ComponentActivity() {
                         when {
                             !model.isConfigured -> PhoneSetup(model)
                             settings -> PhoneSettings(model, onBack = { settings = false })
-                            open != null -> PhoneTitle(model, open!!, onBack = { open = null }, onPlay = ::play)
+                            open != null -> PhoneTitle(model, open!!, onBack = { open = null }, onPlay = ::play, onOpen = { open = it })
                             else -> PhoneLibrary(model, onPlay = ::play, onOpen = { open = it }, onSettings = { settings = true })
                         }
                     }
