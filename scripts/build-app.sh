@@ -71,5 +71,9 @@ if [ -n "$GID" ]; then
     /usr/libexec/PlistBuddy -c "Add :GoogleClientID string $GID" -c "Add :GoogleClientSecret string $GSECRET" "$APP/Contents/Info.plist"
 fi
 
-codesign --force --sign - "$APP" >/dev/null
+# Signed with a developer certificate when there is one (or $SIGN_IDENTITY), so the Keychain keeps
+# trusting the app from build to build; an ad-hoc signature changes every build, and the Keychain
+# asks for access again each time.
+IDENTITY="${SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(Apple Development:[^"]*\)".*/\1/p' | head -1)}"
+codesign --force --sign "${IDENTITY:--}" "$APP" >/dev/null
 echo "Built $APP"

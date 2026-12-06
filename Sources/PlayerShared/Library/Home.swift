@@ -48,18 +48,15 @@ struct HeroCarousel: View {
     @State private var index = 0
     @State private var hovering = false
     @State private var tick = 0
+    /// Which way the last step went, so the picture slides in from that side.
+    @State private var forward = true
 
     var body: some View {
         let list = model.carousel
         if !list.isEmpty {
             let i = min(index, list.count - 1)
             let current = list[i]
-            ZStack {
-                HeroBanner(torrent: current)
-                    .id(current.hash)
-                    .transition(.opacity)
-            }
-            .animation(.easeInOut(duration: 0.5), value: current.hash)
+            HeroBanner(torrent: current, forward: forward)
             .overlay(alignment: .leading) {
                 if hovering && list.count > 1 { ShelfArrow(systemImage: "chevron.left") { step(-1, of: list.count) }.padding(.leading, 12) }
             }
@@ -72,7 +69,7 @@ struct HeroCarousel: View {
                         ForEach(list.indices, id: \.self) { n in
                             Circle().fill(.white.opacity(n == i ? 1 : 0.4)).frame(width: 6, height: 6)
                                 .contentShape(Rectangle().inset(by: -6))
-                                .onTapGesture { index = n; tick += 1 }
+                                .onTapGesture { move(to: n) }
                         }
                     }
                     .padding(.bottom, 8)
@@ -99,8 +96,15 @@ struct HeroCarousel: View {
 
     private func step(_ direction: Int, of count: Int) {
         guard count > 1 else { return }
-        index = (min(index, count - 1) + direction + count) % count
+        move(to: (min(index, count - 1) + direction + count) % count, forward: direction > 0)
+    }
+
+    /// The direction is set first and the title a moment later, so the picture leaving is told
+    /// the way to go as well as the one arriving.
+    private func move(to target: Int, forward ahead: Bool? = nil) {
+        forward = ahead ?? (target > index)
         tick += 1
+        Task { @MainActor in index = target }
     }
 }
 
@@ -159,15 +163,34 @@ struct HeroBanner: View {
     @Environment(AppModel.self) private var model
     @Environment(\.play) private var play
     let torrent: Torrent
+    var forward = true
 
     var body: some View {
-        let info = torrent.info
-        let action = model.mainAction(for: torrent)
-        let watching = model.upNext(for: torrent) != nil
+        let slide: CGFloat = forward ? 36 : -36
         ZStack(alignment: .bottomLeading) {
+            // The picture slides a little and fades; the words come in after it, as on the TV.
+            backdrop
+                .id("bg-\(torrent.hash)")
+                .transition(.asymmetric(
+                    insertion: .offset(x: slide).combined(with: .opacity),
+                    removal: .offset(x: -slide).combined(with: .opacity)))
+            details
+                .id("info-\(torrent.hash)")
+                .transition(.asymmetric(
+                    insertion: .opacity.combined(with: .offset(y: 8)).animation(.easeOut(duration: 0.45).delay(0.4)),
+                    removal: .opacity.animation(.easeOut(duration: 0.15))))
+        }
+        .animation(.easeInOut(duration: 0.55), value: torrent.hash)
+        .containerRelativeFrame(.vertical) { height, _ in min(max(height * 0.68, 380), 620) }
+        .clipped()
+        .environment(\.colorScheme, .dark)
+    }
+
+    private var backdrop: some View {
+        ZStack {
             // Fade into the page at the bottom; on the Mac it carries on under the sidebar.
             ZStack {
-                Artwork(info.backdropURL)
+                Artwork(torrent.info.backdropURL)
                 LinearGradient(stops: [
                     .init(color: .clear, location: 0.3),
                     .init(color: Palette.background.opacity(0.75), location: 0.78),
@@ -176,42 +199,46 @@ struct HeroBanner: View {
             }
             .extendsUnderSidebar()
             LinearGradient(colors: [Palette.background.opacity(0.8), .clear], startPoint: .leading, endPoint: .init(x: 0.65, y: 0.5))
-
-            VStack(alignment: .leading, spacing: 12) {
-                Text(watching ? "CONTINUE WATCHING" : "NEW IN YOUR LIBRARY")
-                    .font(.caption.weight(.semibold)).tracking(1.5)
-                    .foregroundStyle(.white.opacity(0.7))
-                Text(info.title)
-                    .font(.system(size: 46, weight: .bold))
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.6)
-                MetaLine(info: info, badges: torrent.qualityBadges)
-                if let overview = info.overview {
-                    Text(overview)
-                        .font(.callout)
-                        .foregroundStyle(.white.opacity(0.75))
-                        .lineLimit(3)
-                        .frame(maxWidth: 560, alignment: .leading)
-                }
-                HStack(spacing: 12) {
-                    if let action {
-                        Button { play(action.request) } label: {
-                            Label(action.detail.map { "\(action.title) \($0)" } ?? action.title, systemImage: action.systemImage)
-                        }
-                        .buttonStyle(PrimaryButtonStyle())
-                    }
-                    NavigationLink(value: TitleRoute(hash: torrent.hash)) {
-                        Label(action == nil ? "Open" : "Details", systemImage: "info.circle")
-                    }
-                    .buttonStyle(SecondaryButtonStyle())
-                }
-                .padding(.top, 6)
-            }
-            .padding(.horizontal, Layout.gutter)
-            .padding(.bottom, 28)
         }
-        .containerRelativeFrame(.vertical) { height, _ in min(max(height * 0.68, 380), 620) }
-        .environment(\.colorScheme, .dark)
+    }
+
+    private var details: some View {
+        let info = torrent.info
+        let action = model.mainAction(for: torrent)
+        let watching = model.upNext(for: torrent) != nil
+        return VStack(alignment: .leading, spacing: 12) {
+            Text(watching ? "CONTINUE WATCHING" : "NEW IN YOUR LIBRARY")
+                .font(.caption.weight(.semibold)).tracking(1.5)
+                .foregroundStyle(.white.opacity(0.7))
+            Text(info.title)
+                .font(.system(size: 46, weight: .bold))
+                .lineLimit(2)
+                .minimumScaleFactor(0.6)
+            MetaLine(info: info, badges: torrent.qualityBadges)
+            if let overview = info.overview {
+                Text(overview)
+                    .font(.callout)
+                    .foregroundStyle(.white.opacity(0.75))
+                    .lineLimit(3)
+                    .frame(maxWidth: 560, alignment: .leading)
+            }
+            HStack(spacing: 12) {
+                if let action {
+                    Button { play(action.request) } label: {
+                        Label(action.detail.map { "\(action.title) \($0)" } ?? action.title, systemImage: action.systemImage)
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
+                }
+                NavigationLink(value: TitleRoute(hash: torrent.hash)) {
+                    Label(action == nil ? "Open" : "Details", systemImage: "info.circle")
+                }
+                .buttonStyle(SecondaryButtonStyle())
+            }
+            .padding(.top, 6)
+        }
+        .padding(.horizontal, Layout.gutter)
+        .padding(.bottom, 28)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
     }
 }
 
