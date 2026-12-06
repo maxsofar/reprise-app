@@ -17,6 +17,35 @@ unchanged. New setups get a `Reprise Sync` folder.
 One repository holds all the apps because they share a sync protocol, record format and design; a change
 to one usually touches the others, and one history keeps them in step.
 
+## Screenshots
+
+Every screenshot is taken against a demo library of freely licensed films (Blender Foundation shorts, public-domain classics)
+served by `scripts/demo-library.sh`; the artwork and descriptions come from TMDB.
+
+**Android phone**
+
+<p>
+<img src="docs/screenshots/phone-home.jpg" width="19%" alt="Home">
+<img src="docs/screenshots/phone-title.jpg" width="19%" alt="Title page">
+<img src="docs/screenshots/phone-movies.jpg" width="19%" alt="Movies">
+<img src="docs/screenshots/phone-shows.jpg" width="19%" alt="Shows">
+<img src="docs/screenshots/phone-search.jpg" width="19%" alt="Search">
+</p>
+
+**Android tablet**
+
+<p>
+<img src="docs/screenshots/tablet-home.jpg" width="49%" alt="Home">
+<img src="docs/screenshots/tablet-settings.jpg" width="49%" alt="Settings">
+</p>
+
+**Google TV**
+
+<img src="docs/screenshots/tv-home.jpg" width="60%" alt="Home on Google TV">
+
+To make your own: run `scripts/demo-library.sh` (needs `ffmpeg`; it builds tiny placeholder clips and serves them like a TorrServer,
+with TMDB artwork), then point an app at the address it prints (`10.0.2.2:8090` from the Android emulator).
+
 ## Layout
 
 | Path | What it is |

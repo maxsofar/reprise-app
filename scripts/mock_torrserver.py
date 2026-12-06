@@ -12,6 +12,8 @@ import json
 import os
 import re
 import time
+import urllib.parse
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -35,6 +37,36 @@ def scan(media_dir):
             "active_peers": 7, "total_peers": 20, "connected_seeders": 3, "file_stats": files,
         }
     return torrents
+
+
+TMDB_PROXY = "https://player-site-delta.vercel.app/api/tmdb"  # the apps' own proxy: no key needed
+
+
+def tmdb(path, **query):
+    url = TMDB_PROXY + "?" + urllib.parse.urlencode({"path": path, **query})
+    with urllib.request.urlopen(url, timeout=20) as r:
+        return json.load(r)
+
+
+def add_tmdb_info(torrents):
+    """Gives each "Title (Year)" folder what Lampa would have stored with it: TMDB's record and the poster."""
+    for t in torrents.values():
+        m = re.match(r"(.+?)\s*\((\d{4})\)", t["title"])
+        if not m:
+            continue
+        name, year = m.group(1), m.group(2)
+        try:
+            hits = [h for h in tmdb("search/multi", query=name, language="en-US")["results"] if h.get("media_type") in ("movie", "tv")]
+            hit = next((h for h in hits if (h.get("release_date") or h.get("first_air_date") or "")[:4] == year), hits[0] if hits else None)
+            if not hit:
+                print(f"[mock] no TMDB match for {t['title']}")
+                continue
+            detail = tmdb(f"{hit['media_type']}/{hit['id']}", language="en-US")
+            t["data"] = json.dumps({"movie": detail})
+            if detail.get("poster_path"):
+                t["poster"] = "https://image.tmdb.org/t/p/w342" + detail["poster_path"]
+        except Exception as e:  # offline: the titles just stay plain
+            print(f"[mock] TMDB lookup failed for {t['title']}: {e}")
 
 
 def public(t):
@@ -148,8 +180,11 @@ def main():
     ap.add_argument("--media", required=True)
     ap.add_argument("--port", type=int, default=8090)
     ap.add_argument("--delay", type=float, default=0.0, help="seconds to wait before each stream response")
+    ap.add_argument("--tmdb", action="store_true", help='look each "Title (Year)" folder up on TMDB, so the apps show artwork and descriptions')
     args = ap.parse_args()
     Handler.torrents = scan(args.media)
+    if args.tmdb:
+        add_tmdb_info(Handler.torrents)
     Handler.delay = args.delay
     print(f"[mock] serving {len(Handler.torrents)} torrents on :{args.port}")
     ThreadingHTTPServer(("127.0.0.1", args.port), Handler).serve_forever()
