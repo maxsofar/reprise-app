@@ -30,6 +30,7 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationRail
@@ -87,6 +88,7 @@ private enum class Tab(val label: String, val icon: ImageVector) {
     Home("Home", Icons.Rounded.Home),
     Shows("Shows", Icons.Rounded.Tv),
     Movies("Movies", Icons.Rounded.Movie),
+    Files("Files", Icons.Rounded.Folder),
     Search("Search", Icons.Rounded.Search),
 }
 
@@ -107,6 +109,7 @@ fun PhoneShell(model: AppModel, onPlay: (PlayRequest) -> Unit, onOpen: (String) 
             Tab.Home -> PhoneLibrary(model, onPlay, onOpen, onSettings)
             Tab.Shows -> Browse(model, shows = true, onOpen, onSettings)
             Tab.Movies -> Browse(model, shows = false, onOpen, onSettings)
+            Tab.Files -> PhoneFiles(model, onPlay)
             Tab.Search -> PhoneSearch(model, onOpen)
         }
     }

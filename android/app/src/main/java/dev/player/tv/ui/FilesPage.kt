@@ -75,7 +75,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 /** Where Files is browsing: one of the TV's volumes, or a network share. */
-private sealed interface Place {
+internal sealed interface Place {
     val name: String
 
     data class Local(val volume: LocalVolume) : Place {
@@ -281,7 +281,7 @@ fun FilesPage(model: AppModel, active: Boolean, nav: NavSlot, onPlay: (PlayReque
 }
 
 /** What's in [path] at [place]: its folders and videos. */
-private fun list(model: AppModel, place: Place, path: String): List<FileEntry> = when (place) {
+internal fun list(model: AppModel, place: Place, path: String): List<FileEntry> = when (place) {
     is Place.Local -> model.localVideos.list(place.volume.id, path)
     is Place.Share -> SmbPool.list(place.server, path)
 }
@@ -300,7 +300,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.forgetRow(place: Plac
 }
 
 /** "1.4 GB · 23 min left", "1.4 GB · Watched". */
-private fun fileDetail(model: AppModel, e: FileEntry): String {
+internal fun fileDetail(model: AppModel, e: FileEntry): String {
     val size = e.size.takeIf { it > 0 }?.let(::formatBytes)
     val record = model.progressRecords.firstOrNull { it.key == "url:${e.url}" && !it.deleted }
     val state = when {
@@ -313,7 +313,7 @@ private fun fileDetail(model: AppModel, e: FileEntry): String {
 }
 
 /** What went wrong reaching a server, in words (and in the log, in full). */
-private fun smbProblem(e: Exception): String {
+internal fun smbProblem(e: Exception): String {
     android.util.Log.w("Files", "SMB failed", e)
     val status = generateSequence<Throwable>(e) { it.cause }.filterIsInstance<com.hierynomus.mssmb2.SMBApiException>().firstOrNull()?.status
     val text = generateSequence<Throwable>(e) { it.cause }.mapNotNull { it.message }.joinToString(" ")
@@ -387,7 +387,7 @@ private fun Note(text: String) {
 }
 
 /** Whether a folder's name already says the title TMDB matched ("The White Lotus" for "The.White.Lotus.S02…"). */
-private fun sameName(title: String, name: String): Boolean {
+internal fun sameName(title: String, name: String): Boolean {
     fun norm(s: String) = s.lowercase().filter(Char::isLetterOrDigit)
     return norm(name).startsWith(norm(title))
 }
