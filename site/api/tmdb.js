@@ -12,6 +12,7 @@ module.exports = async (req, res) => {
   if (!ALLOWED.some((re) => re.test(path))) return res.status(404).json({ error: 'Not found' });
   if (!process.env.TMDB_TOKEN) return res.status(503).json({ error: 'Not configured' });
 
+  console.log(`tmdb ${path}`); // the path only, to see the proxy is used
   const url = new URL(`https://api.themoviedb.org/3/${path}`);
   for (const [key, value] of Object.entries(req.query)) {
     if (key !== 'path') url.searchParams.set(key, [].concat(value)[0]);

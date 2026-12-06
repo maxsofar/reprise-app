@@ -10,7 +10,8 @@ plugins {
 val localProps = Properties().apply {
     rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
 }
-val tmdbToken: String = localProps.getProperty("tmdb.token", "")
+// -Ptmdb.token= (empty) makes a build with no token, as a release should be: it asks the proxy.
+val tmdbToken: String = (project.findProperty("tmdb.token") as String?) ?: localProps.getProperty("tmdb.token", "")
 // Google Drive sync needs an OAuth client of the "TVs and Limited Input devices" kind from Google
 // Cloud (see sync-server/README.md): google.clientId=…apps.googleusercontent.com and
 // google.clientSecret=…  Without them the Google Drive choice says it isn't available.
