@@ -40,6 +40,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -105,7 +106,7 @@ fun TvTextField(
     LaunchedEffect(editing) { if (editing) runCatching { field.requestFocus() } }
 
     Column {
-        Text(label, style = MaterialTheme.typography.labelLarge, color = AppColors.secondaryText)
+        Text(label, fontSize = 16.sp, color = AppColors.secondaryText)
         Box(
             modifier
                 .padding(top = 6.dp)
@@ -126,13 +127,13 @@ fun TvTextField(
                     true
                 }
                 .focusable()
-                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .padding(horizontal = 18.dp, vertical = 15.dp)
         ) {
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
                 singleLine = true,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = Color.White),
+                textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 20.sp, color = Color.White),
                 cursorBrush = SolidColor(AppColors.accent),
                 visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
                 keyboardOptions = KeyboardOptions(
@@ -152,7 +153,7 @@ fun TvTextField(
                     .onFocusChanged { if (!it.isFocused && editing) editing = false },
                 decorationBox = { inner ->
                     Box {
-                        if (value.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = Color(0x66FFFFFF))
+                        if (value.isEmpty()) Text(placeholder, fontSize = 20.sp, color = Color(0x66FFFFFF))
                         inner()
                     }
                 },

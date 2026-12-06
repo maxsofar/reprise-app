@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -53,6 +55,24 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.Image
 import androidx.compose.ui.res.painterResource
 import dev.player.tv.R
+import dev.player.tv.BuildConfig
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.ExperimentalAnimationApi
+import androidx.compose.animation.AnimatedContent
+import androidx.activity.compose.BackHandler
 
 private sealed interface Status {
     data object Idle : Status
@@ -63,9 +83,29 @@ private sealed interface Status {
     data class Note(val text: String) : Status
 }
 
-@OptIn(ExperimentalTvMaterial3Api::class)
+/** Where Settings is: the list, or one page of it. */
+private sealed interface Route {
+    data object Home : Route
+    data object Server : Route
+    data object Sync : Route
+    data class SyncSetup(val kind: SyncKind) : Route
+    data object Catalog : Route
+    data object Languages : Route
+    data object Audio : Route
+    data object Subtitles : Route
+    data object About : Route
+
+    /** What Back goes to. */
+    val parent: Route get() = when (this) {
+        is SyncSetup -> Sync
+        Audio, Subtitles -> Languages
+        else -> Home
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class, ExperimentalAnimationApi::class)
 @Composable
-fun SettingsScreen(model: AppModel, nav: NavSlot) {
+fun SettingsScreen(model: AppModel, nav: NavSlot, active: Boolean = true) {
     val scope = rememberCoroutineScope()
     var address by remember { mutableStateOf(model.serverAddress) }
     var username by remember { mutableStateOf(model.username) }
@@ -76,8 +116,6 @@ fun SettingsScreen(model: AppModel, nav: NavSlot) {
     var syncAddress by remember { mutableStateOf(model.syncAddress) }
     var syncToken by remember { mutableStateOf("") }
     var syncStatus by remember { mutableStateOf<Status>(Status.Idle) }
-    // The kind whose settings are showing; it's in use once saved.
-    var syncKind by remember { mutableStateOf(model.syncKind) }
     var folderUrl by remember { mutableStateOf(model.folderUrl) }
     var folderUser by remember { mutableStateOf(model.folderUser) }
     var folderPassword by remember { mutableStateOf("") }
@@ -88,7 +126,16 @@ fun SettingsScreen(model: AppModel, nav: NavSlot) {
     var driveMoved by remember { mutableStateOf(false) }
     var catalogAddress by remember { mutableStateOf(model.catalogAddress) }
     var catalogStatus by remember { mutableStateOf<Status>(Status.Idle) }
-    val firstFocus = remember { FocusRequester() }
+
+    var route by remember { mutableStateOf<Route>(Route.Home) }
+    // The list row to come back to, so Back lands where you left.
+    var lastHome by remember { mutableStateOf<Route>(Route.Server) }
+
+    fun go(to: Route) {
+        if (route == Route.Home) lastHome = to
+        syncStatus = Status.Idle
+        route = to
+    }
 
     fun connect() {
         serverStatus = Status.Working
@@ -157,13 +204,6 @@ fun SettingsScreen(model: AppModel, nav: NavSlot) {
         if (driveMoved) runCatching { driveFocus.requestFocus() }
     }
 
-    fun chooseSync(kind: SyncKind) {
-        if (driveJob != null) cancelDriveSignIn()
-        syncKind = kind
-        syncStatus = Status.Idle
-        if (kind == SyncKind.Off) scope.launch { model.turnSyncOff() }
-    }
-
     fun saveCatalog() {
         catalogStatus = Status.Working
         scope.launch {
@@ -179,7 +219,7 @@ fun SettingsScreen(model: AppModel, nav: NavSlot) {
     fun pick(server: DiscoveredServer) {
         when (server.kind) {
             DiscoveredServer.Kind.TorrServer -> { address = server.address; connect() }
-            DiscoveredServer.Kind.Sync -> { syncKind = SyncKind.Server; syncAddress = server.address; saveSync() }
+            DiscoveredServer.Kind.Sync -> { syncAddress = server.address; saveSync() }
             DiscoveredServer.Kind.Catalog -> { catalogAddress = server.address; saveCatalog() }
         }
     }
@@ -196,135 +236,284 @@ fun SettingsScreen(model: AppModel, nav: NavSlot) {
     }
 
     LaunchedEffect(Unit) {
-        runCatching { firstFocus.requestFocus() }
         // Nothing set up yet: look for the servers right away.
         if ((model.serverAddress.isEmpty() || model.syncAddress.isEmpty() || model.catalogAddress.isEmpty()) && !model.hasScanned) findServers()
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 40.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        item {
-            Column {
-                nav(Modifier.padding(top = 24.dp).offset(x = 34.dp - Gutter))
-                Text("Settings", fontSize = 34.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 18.dp))
+    // Back goes up a page; while signing in to Google it first cancels that.
+    BackHandler(enabled = active && route != Route.Home) {
+        if (driveJob != null) cancelDriveSignIn() else route = route.parent
+    }
+
+    val serverArt = RowArt(
+        Tint.blue, "Your TorrServer: where the library's files come from.", icon = Icons.AutoMirrored.Filled.List,
+        status = when {
+            model.serverVersion != null -> "Connected · ${model.serverVersion}"
+            model.serverAddress.isEmpty() -> "Not set up"
+            else -> model.serverAddress
+        },
+        good = model.serverVersion != null,
+    )
+    val catalogArt = RowArt(Tint.purple, "Find and watch titles online, through your Lampac.", icon = Icons.Filled.Search,
+        status = catalogOn(model), good = model.catalogClient != null)
+    val syncArt = RowArt(
+        Tint.green, "Share where you stopped with your other devices.", icon = Icons.Filled.Refresh,
+        status = when {
+            !model.syncOn -> "Off"
+            model.syncKind == SyncKind.Drive && model.driveEmail.isNotEmpty() -> "${model.driveEmail} · ${model.syncState.description}"
+            else -> "${syncLabel(model.syncKind)} · ${model.syncState.description}"
+        },
+        good = model.syncOn,
+    )
+    val languagesArt = RowArt(Tint.orange, "Which audio and subtitle tracks to pick when a file has them.", glyph = "Aa",
+        status = "Audio ${model.audioLanguage?.let(Languages::name) ?: "automatic"} · Subtitles ${model.subtitleLanguage?.let(Languages::name) ?: "off"}")
+    val audioArt = RowArt(Tint.orange, "Automatic plays the TV's language when the file has it, otherwise the file's default.", icon = Icons.Filled.PlayArrow)
+    val subtitleArt = RowArt(Tint.teal, "Shown when a file has subtitles in that language.", glyph = "CC")
+    val aboutArt = RowArt(Tint.gray, "This TV and the app's version.", icon = Icons.Filled.Info, status = "Version ${BuildConfig.VERSION_NAME}")
+
+    AnimatedContent(
+        targetState = route,
+        transitionSpec = {
+            (fadeIn(tween(240, delayMillis = 60)) + slideInHorizontally(tween(280)) { it / 24 }) togetherWith fadeOut(tween(120))
+        },
+        label = "settings",
+    ) { page ->
+        // One focus target per page: the first thing on it.
+        val first = remember { FocusRequester() }
+        // Again once the menu has closed, which hands focus to the page's first thing, the pill.
+        LaunchedEffect(active) {
+            if (active) {
+                withFrameNanos { }
+                withFrameNanos { }
+                runCatching { first.requestFocus() }
             }
         }
+        val firstRow = Modifier.focusRequester(first)
+        fun rowFocus(of: Route) = if (page == Route.Home && of == lastHome) firstRow else Modifier
 
-        item { Text("TorrServer", style = MaterialTheme.typography.titleLarge) }
-        item {
-            Column(Modifier.widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                TvTextField(address, { address = it }, "Address", "192.168.1.10:8090",
-                    Modifier.focusRequester(firstFocus), keyboardType = KeyboardType.Ascii)
-                TvTextField(username, { username = it }, "Username (optional)", "only if the server uses --httpauth")
-                TvTextField(password, { password = it }, "Password (optional)",
-                    if (model.username.isNotEmpty()) "unchanged" else "", password = true)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Button(
-                        enabled = address.isNotBlank() && serverStatus != Status.Working,
-                        onClick = ::connect,
-                    ) { Text("Connect") }
-                    Spacer(Modifier.width(20.dp))
-                    StatusText(serverStatus)
-                }
-                FinderRow(model, DiscoveredServer.Kind.TorrServer, address, { scope.launch { findServers() } }, ::pick)
-                Text("Port 8090 is assumed when none is given.", color = AppColors.secondaryText,
-                    style = MaterialTheme.typography.bodySmall)
-            }
-        }
-
-        item { Text("Progress sync", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 12.dp)) }
-        item {
-            Column(Modifier.widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FilterChip(selected = syncKind == SyncKind.Off, onClick = { chooseSync(SyncKind.Off) }) { Text("Off") }
-                    FilterChip(selected = syncKind == SyncKind.Server, onClick = { chooseSync(SyncKind.Server) }) { Text("Sync server") }
-                    FilterChip(selected = syncKind == SyncKind.Drive, onClick = { chooseSync(SyncKind.Drive) }) { Text("Google Drive") }
-                    FilterChip(selected = syncKind == SyncKind.Folder, onClick = { chooseSync(SyncKind.Folder) }) { Text("WebDAV folder") }
-                }
-                when (syncKind) {
-                    SyncKind.Off -> Text(
-                        "Progress stays on this TV. To share it with your other devices, choose Google Drive, a sync server, or a folder in your cloud storage.",
-                        color = AppColors.secondaryText, style = MaterialTheme.typography.bodySmall,
+        when (page) {
+            Route.Home -> SettingsPage("Settings", nav, RowArt(Tint.gray, "Set up where your library comes from and how this TV behaves.", icon = Icons.Filled.Settings)) {
+                column {
+                    SettingsRow(
+                        "Library server", onClick = { go(Route.Server) }, modifier = rowFocus(Route.Server), art = serverArt,
+                        value = when {
+                            model.serverVersion != null -> "Connected"
+                            model.serverAddress.isEmpty() -> "Not set up"
+                            else -> model.serverAddress.removeSuffix(":8090")
+                        },
+                        tone = if (model.serverVersion != null) Tone.Ok else Tone.Plain,
                     )
-                    SyncKind.Server -> {
-                        TvTextField(syncAddress, { syncAddress = it }, "Address", "192.168.1.10:8095", keyboardType = KeyboardType.Ascii)
-                        TvTextField(syncToken, { syncToken = it }, "Access token (optional)", "unchanged if left empty", password = true)
-                        SyncButtons(model, syncKind, syncStatus, ::saveSync, scope)
-                        FinderRow(model, DiscoveredServer.Kind.Sync, syncAddress, { scope.launch { findServers() } }, ::pick)
-                        Text(
-                            "The player-sync service from this project's sync-server folder. Port 8095 is assumed when none is given.",
-                            color = AppColors.secondaryText, style = MaterialTheme.typography.bodySmall,
+                    SettingsRow(
+                        "Online catalog", onClick = { go(Route.Catalog) }, modifier = rowFocus(Route.Catalog), art = catalogArt,
+                        value = catalogOn(model),
+                    )
+                }
+                gap()
+                column {
+                    SettingsRow(
+                        "Progress sync", onClick = { go(Route.Sync) }, modifier = rowFocus(Route.Sync), art = syncArt,
+                        value = syncLabel(model.syncKind),
+                    )
+                    SettingsRow(
+                        "Languages", onClick = { go(Route.Languages) }, modifier = rowFocus(Route.Languages), art = languagesArt,
+                        value = model.audioLanguage?.let(Languages::name) ?: "Automatic",
+                    )
+                }
+                gap()
+                column {
+                    SettingsRow("About", onClick = { go(Route.About) }, modifier = rowFocus(Route.About), art = aboutArt, value = model.deviceName)
+                }
+            }
+
+            Route.Server -> SettingsPage("Library server", nav, serverArt) {
+                column {
+                    TvTextField(address, { address = it }, "Address", "192.168.1.10:8090", firstRow, keyboardType = KeyboardType.Ascii)
+                    TvTextField(username, { username = it }, "Username (optional)", "only if the server uses --httpauth")
+                    TvTextField(password, { password = it }, "Password (optional)",
+                        if (model.username.isNotEmpty()) "unchanged" else "", password = true)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Button(enabled = address.isNotBlank() && serverStatus != Status.Working, onClick = ::connect) { Text("Connect", fontSize = 20.sp) }
+                        Spacer(Modifier.width(20.dp))
+                        StatusText(serverStatus)
+                    }
+                }
+                found(model, DiscoveredServer.Kind.TorrServer, address, { scope.launch { findServers() } }, ::pick)
+                note("Port 8090 is assumed when none is given.")
+            }
+
+            Route.Sync -> SettingsPage("Progress sync", nav, syncArt) {
+                column {
+                    SYNC_ORDER.forEach { kind ->
+                        SettingsRow(
+                            syncLabel(kind), modifier = if (kind == model.syncKind) firstRow else Modifier,
+                            caption = syncCaption(kind), art = RowArt(Tint.green, syncCaption(kind), icon = Icons.Filled.Refresh),
+                            checked = model.syncKind == kind, chevron = kind != SyncKind.Off,
+                            onClick = { if (kind == SyncKind.Off) scope.launch { model.turnSyncOff() } else go(Route.SyncSetup(kind)) },
                         )
                     }
-                    SyncKind.Drive -> DriveSync(model, driveCode, syncStatus, driveFocus, ::signInToDrive, ::cancelDriveSignIn,
-                        onUse = { scope.launch { model.useDrive() } },
-                        onSignOut = { driveMoved = true; scope.launch { model.signOutOfDrive() } },
-                        onSyncNow = { scope.launch { model.syncNow() } })
-                    SyncKind.Folder -> {
+                }
+                note("A ✓ marks what's in use now. Choosing another kind asks you to set it up first.")
+            }
+
+            is Route.SyncSetup -> when (page.kind) {
+                SyncKind.Drive -> SettingsPage("Google Drive", nav, RowArt(Tint.green, "Sync through a folder in your own Google Drive.", icon = Icons.Filled.Refresh)) {
+                    column {
+                        DriveSync(model, driveCode, syncStatus, driveFocus, ::signInToDrive, ::cancelDriveSignIn,
+                            onUse = { scope.launch { model.useDrive() } },
+                            onSignOut = { driveMoved = true; scope.launch { model.signOutOfDrive() } },
+                            onSyncNow = { scope.launch { model.syncNow() } })
+                    }
+                }
+                SyncKind.Server -> SettingsPage("Sync server", nav, RowArt(Tint.green, "The player-sync service on your network.", icon = Icons.Filled.Refresh)) {
+                    column {
+                        TvTextField(syncAddress, { syncAddress = it }, "Address", "192.168.1.10:8095", firstRow, keyboardType = KeyboardType.Ascii)
+                        TvTextField(syncToken, { syncToken = it }, "Access token (optional)", "unchanged if left empty", password = true)
+                        SyncButtons(model, SyncKind.Server, syncStatus, ::saveSync, scope)
+                    }
+                    found(model, DiscoveredServer.Kind.Sync, syncAddress, { scope.launch { findServers() } }, ::pick)
+                    note("Run the service from this project's sync-server folder. Port 8095 is assumed when none is given.")
+                }
+                SyncKind.Folder -> SettingsPage("WebDAV folder", nav, RowArt(Tint.green, "A folder in your own cloud storage.", icon = Icons.Filled.Refresh)) {
+                    column {
                         TvTextField(folderUrl, { folderUrl = it }, "Folder address", "https://cloud.example.com/remote.php/dav/files/me/Player",
-                            keyboardType = KeyboardType.Uri)
+                            firstRow, keyboardType = KeyboardType.Uri)
                         TvTextField(folderUser, { folderUser = it }, "User name", "", keyboardType = KeyboardType.Ascii)
                         TvTextField(folderPassword, { folderPassword = it }, "Password", "unchanged if left empty", password = true)
-                        SyncButtons(model, syncKind, syncStatus, ::saveFolder, scope)
+                        SyncButtons(model, SyncKind.Folder, syncStatus, ::saveFolder, scope)
+                    }
+                    note("Nextcloud, ownCloud, Yandex Disk, Koofr or a NAS, over WebDAV. The folder is made if it isn't there, " +
+                        "and each device keeps one small file in it. Use an app password where the service offers them. " +
+                        "Other devices' changes show up within a minute or so.")
+                }
+                SyncKind.Off -> {}
+            }
+
+            Route.Catalog -> SettingsPage("Online catalog", nav, catalogArt) {
+                column {
+                    TvTextField(catalogAddress, { catalogAddress = it }, "Address", "192.168.1.10:9118", firstRow, keyboardType = KeyboardType.Ascii)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Button(enabled = catalogStatus != Status.Working, onClick = ::saveCatalog) { Text("Save", fontSize = 20.sp) }
+                        Spacer(Modifier.width(20.dp))
+                        StatusText(if (catalogStatus != Status.Idle) catalogStatus else Status.Ok(catalogOn(model)))
+                    }
+                }
+                found(model, DiscoveredServer.Kind.Catalog, catalogAddress, { scope.launch { findServers() } }, ::pick)
+                note("Port 9118 is assumed when none is given. Leave it empty to turn watching online off.")
+            }
+
+            Route.Languages -> SettingsPage("Languages", nav, languagesArt) {
+                column {
+                    SettingsRow(
+                        "Audio", onClick = { go(Route.Audio) }, modifier = firstRow, art = audioArt,
+                        value = model.audioLanguage?.let(Languages::name) ?: "Automatic",
+                    )
+                    SettingsRow(
+                        "Subtitles", onClick = { go(Route.Subtitles) }, art = subtitleArt,
+                        value = model.subtitleLanguage?.let(Languages::name) ?: "Off",
+                    )
+                }
+            }
+
+            Route.Audio -> LanguagePage("Audio", "Automatic", model.audioLanguage, nav, firstRow, audioArt) {
+                model.updateAudioLanguage(it); route = Route.Languages
+            }
+
+            Route.Subtitles -> LanguagePage("Subtitles", "Off", model.subtitleLanguage, nav, firstRow, subtitleArt) {
+                model.updateSubtitleLanguage(it); route = Route.Languages
+            }
+
+            Route.About -> SettingsPage("About", nav, aboutArt) {
+                column {
+                    SettingsRow("This TV", onClick = {}, modifier = firstRow, value = model.deviceName, chevron = false)
+                    SettingsRow("Version", onClick = {}, value = BuildConfig.VERSION_NAME, chevron = false)
+                }
+                item {
+                    Column(Modifier.padding(start = 6.dp, top = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Image(painterResource(R.drawable.tmdb_logo), contentDescription = "TMDB", modifier = Modifier.width(120.dp))
                         Text(
-                            "A folder in your own cloud storage, over WebDAV: Nextcloud, ownCloud, Yandex Disk, Koofr, a NAS. " +
-                                "It's made if it isn't there, and each device keeps one small file in it. Use an app password " +
-                                "where the service offers them. Other devices' changes show up within a minute or so.",
-                            color = AppColors.secondaryText, style = MaterialTheme.typography.bodySmall,
+                            "This product uses the TMDB API but is not endorsed or certified by TMDB.",
+                            style = MaterialTheme.typography.bodySmall, color = AppColors.secondaryText,
                         )
                     }
                 }
             }
         }
+    }
+}
 
-        item { Text("Online catalog", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 12.dp)) }
-        item {
-            Column(Modifier.widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                TvTextField(catalogAddress, { catalogAddress = it }, "Address", "192.168.1.10:9118", keyboardType = KeyboardType.Ascii)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Button(
-                        enabled = catalogStatus != Status.Working,
-                        onClick = ::saveCatalog,
-                    ) { Text("Save") }
-                    Spacer(Modifier.width(20.dp))
-                    StatusText(
-                        if (catalogStatus != Status.Idle) catalogStatus
-                        else Status.Ok(catalogOn(model))
+/** Drive first: it needs nothing but a Google account. */
+private val SYNC_ORDER = listOf(SyncKind.Drive, SyncKind.Server, SyncKind.Folder, SyncKind.Off)
+
+private fun syncLabel(kind: SyncKind) = when (kind) {
+    SyncKind.Off -> "Off"
+    SyncKind.Drive -> "Google Drive"
+    SyncKind.Server -> "Sync server"
+    SyncKind.Folder -> "WebDAV folder"
+}
+
+private fun syncCaption(kind: SyncKind) = when (kind) {
+    SyncKind.Off -> "Progress stays on this TV."
+    SyncKind.Drive -> "Sign in with your Google account."
+    SyncKind.Server -> "player-sync, running on your network."
+    SyncKind.Folder -> "Nextcloud, Yandex Disk, a NAS and the like."
+}
+
+/** A list of languages, the first being "none chosen"; choosing one saves it and goes back. */
+@Composable
+private fun LanguagePage(
+    title: String,
+    noneLabel: String,
+    selected: String?,
+    nav: NavSlot,
+    firstRow: Modifier,
+    art: RowArt,
+    onChoose: (String?) -> Unit,
+) {
+    SettingsPage(title, nav, art) {
+        val options = listOf<String?>(null) + Languages.codes
+        column {
+            options.forEachIndexed { i, code ->
+                SettingsRow(
+                    code?.let(Languages::name) ?: noneLabel,
+                    onClick = { onChoose(code) },
+                    modifier = if (selected == code || (selected == null && i == 0)) firstRow else Modifier,
+                    checked = selected == code, chevron = false,
+                )
+            }
+        }
+    }
+}
+
+/** Servers of one kind found on the network, as rows, with one to look again. */
+private fun LazyListScope.found(
+    model: AppModel,
+    kind: DiscoveredServer.Kind,
+    current: String,
+    onScan: () -> Unit,
+    onPick: (DiscoveredServer) -> Unit,
+) {
+    groupLabel("On your network")
+    column {
+        val servers = model.discovered.filter { it.kind == kind }
+        servers.forEach { server ->
+            val chosen = server.address == current.trim()
+            SettingsRow(server.address, onClick = { if (!chosen) onPick(server) }, caption = server.detail,
+                checked = chosen, chevron = false)
+        }
+        when {
+            model.isScanning -> Text("Searching the network…", color = AppColors.secondaryText, modifier = Modifier.padding(start = 8.dp))
+            else -> {
+                if (model.hasScanned && servers.isEmpty()) {
+                    Text(
+                        when (kind) {
+                            DiscoveredServer.Kind.TorrServer -> "No TorrServer found on port 8090."
+                            DiscoveredServer.Kind.Sync -> "No sync server found on port 8095."
+                            DiscoveredServer.Kind.Catalog -> "No Lampac (port 9118) found."
+                        },
+                        color = AppColors.secondaryText, modifier = Modifier.padding(start = 8.dp),
                     )
                 }
-                FinderRow(model, DiscoveredServer.Kind.Catalog, catalogAddress, { scope.launch { findServers() } }, ::pick)
-                Text(
-                    "To find and watch titles online: your Lampac's address (port 9118 is assumed when none is given). " +
-                        "Leave it empty to turn watching online off.",
-                    color = AppColors.secondaryText, style = MaterialTheme.typography.bodySmall,
-                )
-            }
-        }
-
-        item { Text("Languages", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 12.dp)) }
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                LanguageRow("Audio", "Automatic", model.audioLanguage, model::updateAudioLanguage)
-                LanguageRow("Subtitles", "Off", model.subtitleLanguage, model::updateSubtitleLanguage)
-                Text(
-                    "Used when a file has a track in that language. Automatic plays the TV's language when the file has it, " +
-                        "otherwise the file's default.",
-                    color = AppColors.secondaryText, style = MaterialTheme.typography.bodySmall,
-                )
-            }
-        }
-
-        item { Text("This device: ${model.deviceName}", color = AppColors.secondaryText, modifier = Modifier.padding(top = 12.dp)) }
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Image(painterResource(R.drawable.tmdb_logo), contentDescription = "TMDB", modifier = Modifier.width(120.dp))
-                Text(
-                    "This product uses the TMDB API but is not endorsed or certified by TMDB.",
-                    style = MaterialTheme.typography.bodySmall, color = AppColors.secondaryText,
-                )
+                SettingsRow("Search again", onClick = onScan, chevron = false)
             }
         }
     }
@@ -334,11 +523,11 @@ fun SettingsScreen(model: AppModel, nav: NavSlot) {
 @Composable
 private fun SyncButtons(model: AppModel, shown: SyncKind, status: Status, onSave: () -> Unit, scope: kotlinx.coroutines.CoroutineScope) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Button(enabled = status != Status.Working, onClick = onSave) { Text("Save") }
+        Button(enabled = status != Status.Working, onClick = onSave) { Text("Save", fontSize = 20.sp) }
         // Disabled TV buttons still take focus, so show this only when it can work.
         if (model.syncKind == shown && model.syncOn) {
             Spacer(Modifier.width(12.dp))
-            OutlinedButton(onClick = { scope.launch { model.syncNow() } }) { Text("Sync Now") }
+            OutlinedButton(onClick = { scope.launch { model.syncNow() } }) { Text("Sync Now", fontSize = 20.sp) }
         }
         Spacer(Modifier.width(20.dp))
         StatusText(
@@ -379,40 +568,40 @@ private fun DriveSync(
                 panel.bringIntoView()
             }
             Column(
-                Modifier.bringIntoViewRequester(panel).background(AppColors.field, RoundedCornerShape(16.dp)).padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                Modifier.bringIntoViewRequester(panel).fillMaxWidth().background(Color(0x1AFFFFFF), RoundedCornerShape(20.dp)).padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("On your phone or computer, go to", color = AppColors.secondaryText)
-                        Text(code.url.removePrefix("https://").removePrefix("www."), style = MaterialTheme.typography.headlineSmall)
-                        Text("and enter this code:", color = AppColors.secondaryText)
-                        Text(code.userCode, style = MaterialTheme.typography.displaySmall, letterSpacing = 4.sp)
-                    }
-                    // Scanning it opens the page, so only the code needs typing.
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        QrImage(code.url, 150.dp)
-                        Text("Scan to open the page", color = AppColors.secondaryText, style = MaterialTheme.typography.bodySmall)
+                // Scanning opens the page, so only the code needs typing.
+                Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                    QrImage(code.url, 130.dp)
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Scan with your phone,", fontSize = 18.sp, color = AppColors.secondaryText)
+                        Text("or go to", fontSize = 18.sp, color = AppColors.secondaryText)
+                        Text(code.url.removePrefix("https://").removePrefix("www."), fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("and enter this code", fontSize = 18.sp, color = AppColors.secondaryText)
+                    Text(code.userCode, fontSize = 42.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 5.sp)
+                }
                 Text("Then choose your Google account and allow access. This TV moves on by itself.",
-                    color = AppColors.secondaryText, style = MaterialTheme.typography.bodySmall)
+                    fontSize = 16.sp, lineHeight = 22.sp, color = AppColors.secondaryText)
             }
-            OutlinedButton(onClick = onCancel, modifier = Modifier.focusRequester(focus)) { Text("Cancel") }
+            OutlinedButton(onClick = onCancel, modifier = Modifier.focusRequester(focus)) { Text("Cancel", fontSize = 20.sp) }
         }
         model.driveSignedIn -> {
             Text(
                 if (model.driveEmail.isNotEmpty()) "Signed in as ${model.driveEmail}" else "Signed in to Google",
-                style = MaterialTheme.typography.bodyLarge,
+                fontSize = 22.sp, fontWeight = FontWeight.SemiBold,
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (inUse) {
-                    Button(onClick = onSyncNow, modifier = Modifier.focusRequester(focus)) { Text("Sync Now") }
+                    Button(onClick = onSyncNow, modifier = Modifier.focusRequester(focus)) { Text("Sync Now", fontSize = 20.sp) }
                 } else {
-                    Button(onClick = onUse, modifier = Modifier.focusRequester(focus)) { Text("Use Google Drive") }
+                    Button(onClick = onUse, modifier = Modifier.focusRequester(focus)) { Text("Use Google Drive", fontSize = 20.sp) }
                 }
                 Spacer(Modifier.width(12.dp))
-                OutlinedButton(onClick = onSignOut) { Text("Sign Out") }
+                OutlinedButton(onClick = onSignOut) { Text("Sign Out", fontSize = 20.sp) }
                 Spacer(Modifier.width(20.dp))
                 StatusText(
                     when {
@@ -425,81 +614,28 @@ private fun DriveSync(
         }
         else -> Row(verticalAlignment = Alignment.CenterVertically) {
             Button(enabled = status != Status.Working, onClick = onSignIn, modifier = Modifier.focusRequester(focus)) {
-                Text("Sign In with Google")
+                Text("Sign In with Google", fontSize = 20.sp)
             }
             Spacer(Modifier.width(20.dp))
             StatusText(status)
         }
     }
     if (model.googleSignIn.configured) Text(
-        "Progress is kept in a \"Player Sync\" folder in your Google Drive; no server needed. The app can see only " +
-            "what it made there, not the rest of your Drive. Sign in with the same account on your other devices. " +
-            "Their changes show up within a minute or so.",
-        color = AppColors.secondaryText, style = MaterialTheme.typography.bodySmall,
+        "Progress is kept in a \"Player Sync\" folder in your Google Drive. The app sees only what it made there, " +
+            "not the rest of your Drive. Sign in with the same account on your other devices.",
+        fontSize = 16.sp, lineHeight = 22.sp, color = AppColors.secondaryText,
     )
 }
 
 private fun catalogOn(model: AppModel) = if (model.catalogClient == null) "Off" else "On · Lampac"
 
-/** A row of language chips; the first one means "none chosen". */
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun LanguageRow(label: String, noneLabel: String, selected: String?, onSelect: (String?) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = AppColors.secondaryText)
-        LazyRow(Modifier.keepsSidewaysFocus(), horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
-            item {
-                FilterChip(selected = selected == null, onClick = { onSelect(null) }) { Text(noneLabel) }
-            }
-            items(Languages.codes) { code ->
-                FilterChip(selected = selected == code, onClick = { onSelect(code) }) { Text(Languages.name(code)) }
-            }
-        }
-    }
-}
-
-/** Servers of one kind found on the network, plus a button to look again. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun FinderRow(
-    model: AppModel,
-    kind: DiscoveredServer.Kind,
-    current: String,
-    onScan: () -> Unit,
-    onPick: (DiscoveredServer) -> Unit,
-) {
-    val found = model.discovered.filter { it.kind == kind }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
-        itemVerticalAlignment = Alignment.CenterVertically) {
-        found.forEach { server ->
-            val chosen = server.address == current.trim()
-            OutlinedButton(onClick = { if (!chosen) onPick(server) }) {
-                Text((if (chosen) "✓ " else "") + "${server.address} · ${server.detail}")
-            }
-        }
-        // Hidden while scanning: disabled TV buttons would still take focus.
-        if (!model.isScanning) OutlinedButton(onClick = onScan) { Text("Find on network") }
-        when {
-            model.isScanning -> Text("Searching the network…", color = AppColors.secondaryText)
-            model.hasScanned && found.isEmpty() -> Text(
-                when (kind) {
-                    DiscoveredServer.Kind.TorrServer -> "No TorrServer found on port 8090."
-                    DiscoveredServer.Kind.Sync -> "No sync server found on port 8095."
-                    DiscoveredServer.Kind.Catalog -> "No Lampac (port 9118) found."
-                },
-                color = AppColors.secondaryText,
-            )
-        }
-    }
-}
-
 @Composable
 private fun StatusText(status: Status) {
     when (status) {
         Status.Idle -> {}
-        Status.Working -> Text("Checking…", color = AppColors.secondaryText)
-        is Status.Ok -> Text(status.text, color = AppColors.ok, maxLines = 2)
-        is Status.Failed -> Text(status.text, color = AppColors.danger, maxLines = 3)
-        is Status.Note -> Text(status.text, color = AppColors.secondaryText, maxLines = 2)
+        Status.Working -> Text("Checking…", fontSize = 18.sp, color = AppColors.secondaryText)
+        is Status.Ok -> Text(status.text, fontSize = 18.sp, color = AppColors.ok, maxLines = 2)
+        is Status.Failed -> Text(status.text, fontSize = 18.sp, color = AppColors.danger, maxLines = 3)
+        is Status.Note -> Text(status.text, fontSize = 18.sp, color = AppColors.secondaryText, maxLines = 2)
     }
 }

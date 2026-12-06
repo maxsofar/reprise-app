@@ -271,7 +271,7 @@ private fun TabShell(
                     Tab.Movies -> LibraryGrid("Movies", model.movies, model, nav, open, "Movies from TorrServer appear here.")
                     Tab.Files -> FilesPage(model, active && !menuOpen, nav, onPlay)
                     Tab.Search -> SearchPage(model, nav, open)
-                    Tab.Settings -> SettingsScreen(model, nav)
+                    Tab.Settings -> SettingsScreen(model, nav, active && !menuOpen)
                 }
             }
         }
