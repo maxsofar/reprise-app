@@ -7,6 +7,12 @@ Unlike the Apple apps there's no remux step: ExoPlayer reads MKV directly and ha
 and Dolby Vision video and Dolby/DTS audio to the TV's own decoders (or passes audio through to a
 receiver).
 
+## Modules
+
+- `core/`: what every interface shares: TorrServer, sync, TMDB, the library and `AppModel` (`dev.player.tv`, `…data`).
+- `app/`: the TV interface (Compose for TV) and the player screen. A phone and tablet interface would be a second
+  set of screens on top of `core/`.
+
 ## Build and install
 
 Open this `android` folder in Android Studio, or from a terminal:
@@ -33,7 +39,7 @@ Continue Watching card to offer removing it.
 ## Tests
 
 ```bash
-./gradlew :app:testDebugUnitTest
+./gradlew :core:testDebugUnitTest :app:testDebugUnitTest
 ```
 
 These check the progress records stay compatible with the Mac and iPad apps' JSON.

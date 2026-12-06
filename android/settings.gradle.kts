@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "PlayerTV"
-include(":app")
+include(":app", ":core")

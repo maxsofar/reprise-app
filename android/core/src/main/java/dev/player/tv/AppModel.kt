@@ -3,6 +3,7 @@ package dev.player.tv
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import org.json.JSONObject
+import dev.player.tv.core.BuildConfig
 import dev.player.tv.ui.ImageLoader
 import android.content.Context
 import android.os.Build
@@ -78,6 +79,9 @@ class AppModel private constructor(context: Context) {
     companion object {
         const val DEFAULT_SYNC_PORT = 8095
         /** The content language that keeps whatever Lampa stored with each title. */
+        /** Makes the intent that opens the player for a request; set by the app, which owns the player screen. */
+        lateinit var playerIntent: (android.content.Context, PlayRequest) -> android.content.Intent
+
         const val CONTENT_LIBRARY = "library"
 
         @Volatile private var instance: AppModel? = null
@@ -429,7 +433,7 @@ class AppModel private constructor(context: Context) {
             durationMs = if (item.isNextEpisode) 0 else (r.duration * 1000).toLong(),
             watchedAt = r.updatedAt,
             pictureUrl = info?.backdropUrl ?: info?.posterUrl,
-            intentUri = dev.player.tv.ui.PlayerActivity.intent(appContext, playRequest(item))
+            intentUri = playerIntent(appContext, playRequest(item))
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                 .toUri(android.content.Intent.URI_INTENT_SCHEME),
         )
