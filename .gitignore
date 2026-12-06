@@ -1,10 +1,15 @@
 .build/
 build/
 .swiftpm/
-*.xcodeproj/xcuserdata/
+**/*.xcodeproj/xcuserdata/
 .DS_Store
 scripts/testmedia/
 vendor/
 Frameworks/CFFmpeg.xcframework/
-*.xcodeproj/project.xcworkspace/xcuserdata/
+**/*.xcodeproj/project.xcworkspace/xcuserdata/
 iPad/Secrets.xcconfig
+DerivedData/
+android/.gradle/
+android/app/build/
+*.apk
+*.aab

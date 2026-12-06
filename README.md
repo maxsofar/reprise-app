@@ -1,8 +1,17 @@
 # Player
 
-A video player for Mac, iPad and Google TV that streams from TorrServer (or any HTTP URL) and syncs
-your position in each video between devices. Torrenting happens on the server; the apps only play
-`/stream` URLs. The apps find TorrServer and the sync service on the local network by themselves.
+A video player for Mac, iPad and Google TV, designed after Apple's TV app. It streams from your own
+TorrServer (or any HTTP URL, or local files) and keeps your place in every video in step across your
+devices. Torrenting happens on the server; the apps only play `/stream` URLs. They find TorrServer and
+the sync service on the local network by themselves.
+
+- A library of posters and artwork (from TMDB), a hero carousel, Continue Watching and Up Next
+- Native HDR10, Dolby Vision and Atmos on Apple devices; Media3 on Google TV
+- Progress sync through Google Drive, a self-hosted sync server, or a WebDAV folder
+- First-run tour, empty and loading states, and an Apple TV-style Settings on the TV
+
+One repository holds all the apps because they share a sync protocol, record format and design; a change
+to one usually touches the others, and one history keeps them in step.
 
 ## Layout
 
@@ -17,6 +26,7 @@ your position in each video between devices. Torrenting happens on the server; t
 | `Frameworks/CFFmpeg.xcframework` | Minimal LGPL FFmpeg for macOS and iPadOS, built by `scripts/build-ffmpeg.sh` (not in git) |
 | `Tests/PlayerCoreTests` | Unit tests for the client, address parsing and progress rules |
 | `sync-server/` | Self-hosted progress sync service (one Python file, SQLite), plus Docker and systemd setup |
+| `site/` | The home page, privacy policy and the TMDB proxy (`api/tmdb.js`), deployed on Vercel |
 | `scripts/build-app.sh` | Builds `build/Player.app` (Info.plist allows plain-HTTP LAN servers) |
 | `scripts/mock_torrserver.py` | Fake TorrServer serving local files, for testing without a real server |
 
@@ -55,6 +65,23 @@ Fake server with generated test media:
 ```bash
 python3 scripts/mock_torrserver.py --media scripts/testmedia --port 8091 --delay 1.5
 ```
+
+## Configuration
+
+Nothing secret is in git. Optional keys go in `android/local.properties` (out of git), which the Android build,
+`scripts/build-app.sh` and `scripts/secrets.sh` (for the iPad's `Secrets.xcconfig`) all read:
+
+| Key | What it's for |
+|---|---|
+| `google.clientId`, `google.clientSecret` | An OAuth client of type "TVs and Limited Input devices" with the `drive.file` scope, for Google Drive sync. Without it, Drive isn't offered |
+| `tmdb.token` | A TMDB read token. Without one, the apps ask TMDB through the proxy in `site/` instead, so a released build needs none |
+
+The TMDB proxy is `site/api/tmdb.js`: deploy `site/` to Vercel and set the `TMDB_TOKEN` environment variable.
+It allows only a few read-only paths and caches answers for a day. Change the address in the TMDB clients
+(`android/.../data/Tmdb.kt`, `Sources/PlayerCore/FileArt.swift`) if you host your own.
+
+`scripts/build-app.sh` signs the Mac app with your Apple Development certificate (or `$SIGN_IDENTITY`), so the
+Keychain keeps trusting it between builds; with no certificate it signs ad hoc and the Keychain asks again each build.
 
 ## How it works
 

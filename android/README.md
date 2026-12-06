@@ -21,10 +21,10 @@ then `adb connect <tv-ip>:5555` before `adb install`.
 
 ## Use
 
-1. Settings opens on first launch. Highlight a field and press OK to type; the keyboard's Done key
-   moves to the next field.
-2. Enter the TorrServer address (port 8090 is assumed) and press Connect.
-3. Enter the sync server address (port 8095 is assumed) and press Save.
+1. A first-run tour finds TorrServer on the network, connects, and offers Google sign-in for sync.
+   (Settings → About → Welcome Tour replays it.) To type an address yourself, choose Enter Manually.
+2. Settings has the library server, sync (Google Drive, a sync server or a WebDAV folder), the online
+   catalog (Lampac), languages and audio. Highlight a field and press OK to type.
 
 In the player: OK shows the controls (CC for subtitles, the gear for audio tracks and speed), Back
 hides them and then leaves. After resuming, ▲ starts over. On the home screen, long-press a
