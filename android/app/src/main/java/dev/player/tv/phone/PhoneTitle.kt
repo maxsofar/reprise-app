@@ -70,11 +70,13 @@ import dev.player.tv.data.TitleInfo
 import dev.player.tv.data.TmdbExtras
 import dev.player.tv.data.TmdbTitle
 import dev.player.tv.data.TmdbVideo
-import dev.player.tv.data.TorrentFile
 import dev.player.tv.data.WatchState
 import dev.player.tv.data.isShow
-import dev.player.tv.mainAction
-import dev.player.tv.orderedVideos
+import dev.player.tv.ReleaseFile
+import dev.player.tv.releaseVideos
+import dev.player.tv.releases
+import dev.player.tv.titleMainAction
+import dev.player.tv.titleUpNext
 import dev.player.tv.qualityBadges
 import dev.player.tv.ui.AppColors
 import dev.player.tv.ui.MetaLine
@@ -85,14 +87,13 @@ import dev.player.tv.ui.countryName
 import dev.player.tv.ui.languageName
 import dev.player.tv.ui.longDate
 import dev.player.tv.ui.runTime
-import dev.player.tv.upNext
 import dev.player.tv.watchState
 import kotlinx.coroutines.launch
 
 /** The tab for videos without a season number (shorts, featurettes), after the seasons. */
 private const val EXTRAS = -1
 
-private fun seasonOf(file: TorrentFile): Int = Release.episodeNumber(file.path)?.season ?: EXTRAS
+private fun seasonOf(file: ReleaseFile): Int = Release.episodeNumber(file.file.path)?.season ?: EXTRAS
 
 private fun seasonName(s: Int) = when (s) {
     EXTRAS -> "Extras"
@@ -118,26 +119,29 @@ fun PhoneTitle(model: AppModel, hash: String, onBack: () -> Unit, onPlay: (PlayR
     val wide = isWide()
     val gutter = if (wide) 32.dp else 18.dp
 
-    LaunchedEffect(hash) { model.loadDetails(hash) }
+    val releases = model.releases(torrent)
+    // A show's other releases (one per season or pack) are loaded too: their episodes join the row.
+    LaunchedEffect(releases.map { it.hash }) { releases.forEach { model.loadDetails(it.hash) } }
     LaunchedEffect(info.tmdbId) { model.loadExtras(info) }
     val extras = model.extras(info)
 
-    val videos = model.orderedVideos(torrent)
+    val videos = model.releaseVideos(torrent)
     val isShow = torrent.isShow
     // Numbered episodes go in one row; extras (shorts, featurettes) in a Bonus Content row of their own.
     val bonus = remember(videos, isShow) {
-        if (isShow && videos.any { Release.episodeNumber(it.path) != null }) videos.filter { Release.episodeNumber(it.path) == null } else emptyList()
+        if (isShow && videos.any { Release.episodeNumber(it.file.path) != null }) videos.filter { Release.episodeNumber(it.file.path) == null } else emptyList()
     }
     val episodes = remember(videos, bonus) { if (bonus.isEmpty()) videos else videos - bonus.toSet() }
     val seasons = remember(episodes) {
-        episodes.mapNotNull { Release.episodeNumber(it.path)?.season }.distinct().sorted()
+        episodes.mapNotNull { Release.episodeNumber(it.file.path)?.season }.distinct().sorted()
     }
     LaunchedEffect(info.tmdbId, videos) {
-        videos.mapNotNull { Release.episodeNumber(it.path)?.season }.distinct().sorted().forEach { model.loadSeason(info, it) }
+        videos.mapNotNull { Release.episodeNumber(it.file.path)?.season }.distinct().sorted().forEach { model.loadSeason(info, it) }
     }
-    val action = model.mainAction(torrent)
-    val upNextId = (model.upNext(torrent)?.source as? MediaSource.TorrentItem)?.fileIndex
-    val loading = hash in model.loadingDetails
+    val action = model.titleMainAction(torrent)
+    val upNextItem = (model.titleUpNext(torrent)?.source as? MediaSource.TorrentItem)
+    val upNextId = upNextItem?.let { "${it.hash.lowercase()}:${it.fileIndex}" }
+    val loading = releases.any { it.hash in model.loadingDetails }
     val hasList = videos.size > 1 || isShow
 
     LazyColumn(Modifier.fillMaxSize().navigationBarsPadding()) {
@@ -269,9 +273,9 @@ private fun EpisodeStrip(
     model: AppModel,
     torrent: Torrent,
     heading: String,
-    files: List<TorrentFile>,
+    files: List<ReleaseFile>,
     seasons: List<Int>,
-    upNextId: Int?,
+    upNextId: String?,
     wide: Boolean,
     gutter: Dp,
     onPlay: (PlayRequest) -> Unit,
@@ -343,16 +347,16 @@ private fun EpisodeCard(
     model: AppModel,
     torrent: Torrent,
     info: TitleInfo,
-    file: TorrentFile,
+    file: ReleaseFile,
     isUpNext: Boolean,
     wide: Boolean,
     onPlay: (PlayRequest) -> Unit,
 ) {
-    val number = Release.episodeNumber(file.path)
+    val number = Release.episodeNumber(file.file.path)
     val tmdb = number?.let { model.tmdbEpisode(info, it.season, it.episode) }
-    val state = model.watchState(MediaSource.TorrentItem(torrent.hash, file.id))
+    val state = model.watchState(MediaSource.TorrentItem(file.torrent.hash, file.file.id))
     val width = if (wide) 300.dp else 240.dp
-    Column(Modifier.width(width).clickable { onPlay(model.playRequest(torrent, file)) }) {
+    Column(Modifier.width(width).clickable { onPlay(model.playRequest(file.torrent, file.file)) }) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(AppColors.field)) {
             RemoteImage(tmdb?.stillUrl ?: info.backdropUrl ?: info.posterUrl, Modifier.fillMaxSize())
             if (state is WatchState.InProgress) {
@@ -368,7 +372,7 @@ private fun EpisodeCard(
         number?.let {
             Text("EPISODE ${it.episode}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(alpha = 0.6f), modifier = Modifier.padding(top = 8.dp))
         }
-        val name = tmdb?.name ?: file.name.substringBeforeLast('.')
+        val name = tmdb?.name ?: file.file.name.substringBeforeLast('.')
         Text(name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = if (number == null) 8.dp else 2.dp))
         tmdb?.overview?.takeIf { it.isNotBlank() }?.let {

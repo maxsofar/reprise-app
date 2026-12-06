@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import dev.player.tv.AppModel
+import dev.player.tv.titles
 import dev.player.tv.data.MediaSource
 import dev.player.tv.PlayRequest
 import dev.player.tv.data.Torrent
@@ -96,7 +97,7 @@ fun PhoneLibrary(model: AppModel, onPlay: (PlayRequest) -> Unit, onOpen: (String
                 )
             }
         }
-        items(model.torrents, key = { it.hash }) { torrent -> Poster(torrent) { onOpen(torrent.hash) } }
+        items(model.titles, key = { it.hash }) { torrent -> Poster(torrent) { onOpen(torrent.hash) } }
     }
 }
 

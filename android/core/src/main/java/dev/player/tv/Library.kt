@@ -16,6 +16,64 @@ data class MainAction(val title: String, val detail: String?, val request: PlayR
     val label: String get() = detail?.let { "$title $it" } ?: title
 }
 
+/** One video of one of a title's releases. [id] is unique across releases ("hash:fileIndex"). */
+data class ReleaseFile(val torrent: Torrent, val file: TorrentFile) {
+    val id: String get() = "${torrent.hash.lowercase()}:${file.id}"
+}
+
+/** A show's releases (TorrServer keeps one entry per season or pack): every entry with its TMDB id. Anything else stands alone. */
+fun AppModel.releases(torrent: Torrent): List<Torrent> {
+    val id = torrent.info.tmdbId
+    if (!torrent.isShow || id == null) return listOf(torrent)
+    return listOf(torrent) + torrents.filter { it.isShow && it.info.tmdbId == id && it.hash != torrent.hash }
+}
+
+/** The library's titles: one torrent stands for each show, however many releases it has. */
+val AppModel.titles: List<Torrent>
+    get() {
+        val seen = HashSet<Int>()
+        return torrents.filter { t ->
+            val id = t.info.tmdbId
+            !t.isShow || id == null || seen.add(id)
+        }
+    }
+
+/** The videos of all of a title's releases in watching order. */
+fun AppModel.releaseVideos(torrent: Torrent): List<ReleaseFile> {
+    val releases = releases(torrent)
+    return releases.flatMap { t -> orderedVideos(t).map { ReleaseFile(t, it) } }.sortedWith { a, b ->
+        val x = Release.episodeNumber(a.file.path)
+        val y = Release.episodeNumber(b.file.path)
+        when {
+            x != null && y != null && x != y -> x.compareTo(y)
+            x != null && y == null -> -1
+            x == null && y != null -> 1
+            else -> 0  // stable: same-numbered files keep their release's order
+        }
+    }
+}
+
+/** The Continue Watching card for any of this title's releases. */
+fun AppModel.titleUpNext(torrent: Torrent): UpNextItem? {
+    val groups = releases(torrent).map { UpNext.group(MediaSource.TorrentItem(it.hash, 0)) }.toSet()
+    return upNext.firstOrNull { it.group in groups }
+}
+
+/** [mainAction] for a title: resume or continue in whichever of its releases the viewer is in. */
+fun AppModel.titleMainAction(torrent: Torrent): MainAction? {
+    titleUpNext(torrent)?.let { item ->
+        val src = item.source as? MediaSource.TorrentItem
+        val owner = src?.let { s -> releases(torrent).firstOrNull { it.hash.equals(s.hash, ignoreCase = true) } }
+        val episode = owner?.let { o -> files(o).firstOrNull { it.id == src.fileIndex }?.let { Release.episodeLabel(it.path) } }
+            ?: TitleInfo.episodeLabel(item.fileName)
+        if (item.isNextEpisode) return MainAction("Play", episode, playRequest(item))
+        val left = Release.timeLeft(item.record.duration - item.record.position)
+        return MainAction("Resume", listOfNotNull(episode, left).joinToString(" · "), playRequest(item))
+    }
+    val first = releaseVideos(torrent).firstOrNull() ?: return null
+    return MainAction("Play", Release.episodeLabel(first.file.path), playRequest(first.torrent, first.file))
+}
+
 val AppModel.shows: List<Torrent> get() = torrents.filter { it.isShow }
 val AppModel.movies: List<Torrent> get() = torrents.filterNot { it.isShow }
 
