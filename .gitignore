@@ -13,5 +13,3 @@ android/.gradle/
 android/app/build/
 *.apk
 *.aab
-assets/icon/out/
-assets/icon/preview*.png

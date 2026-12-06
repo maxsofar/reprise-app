@@ -59,10 +59,14 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 </plist>
 PLIST
 
-# The app icon (rendered by assets/icon/make_icon.py).
+# The app icon: iPad/PlayerPad/AppIcon.icon (made in Icon Composer), compiled to Assets.car plus a fallback .icns.
 mkdir -p "$APP/Contents/Resources"
-cp "$ROOT/assets/icon/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
-/usr/libexec/PlistBuddy -c "Add :CFBundleIconFile string AppIcon" "$APP/Contents/Info.plist"
+ICONTMP="$(mktemp -d)"
+xcrun actool "$ROOT/iPad/PlayerPad/AppIcon.icon" --compile "$ICONTMP" --platform macosx --minimum-deployment-target 26.0 \
+  --app-icon AppIcon --include-all-app-icons --output-partial-info-plist "$ICONTMP/partial.plist" >/dev/null
+cp "$ICONTMP/Assets.car" "$ICONTMP/AppIcon.icns" "$APP/Contents/Resources/"
+/usr/libexec/PlistBuddy -c "Add :CFBundleIconFile string AppIcon" -c "Add :CFBundleIconName string AppIcon" "$APP/Contents/Info.plist"
+rm -rf "$ICONTMP"
 
 # The TMDB token (artwork for files), from android/local.properties or $TMDB_TOKEN; never in git.
 TMDB="${TMDB_TOKEN:-$(sed -n 's/^tmdb\.token=//p' "$ROOT/android/local.properties" 2>/dev/null | head -1)}"
