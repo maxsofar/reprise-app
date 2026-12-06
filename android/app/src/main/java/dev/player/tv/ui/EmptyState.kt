@@ -59,6 +59,8 @@ fun EmptyState(
     /** For a page with more on it (a code and its QR): a smaller tile, and room kept at the foot for the page dots. */
     compact: Boolean = false,
     detail: String? = null,
+    /** A drawable shown in place of the coloured tile (the app icon, on the welcome page). */
+    mark: Int? = null,
     extra: @Composable () -> Unit = {},
     actions: @Composable () -> Unit = {},
 ) {
@@ -74,7 +76,9 @@ fun EmptyState(
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = spacedBy(if (compact) 12.dp else 18.dp),
         ) {
             val tile = if (compact) 88.dp else 150.dp
-            Box(Modifier.size(tile).clip(RoundedCornerShape(tile * 0.24f)).background(tint), contentAlignment = Alignment.Center) {
+            if (mark != null) {
+                androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(mark), contentDescription = null, modifier = Modifier.size(tile * 1.2f))
+            } else Box(Modifier.size(tile).clip(RoundedCornerShape(tile * 0.24f)).background(tint), contentAlignment = Alignment.Center) {
                 if (busy) Spinner(Modifier.size(tile * 0.43f))
                 else Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(tile * 0.56f))
             }
