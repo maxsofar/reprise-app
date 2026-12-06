@@ -16,9 +16,9 @@ public struct HomeView: View {
                         ForEach(model.upNext) { ContinueCard(item: $0) }
                     }
                 }
-                if !model.torrents.isEmpty {
+                if !model.titles.isEmpty {
                     Shelf("Recently Added") {
-                        ForEach(model.torrents.prefix(20)) { PosterTile(torrent: $0) }
+                        ForEach(model.titles.prefix(20)) { PosterTile(torrent: $0) }
                     }
                 }
                 if !model.shows.isEmpty {

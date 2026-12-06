@@ -57,7 +57,7 @@ public struct SearchView: View {
 
     public var body: some View {
         let q = query.trimmingCharacters(in: .whitespaces)
-        let results = q.isEmpty ? [] : model.torrents.filter { Self.matches($0, q) }
+        let results = q.isEmpty ? [] : model.titles.filter { Self.matches($0, q) }
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 if q.isEmpty {

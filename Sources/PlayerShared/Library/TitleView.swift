@@ -10,7 +10,7 @@ public struct TitleView: View {
     let torrent: Torrent
 
     @State private var showAllFiles = false
-    @State private var confirmingRemove = false
+    @State private var removing: Torrent?
 
     public init(torrent: Torrent) { self.torrent = torrent }
 
@@ -20,13 +20,13 @@ public struct TitleView: View {
     private var isShow: Bool { torrent.isShow }
 
     public var body: some View {
-        let videos = model.orderedVideos(torrent)
-        let seasons = Self.seasons(videos)
+        let videos = model.orderedVideos(group: torrent)
+        let seasons = Self.seasons(videos.map(\.file))
         let extras = TitleExtrasStore.shared.extras(id: tmdbId)
 
         ScrollView {
             VStack(alignment: .leading, spacing: 34) {
-                TitleHero(torrent: torrent, extras: extras, videoCount: videos.count)
+                TitleHero(torrent: torrent, extras: extras)
 
                 if videos.isEmpty {
                     loadingOrEmpty.padding(.horizontal, Layout.gutter)
@@ -49,7 +49,7 @@ public struct TitleView: View {
                 InfoCards(torrent: torrent, extras: extras, videoCount: videos.count)
                     .padding(.horizontal, Layout.gutter)
 
-                ReleaseFooter(torrent: torrent, showAllFiles: $showAllFiles, confirmingRemove: $confirmingRemove)
+                ReleaseFooter(releases: model.releases(of: torrent), showAllFiles: $showAllFiles, removing: $removing)
                     .padding(.horizontal, Layout.gutter)
             }
             .padding(.bottom, 56)
@@ -65,18 +65,22 @@ public struct TitleView: View {
         .toolbarBackground(.hidden, for: .windowToolbar)
         .navigationTitle("")
         #endif
-        .confirmationDialog("Remove “\(torrent.info.title)” from TorrServer?", isPresented: $confirmingRemove) {
+        .confirmationDialog("Remove from TorrServer?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+                            presenting: removing) { release in
             Button("Remove", role: .destructive) {
                 Task {
-                    await model.remove(torrent)
-                    dismiss()
+                    let last = model.releases(of: torrent).count <= 1
+                    await model.remove(release)
+                    if last { dismiss() }
                 }
             }
-        } message: {
-            Text("The torrent and its cached data are deleted from the server. Watch progress is kept.")
+        } message: { release in
+            Text("“\(release.title)” and its cached data are deleted from the server. Watch progress is kept.")
         }
         // `list` omits files for stored torrents; activating loads them from peers.
-        .task(id: torrent.hash) { await model.loadDetails(for: torrent.hash) }
+        .task(id: torrent.hash) {
+            for release in model.releases(of: torrent) { await model.loadDetails(for: release.hash) }
+        }
         .task(id: torrent.hash) {
             if torrent.info.tmdbId == nil, let guess { await FileArtStore.shared.load(guess) }
             guard let id = tmdbId else { return }
@@ -84,14 +88,14 @@ public struct TitleView: View {
         }
         .task(id: "\(tmdbId ?? 0):\(videos.count)") {
             guard isShow, let id = tmdbId else { return }
-            for s in Set(videos.compactMap { Torrent.episodeNumber($0.path)?.season }).sorted() {
+            for s in Set(videos.compactMap { Torrent.episodeNumber($0.file.path)?.season }).sorted() {
                 await TitleExtrasStore.shared.loadSeason(id: id, season: s)
             }
         }
     }
 
     @ViewBuilder private var loadingOrEmpty: some View {
-        if model.loadingDetails.contains(torrent.hash) || model.files(for: torrent).isEmpty {
+        if model.releases(of: torrent).contains(where: { model.loadingDetails.contains($0.hash) }) || model.files(for: torrent).isEmpty {
             HStack(spacing: 10) {
                 ProgressView().controlSize(.small)
                 Text("Getting the file list from peers…")
@@ -105,9 +109,10 @@ public struct TitleView: View {
         }
     }
 
-    private var upNextFile: Int? {
-        guard let item = model.upNext(for: torrent), case let .torrent(_, index) = item.source else { return nil }
-        return index
+    /// The `ReleaseFile.id` of what's up next.
+    private var upNextFile: String? {
+        guard let item = model.upNext(for: torrent), case let .torrent(hash, index) = item.source else { return nil }
+        return "\(hash.lowercased()):\(index)"
     }
 
     /// The tab for videos without a season number (shorts, featurettes), after the seasons.
@@ -140,7 +145,6 @@ private struct TitleHero: View {
     @Environment(\.play) private var play
     let torrent: Torrent
     let extras: TMDBExtras?
-    let videoCount: Int
 
     @State private var expanded = false
 
@@ -262,43 +266,77 @@ private struct TitleHero: View {
 
 // MARK: Episodes
 
-/// Every season one under the other, each with its episodes as cards: their frame, number, name and plot.
+/// All episodes in one row that runs on through the seasons. The header's picker shows the season in
+/// view and jumps to another.
 private struct EpisodesRow: View {
     let torrent: Torrent
-    let videos: [TorrentFile]
+    let videos: [ReleaseFile]
     let seasons: [Int]
     let tmdbId: Int?
-    let upNextFile: Int?
+    let upNextFile: String?
+
+    /// The first episode in view.
+    @State private var position: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 30) {
-            if seasons.isEmpty {
-                section(title: torrent.isShow ? "Episodes" : videos.count > 1 ? "Videos" : "Video", files: videos)
-            } else {
-                ForEach(seasons, id: \.self) { s in
-                    section(title: TitleView.seasonName(s), files: videos.filter { TitleView.season(of: $0) == s })
-                }
-            }
-        }
-    }
-
-    private func section(title: String, files: [TorrentFile]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(title)
-                .font(.title2.weight(.bold))
-                .padding(.horizontal, Layout.gutter)
+            header
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: 18) {
-                    ForEach(files) { file in
-                        EpisodeCard(torrent: torrent, file: file, tmdbId: tmdbId, isUpNext: upNextFile == file.id)
+                    ForEach(videos) { file in
+                        EpisodeCard(torrent: file.torrent, file: file.file, tmdbId: tmdbId, isUpNext: upNextFile == file.id)
+                            .id(file.id)
                     }
                 }
+                .scrollTargetLayout()
                 .padding(.horizontal, Layout.gutter)
                 .padding(.vertical, 8)
             }
+            .scrollPosition(id: $position, anchor: .leading)
             .scrollIndicators(.never)
             .scrollClipDisabled()
+            // A lazy row sizes itself from what it has built so far; the cards' height is fixed here.
+            .frame(height: EpisodeCard.height + 16)
         }
+    }
+
+    /// The season of the episode at the row's left edge.
+    private var currentSeason: Int? {
+        let visible = videos.first { $0.id == position } ?? videos.first
+        return visible.map { TitleView.season(of: $0.file) }
+    }
+
+    @ViewBuilder private var header: some View {
+        HStack(spacing: 12) {
+            if seasons.count > 1, let current = currentSeason {
+                Menu {
+                    ForEach(seasons, id: \.self) { s in
+                        Button {
+                            if let first = videos.first(where: { TitleView.season(of: $0.file) == s }) {
+                                withAnimation(.smooth) { position = first.id }
+                            }
+                        } label: {
+                            if s == current { Label(TitleView.seasonName(s), systemImage: "checkmark") } else { Text(TitleView.seasonName(s)) }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(TitleView.seasonName(current)).font(.title2.weight(.bold))
+                        Image(systemName: "chevron.down").font(.system(size: 14, weight: .bold))
+                    }
+                    .foregroundStyle(.white)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                #if os(macOS)
+                .menuIndicator(.hidden)
+                #endif
+            } else {
+                Text(torrent.isShow ? "Episodes" : videos.count > 1 ? "Videos" : "Video")
+                    .font(.title2.weight(.bold))
+            }
+        }
+        .padding(.horizontal, Layout.gutter)
     }
 }
 
@@ -312,6 +350,8 @@ private struct EpisodeCard: View {
     let isUpNext: Bool
 
     private let width: CGFloat = 300
+    /// Frame, caption, name, three lines of plot and the detail line.
+    static let height: CGFloat = 300 * 9 / 16 + 128
 
     var body: some View {
         let source = MediaSource.torrent(hash: torrent.hash, fileIndex: file.id)
@@ -323,8 +363,7 @@ private struct EpisodeCard: View {
             VStack(alignment: .leading, spacing: 6) {
                 ZStack(alignment: .bottom) {
                     Artwork(tmdb?.stillURL ?? torrent.info.cardBackdropURL ?? torrent.info.posterURL)
-                        .aspectRatio(16 / 9, contentMode: .fit)
-                        .frame(width: width)
+                        .frame(width: width, height: width * 9 / 16)
                     if case let .inProgress(p) = state {
                         ThinProgress(p.fraction).padding(10)
                     }
@@ -399,8 +438,7 @@ private struct RelatedCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Artwork(title.backdropURL ?? title.posterURL)
-                .aspectRatio(16 / 9, contentMode: .fit)
-                .frame(width: 260)
+                .frame(width: 260, height: 260 * 9 / 16)
                 .clipShape(RoundedRectangle(cornerRadius: 10))
                 .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.hairline))
             Text(title.title).font(.subheadline.weight(.semibold)).lineLimit(1)
@@ -496,7 +534,7 @@ private struct InfoCards: View {
             let action = model.mainAction(for: torrent)
             Text("In your library")
                 .font(.headline)
-            Text([ByteCountFormatter.string(fromByteCount: torrent.torrentSize ?? 0, countStyle: .file),
+            Text([ByteCountFormatter.string(fromByteCount: model.releases(of: torrent).reduce(0) { $0 + ($1.torrentSize ?? 0) }, countStyle: .file),
                   videoCount == 1 ? "1 video" : "\(videoCount) videos"].joined(separator: " · "))
                 .font(.callout)
                 .foregroundStyle(.secondary)
@@ -547,37 +585,40 @@ private struct Tag: View {
     }
 }
 
-/// The release itself: name, size, every file, and removing it from the server.
+/// The releases themselves: name, size, every file, and removing one from the server.
 private struct ReleaseFooter: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.play) private var play
-    let torrent: Torrent
+    let releases: [Torrent]
     @Binding var showAllFiles: Bool
-    @Binding var confirmingRemove: Bool
+    @Binding var removing: Torrent?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Divider().overlay(Palette.hairline)
-            Text("Release").font(.headline).foregroundStyle(.secondary).padding(.top, 8)
-            Text(torrent.title)
-                .font(.callout)
-                .textSelection(.enabled)
-            HStack(spacing: 14) {
-                if let size = torrent.torrentSize, size > 0 {
-                    Text(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
+            Text(releases.count > 1 ? "Releases" : "Release").font(.headline).foregroundStyle(.secondary).padding(.top, 8)
+            ForEach(releases) { release in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(release.title)
+                        .font(.callout)
+                        .textSelection(.enabled)
+                    HStack(spacing: 14) {
+                        if let size = release.torrentSize, size > 0 {
+                            Text(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
+                        }
+                        let count = model.files(for: release).count
+                        if count > 0 { Text(count == 1 ? "1 file" : "\(count) files") }
+                        Button("Remove from TorrServer…", role: .destructive) { removing = release }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.red.opacity(0.9))
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 }
-                let count = model.files(for: torrent).count
-                if count > 0 { Text(count == 1 ? "1 file" : "\(count) files") }
+                .padding(.bottom, 6)
             }
-            .font(.caption)
-            .foregroundStyle(.secondary)
 
-            HStack(spacing: 16) {
-                Button(showAllFiles ? "Hide Files" : "Show All Files") {
-                    withAnimation(.easeInOut(duration: 0.2)) { showAllFiles.toggle() }
-                }
-                Button("Remove from TorrServer…", role: .destructive) { confirmingRemove = true }
-                    .foregroundStyle(.red.opacity(0.9))
+            Button(showAllFiles ? "Hide Files" : "Show All Files") {
+                withAnimation(.easeInOut(duration: 0.2)) { showAllFiles.toggle() }
             }
             .buttonStyle(.plain)
             .font(.callout.weight(.medium))
@@ -585,15 +626,17 @@ private struct ReleaseFooter: View {
 
             if showAllFiles {
                 VStack(alignment: .leading, spacing: 6) {
-                    ForEach(model.files(for: torrent)) { file in
-                        HStack {
-                            Image(systemName: file.isVideo ? "film" : "doc").foregroundStyle(.tertiary).frame(width: 18)
-                            Text(file.path).lineLimit(1).truncationMode(.middle)
-                            Spacer()
-                            Text(ByteCountFormatter.string(fromByteCount: file.length, countStyle: .file))
-                                .foregroundStyle(.tertiary)
+                    ForEach(releases) { release in
+                        ForEach(model.files(for: release)) { file in
+                            HStack {
+                                Image(systemName: file.isVideo ? "film" : "doc").foregroundStyle(.tertiary).frame(width: 18)
+                                Text(file.path).lineLimit(1).truncationMode(.middle)
+                                Spacer()
+                                Text(ByteCountFormatter.string(fromByteCount: file.length, countStyle: .file))
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .font(.caption)
                         }
-                        .font(.caption)
                     }
                 }
                 .padding(.top, 6)
