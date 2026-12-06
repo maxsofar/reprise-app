@@ -54,7 +54,7 @@ fun PhoneLibrary(model: AppModel, onPlay: (PlayRequest) -> Unit, onOpen: (String
     val scope = rememberCoroutineScope()
 
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(118.dp),
+        columns = GridCells.Adaptive(104.dp),
         modifier = Modifier.fillMaxSize().safeDrawingPadding(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
