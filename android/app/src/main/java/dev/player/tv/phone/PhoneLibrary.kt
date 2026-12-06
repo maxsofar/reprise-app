@@ -152,10 +152,11 @@ private fun Hero(
     val pager = rememberPagerState(initialPage = loopPages / 2 - (loopPages / 2) % maxOf(1, slides.size)) { if (slides.size < 2) slides.size else loopPages }
     val current = if (slides.isEmpty()) 0 else pager.currentPage % slides.size
     // Turns by itself every ten seconds; a swipe restarts the wait.
-    LaunchedEffect(pager.currentPage, slides.size) {
+    // Keyed on the settled page: currentPage flips halfway through the animation, which would cancel it and leave two slides half in view.
+    LaunchedEffect(pager.settledPage, slides.size) {
         if (slides.size < 2) return@LaunchedEffect
         delay(10_000)
-        pager.animateScrollToPage(pager.currentPage + 1)
+        if (!pager.isScrollInProgress) pager.animateScrollToPage(pager.settledPage + 1)
     }
     Box(Modifier.fillMaxWidth().height(height)) {
         HorizontalPager(pager, Modifier.fillMaxSize(), key = { it }) { page ->
