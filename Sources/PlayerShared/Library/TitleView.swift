@@ -266,14 +266,39 @@ private struct TitleHero: View {
 
 // MARK: Episodes
 
-/// All episodes in one row that runs on through the seasons. The header's picker shows the season in
-/// view and jumps to another.
+/// The episodes, and under them any extras (featurettes, shorts) as their own row, "Bonus Content".
 private struct EpisodesRow: View {
     let torrent: Torrent
     let videos: [ReleaseFile]
     let seasons: [Int]
     let tmdbId: Int?
     let upNextFile: String?
+
+    var body: some View {
+        let numbered = videos.filter { Torrent.episodeNumber($0.file.path) != nil }
+        let split = torrent.isShow && !numbered.isEmpty && numbered.count < videos.count
+        let main = split ? numbered : videos
+        VStack(alignment: .leading, spacing: 34) {
+            EpisodeStrip(torrent: torrent, videos: main, seasons: seasons.filter { $0 != TitleView.extras },
+                         tmdbId: tmdbId, upNextFile: upNextFile,
+                         heading: torrent.isShow ? "Episodes" : videos.count > 1 ? "Videos" : "Video")
+            if split {
+                EpisodeStrip(torrent: torrent, videos: videos.filter { Torrent.episodeNumber($0.file.path) == nil },
+                             seasons: [], tmdbId: tmdbId, upNextFile: upNextFile, heading: "Bonus Content")
+            }
+        }
+    }
+}
+
+/// One row of episode cards that runs on through the seasons. The header's picker shows the season in
+/// view and jumps to another.
+private struct EpisodeStrip: View {
+    let torrent: Torrent
+    let videos: [ReleaseFile]
+    let seasons: [Int]
+    let tmdbId: Int?
+    let upNextFile: String?
+    let heading: String
 
     /// The first episode in view.
     @State private var position: String?
@@ -289,14 +314,20 @@ private struct EpisodesRow: View {
                     }
                 }
                 .scrollTargetLayout()
-                .padding(.horizontal, Layout.gutter)
                 .padding(.vertical, 8)
             }
+            .contentMargins(.horizontal, Layout.gutter, for: .scrollContent)
             .scrollPosition(id: $position, anchor: .leading)
             .scrollIndicators(.never)
             .scrollClipDisabled()
             // A lazy row sizes itself from what it has built so far; the cards' height is fixed here.
             .frame(height: EpisodeCard.height + 16)
+        }
+    }
+
+    private func jump(to season: Int) {
+        if let first = videos.first(where: { TitleView.season(of: $0.file) == season }) {
+            withAnimation(.smooth) { position = first.id }
         }
     }
 
@@ -310,19 +341,13 @@ private struct EpisodesRow: View {
         HStack(spacing: 12) {
             if seasons.count > 1, let current = currentSeason {
                 Menu {
-                    ForEach(seasons, id: \.self) { s in
-                        Button {
-                            if let first = videos.first(where: { TitleView.season(of: $0.file) == s }) {
-                                withAnimation(.smooth) { position = first.id }
-                            }
-                        } label: {
-                            if s == current { Label(TitleView.seasonName(s), systemImage: "checkmark") } else { Text(TitleView.seasonName(s)) }
-                        }
+                    Picker("Season", selection: Binding(get: { current }, set: { jump(to: $0) })) {
+                        ForEach(seasons, id: \.self) { Text(TitleView.seasonName($0)).tag($0) }
                     }
                 } label: {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 8) {
                         Text(TitleView.seasonName(current)).font(.title2.weight(.bold))
-                        Image(systemName: "chevron.down").font(.system(size: 14, weight: .bold))
+                        Image(systemName: "chevron.up.chevron.down").font(.system(size: 15, weight: .semibold)).foregroundStyle(.secondary)
                     }
                     .foregroundStyle(.white)
                     .contentShape(Rectangle())
@@ -332,8 +357,7 @@ private struct EpisodesRow: View {
                 .menuIndicator(.hidden)
                 #endif
             } else {
-                Text(torrent.isShow ? "Episodes" : videos.count > 1 ? "Videos" : "Video")
-                    .font(.title2.weight(.bold))
+                Text(heading).font(.title2.weight(.bold))
             }
         }
         .padding(.horizontal, Layout.gutter)
