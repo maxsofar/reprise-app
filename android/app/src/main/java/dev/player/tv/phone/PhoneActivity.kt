@@ -66,6 +66,6 @@ class PhoneActivity : ComponentActivity() {
     }
 
     private fun play(request: PlayRequest) {
-        startActivity(PlayerActivity.intent(this, request))
+        startActivity(PlayerActivity.intent(this, request).putExtra("touch", true))
     }
 }

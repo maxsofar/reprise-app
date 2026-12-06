@@ -13,6 +13,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -256,10 +258,24 @@ class PlayerActivity : ComponentActivity() {
     private var subtitlePick: TrackPick? = null
     private var picksApplied = false
 
+    /** A touch screen, not a remote: the phone's interface asks for it, and so does any device that isn't a TV. */
+    private val touchMode by lazy {
+        intent.getBooleanExtra("touch", false) || !packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         request = requestFrom(intent) ?: run { finish(); return }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (touchMode) {
+            // Landscape, with the system bars out of the way until swiped in.
+            requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+            androidx.core.view.WindowInsetsControllerCompat(window, window.decorView).apply {
+                hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+                systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        }
         setContent { PlayerTheme { PlayerScreen() } }
         // Back through the dispatcher: since Android 16 (target 36) it no longer arrives as a key.
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
@@ -522,6 +538,16 @@ class PlayerActivity : ComponentActivity() {
         seekFrom = null
         transport = transport.copy(position = target)
         touchOverlay()
+    }
+
+    /** A finger on the touch bar: where playback will jump to, made by [commitSeek] when it lifts. */
+    private fun scrub(fraction: Float) {
+        val duration = transport.duration
+        if (duration <= 0) return
+        if (seekFrom == null) seekFrom = player?.currentPosition
+        seekTarget = clampSeek((duration * fraction).toLong())
+        seekJob?.cancel()
+        hideJob?.cancel()
     }
 
     private fun cancelSeek() {
@@ -1136,6 +1162,19 @@ class PlayerActivity : ComponentActivity() {
                 },
             )
 
+            if (touchMode && phase == Phase.Playing) {
+                // Over the picture: a tap shows or hides the controls; a double tap on a side jumps 10 s.
+                val widthPx = with(androidx.compose.ui.platform.LocalDensity.current) { maxWidth.toPx() }
+                Box(
+                    Modifier.fillMaxSize().pointerInput(Unit) {
+                        detectTapGestures(
+                            onTap = { if (controlsVisible) hideControls() else showFull() },
+                            onDoubleTap = { o -> nudge(if (o.x < widthPx / 2) -JUMP_MS else JUMP_MS) },
+                        )
+                    },
+                )
+            }
+
             val bar = barState
             AnimatedVisibility(overlay == Overlay.Mini && phase == Phase.Playing, enter = fadeIn(), exit = fadeOut(),
                 modifier = Modifier.fillMaxSize()) {
@@ -1143,11 +1182,21 @@ class PlayerActivity : ComponentActivity() {
             }
             AnimatedVisibility(overlay == Overlay.Full && phase == Phase.Playing && popup != Popup.Info,
                 enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
-                FullOverlay(
-                    episodeLine = line, title = title, ageRating = info?.let { model.extras(it)?.ageRating },
-                    t = transport, target = seekTarget, state = bar, tabs = tabs, buttons = buttons,
-                    row = overlayRow, index = overlayIndex, tabsDimmed = popup != null,
-                )
+                if (touchMode) {
+                    TouchOverlay(
+                        episodeLine = line, title = title, t = transport, target = seekTarget,
+                        buttons = buttons, episodesLabel = if ("Episodes" in tabs) "Episodes" else null,
+                        onBack = { if (!handleBack()) finish() }, onPlayPause = ::togglePlay,
+                        onSkip = { nudge(it) }, onScrub = ::scrub, onScrubEnd = ::commitSeek,
+                        onButton = ::openButton, onEpisodes = { openTab(tabs.indexOf("Episodes")) },
+                    )
+                } else {
+                    FullOverlay(
+                        episodeLine = line, title = title, ageRating = info?.let { model.extras(it)?.ageRating },
+                        t = transport, target = seekTarget, state = bar, tabs = tabs, buttons = buttons,
+                        row = overlayRow, index = overlayIndex, tabsDimmed = popup != null,
+                    )
+                }
             }
 
             // Waiting for data (a torrent fetching pieces after a jump).
@@ -1169,6 +1218,11 @@ class PlayerActivity : ComponentActivity() {
             val src = torrentSource
             AnimatedVisibility(episodesOpen && src != null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
                 if (src != null) PlayerEpisodes(model, src.hash, src.fileIndex, ::playFile)
+            }
+
+            // Touch: a tap outside a menu closes it.
+            if (touchMode && popup != null && popup != Popup.Episodes) {
+                Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { if (!handleBack()) finish() } })
             }
 
             when (popup) {
