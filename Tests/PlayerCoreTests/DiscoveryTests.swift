@@ -37,9 +37,7 @@ struct DiscoveryTests {
     @Test func recognisesSyncHealth() {
         #expect(ServerDiscovery.parseHealth(Data(#"{"ok": true, "version": 1, "seq": 24}"#.utf8)) == "player-sync v1")
         #expect(ServerDiscovery.parseHealth(Data(#"{"status": "up"}"#.utf8)) == nil)
-        // A catalog-only server isn't a sync server.
-        #expect(ServerDiscovery.parseHealth(Data(#"{"ok": true, "seq": 0, "sync": false, "catalog": true}"#.utf8)) == nil)
-        #expect(ServerDiscovery.parseHealth(Data(#"{"ok": true, "seq": 3, "sync": true, "catalog": true}"#.utf8)) == "player-sync v1")
+        #expect(ServerDiscovery.parseHealth(Data(#"{"ok": true, "seq": 3, "sync": true}"#.utf8)) == "player-sync v1")
     }
 
     @Test func findsServersAmongHosts() async throws {

@@ -1,0 +1,15 @@
+# Progress sync for the Player apps:  docker compose up -d   (from this folder)
+# Then in each player: Settings → Progress sync → Sync server → <this machine>:8095
+services:
+  player-sync:
+    build: .
+    container_name: player-sync
+    restart: unless-stopped
+    ports: ["8095:8095"]
+    volumes: ["player-sync:/data"]
+    environment:
+      # Optional: require a token, and enter the same one in each player's settings.
+      # PLAYER_SYNC_TOKEN: "change-me"
+
+volumes:
+  player-sync:

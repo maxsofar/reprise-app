@@ -84,7 +84,6 @@ fun SettingsScreen(model: AppModel, nav: NavSlot) {
     val driveFocus = remember { FocusRequester() }
     var driveMoved by remember { mutableStateOf(false) }
     var catalogAddress by remember { mutableStateOf(model.catalogAddress) }
-    var catalogToken by remember { mutableStateOf("") }
     var catalogStatus by remember { mutableStateOf<Status>(Status.Idle) }
     val firstFocus = remember { FocusRequester() }
 
@@ -166,7 +165,7 @@ fun SettingsScreen(model: AppModel, nav: NavSlot) {
         catalogStatus = Status.Working
         scope.launch {
             catalogStatus = try {
-                model.updateCatalog(catalogAddress, catalogToken.ifEmpty { model.currentCatalogToken() })
+                model.updateCatalog(catalogAddress)
                 Status.Ok(catalogOn(model))
             } catch (e: Exception) {
                 Status.Failed(e.message ?: e.javaClass.simpleName)
@@ -282,7 +281,6 @@ fun SettingsScreen(model: AppModel, nav: NavSlot) {
         item {
             Column(Modifier.widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 TvTextField(catalogAddress, { catalogAddress = it }, "Address", "192.168.1.10:9118", keyboardType = KeyboardType.Ascii)
-                TvTextField(catalogToken, { catalogToken = it }, "Access token (optional)", "unchanged if left empty", password = true)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Button(
                         enabled = catalogStatus != Status.Working,
@@ -296,8 +294,8 @@ fun SettingsScreen(model: AppModel, nav: NavSlot) {
                 }
                 FinderRow(model, DiscoveredServer.Kind.Catalog, catalogAddress, { scope.launch { findServers() } }, ::pick)
                 Text(
-                    "To find and watch titles online: your Lampac's address (port 9118 is assumed when none is given), " +
-                        "or a player-sync service started with --catalog-upstream. Leave it empty to turn watching online off.",
+                    "To find and watch titles online: your Lampac's address (port 9118 is assumed when none is given). " +
+                        "Leave it empty to turn watching online off.",
                     color = AppColors.secondaryText, style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -420,11 +418,7 @@ private fun DriveSync(
     )
 }
 
-private fun catalogOn(model: AppModel) = when {
-    model.catalogClient == null -> "Off"
-    model.catalogIsLampac -> "On · Lampac"
-    else -> "On · player-sync"
-}
+private fun catalogOn(model: AppModel) = if (model.catalogClient == null) "Off" else "On · Lampac"
 
 /** A row of language chips; the first one means "none chosen". */
 @OptIn(ExperimentalTvMaterial3Api::class)
@@ -470,7 +464,7 @@ private fun FinderRow(
                 when (kind) {
                     DiscoveredServer.Kind.TorrServer -> "No TorrServer found on port 8090."
                     DiscoveredServer.Kind.Sync -> "No sync server found on port 8095."
-                    DiscoveredServer.Kind.Catalog -> "No Lampac (port 9118) or online catalog (port 8095) found."
+                    DiscoveredServer.Kind.Catalog -> "No Lampac (port 9118) found."
                 },
                 color = AppColors.secondaryText,
             )

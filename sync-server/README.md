@@ -10,12 +10,21 @@ Pick whichever matches how you run TorrServer.
 
 **Docker**
 
+From this folder:
+
+```bash
+docker compose up -d
+```
+
+That builds the image, keeps progress in a `player-sync` volume, restarts with the machine, and
+checks itself (`docker ps` shows it as healthy). Without Compose:
+
 ```bash
 docker build -t player-sync .
 docker run -d --name player-sync --restart unless-stopped -p 8095:8095 -v player-sync:/data player-sync
 ```
 
-Docker Compose, next to TorrServer:
+To add it to an existing Compose file, next to TorrServer:
 
 ```yaml
   player-sync:
@@ -25,6 +34,8 @@ Docker Compose, next to TorrServer:
     volumes: ["player-sync:/data"]
     # environment: { PLAYER_SYNC_TOKEN: "change-me" }
 ```
+
+Progress sync needs nothing else: not Lampac, not TorrServer.
 
 **systemd (plain Linux)**
 
@@ -90,23 +101,11 @@ Whoever builds the app needs a Google OAuth client for it, once:
 Every device that syncs through Drive must use a client from the same Google Cloud project: what
 the app may see in Drive belongs to the project, not to one client.
 
-## Online catalog (optional, TV)
+## Online catalog (TV)
 
-The same service can also be the TV's online catalog: give it a Lampac provider with
-`--catalog-upstream` (or `PLAYER_CATALOG_UPSTREAM`), for example
-`--catalog-upstream http://127.0.0.1:9118/lite/rezka`. In the TV app it's a separate setting,
-**Settings → Online catalog**, with its own address, so the two can live on different machines:
-
-```bash
-# sync and the catalog on one server
-python3 player_sync.py --port 8095 --db ./progress.db --catalog-upstream http://127.0.0.1:9118/lite/rezka
-# a catalog-only server (no database; progress stays on each device, or syncs elsewhere)
-python3 player_sync.py --port 8096 --no-sync --catalog-upstream http://127.0.0.1:9118/lite/rezka
-```
-
-`/v1/health` says which of the two a server runs (`"sync"`, `"catalog"`). Online titles saved
-to the library stay on the TV, and travel to other devices with progress when sync (a server or a
-folder) is set up.
+player-sync has nothing to do with it: the TV app talks to Lampac by itself. Enter Lampac's
+address in **Settings → Online catalog** (port 9118 is assumed). Online titles saved to the
+library travel to other devices with progress when sync (a server or a folder) is set up.
 
 ## Security
 

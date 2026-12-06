@@ -17,7 +17,7 @@ import java.net.URL
 
 /** A server found on the local network. [address] is what goes in the settings field. */
 data class DiscoveredServer(val kind: Kind, val host: String, val port: Int, val detail: String) {
-    /** What a server is found for: TorrServer, or one of player-sync's two features. */
+    /** What a server is found for: TorrServer, player-sync (progress sync), or Lampac (the online catalog). */
     enum class Kind { TorrServer, Sync, Catalog }
     val address: String get() = "$host:$port"
 }
@@ -49,7 +49,7 @@ object ServerDiscovery {
                         val sync = async { probeSync(host, fetch) }
                         val lampac = async { probeLampac(host, fetch) }
                         torr.await()?.let { send(it) }
-                        sync.await().forEach { send(it) }
+                        sync.await()?.let { send(it) }
                         lampac.await()?.let { send(it) }
                     }
                 }
@@ -65,14 +65,11 @@ object ServerDiscovery {
         fetch("http://$host:$TORRSERVER_PORT/echo")?.let(::parseEcho)
             ?.let { DiscoveredServer(DiscoveredServer.Kind.TorrServer, host, TORRSERVER_PORT, it) }
 
-    /** player-sync answers once for each feature it runs: progress sync, the online catalog, or both. */
-    private fun probeSync(host: String, fetch: (String) -> String?): List<DiscoveredServer> {
-        val body = fetch("http://$host:$SYNC_PORT/v1/health") ?: return emptyList()
-        val detail = parseHealth(body) ?: return emptyList()
-        return features(body).map { DiscoveredServer(it, host, SYNC_PORT, detail) }
-    }
+    private fun probeSync(host: String, fetch: (String) -> String?): DiscoveredServer? =
+        fetch("http://$host:$SYNC_PORT/v1/health")?.let(::parseHealth)
+            ?.let { DiscoveredServer(DiscoveredServer.Kind.Sync, host, SYNC_PORT, it) }
 
-    /** Lampac lists its online providers for a title; that's the catalog too, asked directly. */
+    /** Lampac lists its online providers for a title: that's the online catalog. */
     private fun probeLampac(host: String, fetch: (String) -> String?): DiscoveredServer? =
         fetch("http://$host:$LAMPAC_PORT/lite/events?title=test")?.takeIf(::isLampacEvents)
             ?.let { DiscoveredServer(DiscoveredServer.Kind.Catalog, host, LAMPAC_PORT, "Lampac") }
@@ -115,18 +112,6 @@ object ServerDiscovery {
         if (!obj.optBoolean("ok") || obj.opt("seq") !is Int && obj.opt("seq") !is Long) return null
         "player-sync v${obj.optInt("version", 1)}"
     }.getOrNull()
-
-    /**
-     * The features a player-sync server runs, from its /v1/health. One from before the two were
-     * told apart says nothing: it always syncs, and may have the catalog (only trying it tells).
-     */
-    fun features(body: String): Set<DiscoveredServer.Kind> = runCatching {
-        val obj = JSONObject(body)
-        buildSet {
-            if (obj.optBoolean("sync", true)) add(DiscoveredServer.Kind.Sync)
-            if (obj.optBoolean("catalog", false)) add(DiscoveredServer.Kind.Catalog)
-        }
-    }.getOrDefault(emptySet())
 
     // Addresses to try
 

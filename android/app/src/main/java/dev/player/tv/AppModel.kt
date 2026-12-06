@@ -43,7 +43,6 @@ import dev.player.tv.data.UpNextItem
 import dev.player.tv.data.TorrServerConfig
 import dev.player.tv.data.TorrentFile
 import dev.player.tv.data.CatalogClient
-import dev.player.tv.data.CatalogServerClient
 import dev.player.tv.data.LampacClient
 import dev.player.tv.data.CatalogEntry
 import dev.player.tv.data.CatalogEpisodes
@@ -284,29 +283,18 @@ class AppModel private constructor(context: Context) {
     var syncState by mutableStateOf<SyncState>(SyncState.Off)
         private set
 
-    // The online catalog: a setting of its own, apart from sync (another server, or none). A TV
-    // set up before the two were apart used the sync server for both; it keeps doing so.
+    // The online catalog: Lampac, asked directly; a setting of its own, apart from sync. A TV that
+    // used player-sync's catalog proxy (since removed) has nothing there any more: it's cleared.
     init {
-        if (!prefs.contains("catalogAddress")) {
-            prefs.edit().putString("catalogAddress", syncAddress)
-                .putString("catalogToken", prefs.getString("syncToken", "") ?: "").apply()
+        if (prefs.getString("catalogKind", null) == "server") {
+            prefs.edit().remove("catalogAddress").remove("catalogToken").remove("catalogKind").apply()
         }
     }
     var catalogAddress by mutableStateOf(prefs.getString("catalogAddress", "") ?: "")
         private set
-    private var catalogToken = secret("catalogToken")
-
-    /** Whether the catalog's address is Lampac's own, or a player-sync passing Lampac through. */
-    var catalogIsLampac by mutableStateOf(prefs.getString("catalogKind", null) == "lampac")
-        private set
-
-    val catalogConfig: SyncServerConfig?
-        get() = if (catalogIsLampac) null else TorrServerConfig.normalizedUrl(catalogAddress, DEFAULT_SYNC_PORT)
-            ?.let { SyncServerConfig(it, catalogToken.ifEmpty { null }) }
 
     val catalogClient: CatalogClient?
-        get() = if (catalogIsLampac) lampacOrigin(catalogAddress, LampacClient.DEFAULT_PORT)?.let(::LampacClient)
-        else catalogConfig?.let(::CatalogServerClient)
+        get() = lampacOrigin(catalogAddress, LampacClient.DEFAULT_PORT)?.let(::LampacClient)
 
     /** Scheme, host and port of an address as typed: Lampac's own address, whatever path was pasted with it. */
     private fun lampacOrigin(address: String, port: Int): String? =
@@ -314,53 +302,20 @@ class AppModel private constructor(context: Context) {
             ?.let { u -> "${u.scheme}://${u.host}${if (u.port > 0) ":${u.port}" else ""}" }
 
     /**
-     * Finds what answers at [address] (Lampac, or player-sync running the catalog) before saving;
-     * with no port given, Lampac's 9118 is tried first, then player-sync's 8095. An empty address
-     * turns watching online off (titles saved earlier stay in the library).
+     * Checks Lampac answers at [address] (port 9118 when none is given) before saving. An empty
+     * address turns watching online off (titles saved earlier stay in the library).
      */
-    suspend fun updateCatalog(address: String, token: String) {
+    suspend fun updateCatalog(address: String) {
         val trimmed = address.trim()
-        var lampac = false
         if (trimmed.isNotEmpty()) {
-            TorrServerConfig.normalizedUrl(trimmed, DEFAULT_SYNC_PORT)
+            val origin = lampacOrigin(trimmed, LampacClient.DEFAULT_PORT)
                 ?: throw IllegalArgumentException("Enter an address like 192.168.1.10:9118")
-            var failure: Exception? = null
-            suspend fun tryLampac(port: Int): Boolean = try {
-                lampacOrigin(trimmed, port)?.let { LampacClient.check(it) } == true
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                failure = failure ?: e
-                false
-            }
-            suspend fun trySync(): Boolean = try {
-                val url = TorrServerConfig.normalizedUrl(trimmed, DEFAULT_SYNC_PORT)!!
-                val headers = token.takeIf { it.isNotEmpty() }?.let { mapOf("Authorization" to "Bearer $it") } ?: emptyMap()
-                val health = JSONObject(dev.player.tv.data.Http.send("$url/v1/health", headers = headers, timeoutMs = 10_000))
-                // A server from before the two were apart doesn't say; it's taken at its word.
-                if (health.has("catalog") && !health.optBoolean("catalog")) {
-                    throw IllegalStateException("That server has no online catalog: start it with --catalog-upstream.")
-                }
-                true
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                failure = if (e is IllegalStateException) e else failure ?: e
-                false
-            }
-            lampac = when {
-                tryLampac(LampacClient.DEFAULT_PORT) -> true
-                trySync() -> false
-                else -> throw failure ?: IllegalStateException("Neither Lampac nor player-sync answers there.")
-            }
+            if (!LampacClient.check(origin)) throw IllegalStateException("That isn't Lampac: it doesn't list online providers.")
         }
         catalogAddress = trimmed
-        catalogToken = token
-        catalogIsLampac = lampac
-        prefs.edit().putString("catalogAddress", trimmed).putString("catalogToken", dev.player.tv.data.Secrets.encrypt(token))
-            .putString("catalogKind", if (lampac) "lampac" else "server").apply()
+        prefs.edit().putString("catalogAddress", trimmed).putString("catalogKind", "lampac").apply()
         catalogRefs.clear()
     }
-
-    fun currentCatalogToken(): String = catalogToken
 
     /** Set once the store knows the sync server; the activity starts syncing before then on a cold start. */
     private val storeReady = CompletableDeferred<Unit>()

@@ -6,10 +6,8 @@ import java.net.URI
 import java.net.URLEncoder
 
 /*
- * The online catalog: Lampac's online providers (Rezka, Filmix…), asked directly (Lampac.kt) or
- * through player-sync started with --catalog-upstream (the `/v1/catalog` endpoints, see
- * sync-server/player_sync.py): streams that don't go through TorrServer. Its address is a
- * setting of its own, apart from sync's.
+ * The online catalog: Lampac's online providers (Rezka, Filmix…), asked directly (Lampac.kt):
+ * streams that don't go through TorrServer. Its address is a setting of its own, apart from sync's.
  *
  * A film answers a search with its voices ("variants"), each opening to streams. A show answers
  * with its voices and the seasons of the current one; a season opens to its episodes, an episode
@@ -95,11 +93,7 @@ data class CatalogResponse(
     val bestUrl: String? get() = best?.url
 }
 
-/**
- * Where online titles come from: Lampac itself, or player-sync passing Lampac through. Both
- * answer in [CatalogResponse]'s terms, and with the same refs, so a title saved through one
- * opens through the other.
- */
+/** Where online titles come from (Lampac), answered in [CatalogResponse]'s terms. */
 interface CatalogClient {
     /** A title from one provider ([source] null: the default one, Rezka). */
     suspend fun search(query: String, year: Int? = null, source: String? = null, original: String? = null, serial: Boolean? = null): CatalogResponse
@@ -113,49 +107,12 @@ interface CatalogClient {
     /** A stream's address from an answer, made whole. */
     fun resolve(pathOrUrl: String): String
 
-    /** The headers a stream at [url] needs (a token for our own server; none for anyone else's). */
+    /** The headers a stream at [url] needs. */
     fun headersFor(url: String): Map<String, String>
 }
 
 internal fun catalogQuery(vararg pairs: Pair<String, String?>): String =
     pairs.filter { it.second != null }.joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, "UTF-8")}" }
-
-/** Client for player-sync's `/v1/catalog` endpoints. */
-class CatalogServerClient(val config: SyncServerConfig) : CatalogClient {
-    private val headers: Map<String, String>
-        get() = config.token?.takeIf { it.isNotEmpty() }?.let { mapOf("Authorization" to "Bearer $it") } ?: emptyMap()
-
-    override suspend fun search(query: String, year: Int?, source: String?, original: String?, serial: Boolean?): CatalogResponse =
-        get("${config.baseUrl}/v1/catalog/search?" + params(query, year, original, serial, "source" to source))
-
-    override suspend fun sources(query: String, year: Int?, original: String?, serial: Boolean?, tmdbId: Int?): List<CatalogSource> {
-        val o = JSONObject(Http.send(
-            "${config.baseUrl}/v1/catalog/sources?" + params(query, year, original, serial, "tmdb" to tmdbId?.toString()),
-            headers = headers, timeoutMs = 30_000,
-        ))
-        return o.optJSONArray("sources").catObjects().mapNotNull { s ->
-            CatalogSource(s.catString("id") ?: return@mapNotNull null, s.optString("name").ifEmpty { s.getString("id") })
-        }
-    }
-
-    private fun params(query: String, year: Int?, original: String?, serial: Boolean?, extra: Pair<String, String?>): String =
-        catalogQuery("q" to query, "year" to year?.toString(), "original" to original?.takeIf { it != query },
-            "serial" to serial?.let { if (it) "1" else "0" }, extra)
-
-    override suspend fun item(ref: String): CatalogResponse =
-        get("${config.baseUrl}/v1/catalog/item?ref=${URLEncoder.encode(ref, "UTF-8")}")
-
-    /** A path the server returned (`/v1/catalog/asset?ref=…`) as a full address. */
-    override fun resolve(pathOrUrl: String): String =
-        if (Regex("^[a-zA-Z][a-zA-Z0-9+.-]*://").containsMatchIn(pathOrUrl)) pathOrUrl
-        else URI(config.baseUrl + "/").resolve(pathOrUrl.removePrefix("/")).toString()
-
-    // Our own server's address needs the token; a provider's own (Filmix's files) must not get it.
-    override fun headersFor(url: String) = if (url.startsWith(config.baseUrl)) headers else emptyMap()
-
-    private suspend fun get(url: String): CatalogResponse =
-        CatalogResponse.parse(JSONObject(Http.send(url, headers = headers, timeoutMs = 30_000)))
-}
 
 /**
  * A catalog title saved to the library. Kept on the TV, and with sync set up also as a record in

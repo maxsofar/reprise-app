@@ -104,11 +104,10 @@ public enum ServerDiscovery {
         return text
     }
 
-    /// player-sync's `/v1/health`: {"ok": true, "version": 1, "seq": N}; nil for one that runs
-    /// only the online catalog ("sync": false), which these apps have no use for.
+    /// player-sync's `/v1/health`: {"ok": true, "version": 1, "seq": N}.
     static func parseHealth(_ data: Data) -> String? {
         guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              obj["ok"] as? Bool == true, obj["seq"] is Int, obj["sync"] as? Bool != false
+              obj["ok"] as? Bool == true, obj["seq"] is Int
         else { return nil }
         return "player-sync v\(obj["version"] as? Int ?? 1)"
     }
