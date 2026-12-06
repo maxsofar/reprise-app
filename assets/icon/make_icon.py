@@ -128,9 +128,9 @@ def rounded_triangle(tri, R, arc=10):
     return out
 
 # Liquid-glass play triangle riding the end of the fill.
-hull = rounded_triangle([(-0.30, -0.44), (0.50, 0.0), (-0.30, 0.44)], 0.14)
-play = prism("play", hull, TOP - 0.02, TOP + 0.30, (0.033, 0))  # centroid of the triangle at the centre of the icon
-bevel(play, 0.13, 16, angle=15, profile=0.7)
+hull = rounded_triangle([(-0.405, -0.594), (0.675, 0.0), (-0.405, 0.594)], 0.19)
+play = prism("play", hull, TOP - 0.02, TOP + 0.30, (0.045, 0))  # centroid of the triangle at the centre of the icon
+bevel(play, 0.16, 16, angle=15, profile=0.7)
 gm = bpy.data.materials.new("glass"); gm.use_nodes = True
 g = gm.node_tree.nodes["Principled BSDF"]
 g.inputs["Base Color"].default_value = (0.88, 0.86, 1.0, 1)
