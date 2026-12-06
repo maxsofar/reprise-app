@@ -1187,7 +1187,7 @@ class PlayerActivity : ComponentActivity() {
                     TouchOverlay(
                         episodeLine = line, title = title, t = transport, target = seekTarget,
                         buttons = buttons, episodesLabel = if ("Episodes" in tabs) "Episodes" else null,
-                        onBack = { if (!handleBack()) finish() }, onPlayPause = ::togglePlay,
+                        onBack = { finish() }, onPlayPause = ::togglePlay,
                         onSkip = { nudge(it) }, onScrub = ::scrub, onScrubEnd = ::commitSeek,
                         onButton = ::openButton, onEpisodes = { openTab(tabs.indexOf("Episodes")) },
                     )
