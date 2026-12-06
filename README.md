@@ -10,8 +10,9 @@ the sync service on the local network by themselves.
 - Progress sync through Google Drive, a self-hosted sync server, or a WebDAV folder
 - First-run tour, empty and loading states, and an Apple TV-style Settings on the TV
 
-The name is Reprise. Internal identifiers keep the working name (`Player…` targets, `dev.player.*` bundle and package ids,
-the `Player Sync` Drive folder) so existing installs, Keychain items and synced data carry on unchanged.
+The name is Reprise (bundle and application ids `dev.reprise.*`). Code-level names keep the working name (the `Player…`
+Swift targets, the Kotlin package `dev.player.tv`) and so does the `Player Sync` Drive folder, so synced progress is
+unchanged.
 
 One repository holds all the apps because they share a sync protocol, record format and design; a change
 to one usually touches the others, and one history keeps them in step.

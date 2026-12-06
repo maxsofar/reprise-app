@@ -1,7 +1,7 @@
 import Foundation
 import os
 
-private let log = Logger(subsystem: "dev.player", category: "GoogleDrive")
+private let log = Logger(subsystem: "dev.reprise", category: "GoogleDrive")
 
 /// Something Google said no to, worded for the viewer.
 public struct GoogleError: LocalizedError, Sendable, Equatable {

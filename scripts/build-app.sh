@@ -24,7 +24,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <dict>
     <key>CFBundleName</key><string>Reprise</string>
     <key>CFBundleDisplayName</key><string>Reprise</string>
-    <key>CFBundleIdentifier</key><string>dev.player.mac</string>
+    <key>CFBundleIdentifier</key><string>dev.reprise.mac</string>
     <key>CFBundleExecutable</key><string>Player</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>0.1.0</string>

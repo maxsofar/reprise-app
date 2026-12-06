@@ -23,7 +23,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "dev.player.tv"
+        applicationId = "dev.reprise.tv"
         minSdk = 28
         targetSdk = 36
         versionCode = 1
