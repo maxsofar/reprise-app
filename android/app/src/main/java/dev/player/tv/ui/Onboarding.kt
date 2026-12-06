@@ -182,10 +182,11 @@ private fun SyncStep(model: AppModel, next: () -> Unit) {
 
         code != null -> EmptyState(
             Tint.green, Icons.Filled.Refresh, "Sign in with your phone",
-            "Scan the code, or go to ${code!!.url.removePrefix("https://").removePrefix("www.")} and enter:",
+            body = "Scan the code, or go to ${code!!.url.removePrefix("https://").removePrefix("www.")} and enter:",
+            compact = true,
             extra = {
                 Row(horizontalArrangement = spacedBy(26.dp), verticalAlignment = Alignment.CenterVertically) {
-                    QrImage(code!!.url, 150.dp)
+                    QrImage(code!!.url, 130.dp)
                     Text(code!!.userCode, fontSize = 44.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 5.sp)
                 }
             },

@@ -56,6 +56,8 @@ fun EmptyState(
     body: String,
     modifier: Modifier = Modifier,
     busy: Boolean = false,
+    /** For a page with more on it (a code and its QR): a smaller tile, and room kept at the foot for the page dots. */
+    compact: Boolean = false,
     detail: String? = null,
     extra: @Composable () -> Unit = {},
     actions: @Composable () -> Unit = {},
@@ -67,12 +69,16 @@ fun EmptyState(
         ),
         contentAlignment = Alignment.Center,
     ) {
-        Column(Modifier.padding(horizontal = Gutter), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = spacedBy(18.dp)) {
-            Box(Modifier.size(150.dp).clip(RoundedCornerShape(36.dp)).background(tint), contentAlignment = Alignment.Center) {
-                if (busy) Spinner(Modifier.size(64.dp))
-                else Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(84.dp))
+        Column(
+            Modifier.padding(horizontal = Gutter).padding(bottom = if (compact) 36.dp else 0.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = spacedBy(if (compact) 12.dp else 18.dp),
+        ) {
+            val tile = if (compact) 88.dp else 150.dp
+            Box(Modifier.size(tile).clip(RoundedCornerShape(tile * 0.24f)).background(tint), contentAlignment = Alignment.Center) {
+                if (busy) Spinner(Modifier.size(tile * 0.43f))
+                else Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(tile * 0.56f))
             }
-            Text(title, fontSize = 34.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
+            Text(title, fontSize = if (compact) 30.sp else 34.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
             Text(body, fontSize = 21.sp, lineHeight = 30.sp, color = Color(0xFFC5CBD6), textAlign = TextAlign.Center, modifier = Modifier.width(560.dp))
             if (detail != null) {
                 Text(detail, fontSize = 17.sp, color = AppColors.secondaryText, textAlign = TextAlign.Center, maxLines = 2, modifier = Modifier.width(560.dp))
