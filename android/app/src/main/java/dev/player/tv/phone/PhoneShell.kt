@@ -103,7 +103,8 @@ fun PhoneShell(model: AppModel, onPlay: (PlayRequest) -> Unit, onOpen: (String) 
     val haptic = LocalHapticFeedback.current
     val wide = LocalConfiguration.current.screenWidthDp >= 600
     // On a tablet Settings is a tab in the side rail; on a phone it is its own screen.
-    val onSettings: () -> Unit = if (wide) ({ tab = Tab.Settings.ordinal }) else onSettingsScreen
+    // On a tablet the rail has Settings, so the pages carry no gear of their own.
+    val onSettings: (() -> Unit)? = if (wide) null else onSettingsScreen
     val tabs = if (wide) Tab.entries else Tab.entries.filter { it != Tab.Settings }
     val colors = NavigationBarItemDefaults.colors(
         selectedIconColor = Color.White, selectedTextColor = Color.White,
@@ -164,7 +165,7 @@ private enum class Sort(val label: String) { Added("Recently Added"), Title("Tit
 
 /** Shows or Movies: every poster in a grid, with the count and a sort menu. */
 @Composable
-private fun Browse(model: AppModel, shows: Boolean, onOpen: (String) -> Unit, onSettings: () -> Unit) {
+private fun Browse(model: AppModel, shows: Boolean, onOpen: (String) -> Unit, onSettings: (() -> Unit)?) {
     val wide = LocalConfiguration.current.screenWidthDp >= 600
     val gutter = if (wide) 32.dp else 16.dp
     var sort by rememberSaveable { mutableIntStateOf(0) }

@@ -76,7 +76,7 @@ private fun AppModel.heroSlides(): List<Torrent> =
  * by itself every ten seconds), then Continue Watching and shelves of posters.
  */
 @Composable
-fun PhoneLibrary(model: AppModel, onPlay: (PlayRequest) -> Unit, onOpen: (String) -> Unit, onSettings: () -> Unit) {
+fun PhoneLibrary(model: AppModel, onPlay: (PlayRequest) -> Unit, onOpen: (String) -> Unit, onSettings: (() -> Unit)?) {
     val wide = LocalConfiguration.current.screenWidthDp >= 600
     val gutter = if (wide) 32.dp else 16.dp
     val slides = model.heroSlides()
@@ -119,11 +119,11 @@ fun PhoneLibrary(model: AppModel, onPlay: (PlayRequest) -> Unit, onOpen: (String
 
 /** Refresh and settings, in the page's top corner (they scroll away with the hero). */
 @Composable
-internal fun TopButtons(model: AppModel, onSettings: () -> Unit, modifier: Modifier = Modifier) {
+internal fun TopButtons(model: AppModel, onSettings: (() -> Unit)?, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     Row(modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp), horizontalArrangement = Arrangement.End) {
         RoundButton(Icons.Rounded.Refresh, "Refresh", alpha = if (model.isRefreshing) 0.4f else 0.95f) { scope.launch { model.syncNow(); model.refresh() } }
-        RoundButton(Icons.Rounded.Settings, "Settings", onClick = onSettings)
+        if (onSettings != null) RoundButton(Icons.Rounded.Settings, "Settings", onClick = onSettings)
     }
 }
 
