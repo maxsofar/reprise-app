@@ -5,7 +5,7 @@ import PlayerCore
 
 /// Artwork for files and folders: what TMDB says each name is, looked up in the background and
 /// kept on disk a month (a name's answer rarely changes). Works with the TMDB token the app was
-/// built with (Info.plist's TMDBToken); without one, nothing is looked up.
+/// built with (Info.plist's TMDBToken), or through the project's proxy when there is none.
 @MainActor @Observable
 public final class FileArtStore {
     public static let shared = FileArtStore()
@@ -16,9 +16,8 @@ public final class FileArtStore {
     @ObservationIgnored private var asked = Set<NameGuess>()
     @ObservationIgnored private var seasonsAsked = Set<String>()
     @ObservationIgnored private let client: TMDBClient? = {
-        guard let token = Bundle.main.object(forInfoDictionaryKey: "TMDBToken") as? String,
-              !token.isEmpty, !token.hasPrefix("$(") else { return nil }
-        return TMDBClient(token: token)
+        let token = Bundle.main.object(forInfoDictionaryKey: "TMDBToken") as? String ?? ""
+        return TMDBClient(token: token.hasPrefix("$(") ? "" : token)
     }()
     @ObservationIgnored private let directory: URL = {
         let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("tmdb-names", isDirectory: true)

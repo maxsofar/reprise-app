@@ -6,7 +6,7 @@ plugins {
 }
 
 // The TMDB token (for age ratings, genres and cast) lives in local.properties, out of git:
-// tmdb.token=eyJ…  Without it the app just shows what Lampa saved.
+// tmdb.token=eyJ…  Without it the app asks TMDB through the project's proxy instead.
 val localProps = Properties().apply {
     rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
 }

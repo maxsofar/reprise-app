@@ -173,13 +173,17 @@ public enum FileArt {
     }
 }
 
-/// Asks TMDB about films and shows, with an API Read Access Token.
+/// Asks TMDB about films and shows. With an API Read Access Token (a build from source with its own)
+/// it goes to TMDB directly; with none, which is every release build, through `proxy`, which adds the
+/// project's key so users never need one.
 public struct TMDBClient: Sendable {
+    public static let proxy = "https://player-site-delta.vercel.app/api/tmdb"
+    private var base: String { token.isEmpty ? Self.proxy : "https://api.themoviedb.org/3" }
     let token: String
     let language: String
     private let session: URLSession
 
-    public init(token: String, language: String = "ru-RU", session: URLSession = .shared) {
+    public init(token: String = "", language: String = "ru-RU", session: URLSession = .shared) {
         self.token = token
         self.language = language
         self.session = session
@@ -187,21 +191,21 @@ public struct TMDBClient: Sendable {
 
     /// TMDB's answer to a search, as it came (for keeping on disk); `parseSearch` reads it.
     public func searchData(_ query: String) async throws -> Data {
-        var c = URLComponents(string: "https://api.themoviedb.org/3/search/multi")!
+        var c = URLComponents(string: "\(base)/search/multi")!
         c.queryItems = [.init(name: "query", value: query), .init(name: "language", value: language), .init(name: "include_adult", value: "false")]
         return try await get(c.url!)
     }
 
     /// A season's episodes, by episode number.
     public func season(id: Int, season: Int) async throws -> [Int: TMDBEpisode] {
-        var c = URLComponents(string: "https://api.themoviedb.org/3/tv/\(id)/season/\(season)")!
+        var c = URLComponents(string: "\(base)/tv/\(id)/season/\(season)")!
         c.queryItems = [.init(name: "language", value: language)]
         return Self.parseSeason(try await get(c.url!))
     }
 
     private func get(_ url: URL) async throws -> Data {
         var req = URLRequest(url: url, timeoutInterval: 20)
-        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if !token.isEmpty { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         let (data, response) = try await session.data(for: req)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { throw URLError(.badServerResponse) }

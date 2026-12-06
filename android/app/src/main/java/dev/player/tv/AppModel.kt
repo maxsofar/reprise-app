@@ -694,8 +694,8 @@ class AppModel private constructor(context: Context) {
         }.join()
     }
 
-    // TMDB: age rating, genres and cast (with the token from local.properties; none, none fetched).
-    private val tmdb = BuildConfig.TMDB_TOKEN.takeIf { it.isNotBlank() }?.let { TmdbClient(it) }
+    // TMDB: age rating, genres and cast. A token in local.properties goes to TMDB directly; none, through the proxy.
+    private val tmdb: TmdbClient? = TmdbClient(BuildConfig.TMDB_TOKEN)
     private val tmdbExtras = mutableStateMapOf<Int, TmdbExtras>()
     private val tmdbAsked = HashSet<Int>()
 

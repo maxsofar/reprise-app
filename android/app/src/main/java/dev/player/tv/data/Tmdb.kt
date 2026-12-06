@@ -64,8 +64,16 @@ data class TmdbEpisode(
     val runtime: Int?,
 )
 
-/** Asks TMDB about a title, with the user's own API Read Access Token. */
-class TmdbClient(private val token: String, private val language: String = "ru-RU") {
+/**
+ * Asks TMDB about a title. With an API Read Access Token (a build from source with its own) it
+ * goes to TMDB directly; with none, which is every release build, through [PROXY], which adds
+ * the project's key so users never need one.
+ */
+class TmdbClient(private val token: String = "", private val language: String = "ru-RU") {
+    private val base = if (token.isBlank()) PROXY else "https://api.themoviedb.org/3"
+    private val headers = if (token.isBlank()) mapOf("Accept" to "application/json")
+    else mapOf("Authorization" to "Bearer $token", "Accept" to "application/json")
+
     suspend fun extras(id: Int, isSeries: Boolean): TmdbExtras = parse(JSONObject(extrasJson(id, isSeries)), isSeries)
 
     /** TMDB's answer as it came, for keeping on disk; [parse] reads it. */
@@ -75,9 +83,9 @@ class TmdbClient(private val token: String, private val language: String = "ru-R
         // Logos and trailers in other languages come only when asked for by name; null is "no words".
         val lang = language.substringBefore('-')
         val body = Http.send(
-            "https://api.themoviedb.org/3/$kind/$id?language=${URLEncoder.encode(language, "UTF-8")}&append_to_response=$more" +
+            "$base/$kind/$id?language=${URLEncoder.encode(language, "UTF-8")}&append_to_response=$more" +
                 "&include_image_language=$lang,en,null&include_video_language=$lang,en",
-            headers = mapOf("Authorization" to "Bearer $token", "Accept" to "application/json"),
+            headers = headers,
         )
         return body
     }
@@ -88,22 +96,24 @@ class TmdbClient(private val token: String, private val language: String = "ru-R
     /** TMDB's answer to [search] as it came, for keeping on disk; [parseSearch] reads it. */
     suspend fun searchJson(query: String): String {
         return Http.send(
-            "https://api.themoviedb.org/3/search/multi?query=${URLEncoder.encode(query, "UTF-8")}" +
+            "$base/search/multi?query=${URLEncoder.encode(query, "UTF-8")}" +
                 "&language=${URLEncoder.encode(language, "UTF-8")}&include_adult=false",
-            headers = mapOf("Authorization" to "Bearer $token", "Accept" to "application/json"),
+            headers = headers,
         )
     }
 
     /** A season's episodes, by episode number. */
     suspend fun season(id: Int, season: Int): Map<Int, TmdbEpisode> {
         val body = Http.send(
-            "https://api.themoviedb.org/3/tv/$id/season/$season?language=${URLEncoder.encode(language, "UTF-8")}",
-            headers = mapOf("Authorization" to "Bearer $token", "Accept" to "application/json"),
+            "$base/tv/$id/season/$season?language=${URLEncoder.encode(language, "UTF-8")}",
+            headers = headers,
         )
         return parseSeason(JSONObject(body))
     }
 
     companion object {
+        const val PROXY = "https://player-site-delta.vercel.app/api/tmdb"
+
         fun parse(json: JSONObject, isSeries: Boolean): TmdbExtras {
             val genres = json.optJSONArray("genres")?.let { a ->
                 (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString("name")?.trim()?.takeIf(String::isNotEmpty) }
