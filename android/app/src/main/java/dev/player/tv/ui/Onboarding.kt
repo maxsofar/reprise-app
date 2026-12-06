@@ -56,9 +56,9 @@ private const val STEPS = 4
  */
 @Composable
 fun Onboarding(model: AppModel) {
-    var step by rememberSaveable { mutableIntStateOf(0) }
+    var step by remember { mutableIntStateOf(model.onboardStep.coerceIn(0, STEPS - 1)) }
     var back by remember { mutableStateOf(false) }
-    fun go(to: Int) { back = to < step; step = to }
+    fun go(to: Int) { back = to < step; step = to; model.saveOnboardStep(to) }
     BackHandler(enabled = step > 0) { go(step - 1) }
 
     Box(Modifier.fillMaxSize().background(AppColors.background)) {

@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.player.tv.data.DiscoveredServer
@@ -181,19 +182,35 @@ class AppModel private constructor(context: Context) {
     var serverAddress by mutableStateOf(prefs.getString("serverAddress", "") ?: "")
         private set
 
-    /** Whether the welcome tour has been through; a TV that already has a server never needs it. */
-    var onboarded by mutableStateOf(prefs.getBoolean("onboarded", false) || serverAddress.isNotEmpty())
+    /**
+     * Whether the welcome tour has been through. A TV that already had a server before the tour
+     * existed never needs it; one that left the tour part way (it saves its page) goes back to it.
+     */
+    var onboarded by mutableStateOf(
+        prefs.getBoolean("onboarded", false) || (serverAddress.isNotEmpty() && !prefs.contains("onboardStep"))
+    )
+        private set
+    /** The tour's page, kept so leaving the app part way resumes there. */
+    var onboardStep by mutableIntStateOf(prefs.getInt("onboardStep", 0))
         private set
     /** Set when the tour hands over to Settings to type an address by hand. */
     var openSettingsFirst = false
 
-    /** Shows the tour again (Settings > About); nothing is forgotten, and finishing it saves nothing new. */
-    fun replayOnboarding() { onboarded = false }
+    fun saveOnboardStep(step: Int) {
+        onboardStep = step
+        prefs.edit().putInt("onboardStep", step).apply()
+    }
+
+    /** Shows the tour again (Settings > About) from its first page; nothing is forgotten. */
+    fun replayOnboarding() {
+        onboardStep = 0
+        onboarded = false
+    }
 
     fun finishOnboarding(settings: Boolean = false) {
         openSettingsFirst = settings
         onboarded = true
-        prefs.edit().putBoolean("onboarded", true).apply()
+        prefs.edit().putBoolean("onboarded", true).remove("onboardStep").apply()
     }
     var username by mutableStateOf(prefs.getString("username", "") ?: "")
         private set
