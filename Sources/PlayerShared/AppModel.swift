@@ -91,6 +91,7 @@ public final class AppModel {
         syncKind = savedKind ?? (savedSyncAddress.isEmpty ? .off : .server)
         audioLanguage = defaults.string(forKey: "audioLanguage")
         subtitleLanguage = defaults.string(forKey: "subtitleLanguage")
+        contentLanguage = defaults.string(forKey: "contentLanguage")
         Task { await startSync() }
     }
 
@@ -246,6 +247,50 @@ public final class AppModel {
         didSet { defaults.set(subtitleLanguage, forKey: "subtitleLanguage") }
     }
 
+    /// The language titles and descriptions are shown in: nil is Automatic (the device's), `ContentLanguage.library`
+    /// keeps whatever Lampa stored, else an ISO 639-1 code. Changing it reloads the library.
+    public var contentLanguage: String? {
+        didSet {
+            guard contentLanguage != oldValue else { return }
+            defaults.set(contentLanguage, forKey: "contentLanguage")
+            FileArtStore.shared.reset()
+            Task { await refresh() }
+        }
+    }
+    @ObservationIgnored private let localizer = TitleLocalizer()
+    @ObservationIgnored private var localizing: Task<Void, Never>?
+
+    /// Swaps each library title's text for TMDB's in the content language: what's known comes at once,
+    /// the rest as it arrives.
+    private func localizeLibrary() {
+        localizing?.cancel()
+        guard let language = ContentLanguage.tmdb(for: contentLanguage) else { return }
+        func apply(_ hash: String, _ found: LocalizedTitle) {
+            if let i = torrents.firstIndex(where: { $0.hash == hash }) { torrents[i].info = torrents[i].info.localized(found) }
+        }
+        var missing: [(hash: String, id: Int, isSeries: Bool)] = []
+        for t in torrents {
+            guard let id = t.info.tmdbId else { continue }
+            if let found = localizer.cached(id: id, isSeries: t.info.isSeries, language: language) { apply(t.hash, found) }
+            else { missing.append((t.hash, id, t.info.isSeries)) }
+        }
+        guard !missing.isEmpty else { return }
+        localizing = Task {
+            for chunk in stride(from: 0, to: missing.count, by: 6) {
+                let batch = missing[chunk..<min(chunk + 6, missing.count)]
+                await withTaskGroup(of: (String, LocalizedTitle?).self) { group in
+                    for m in batch {
+                        group.addTask { (m.hash, await self.localizer.load(id: m.id, isSeries: m.isSeries, language: language)) }
+                    }
+                    for await (hash, found) in group {
+                        if Task.isCancelled { return }
+                        if let found { apply(hash, found) }
+                    }
+                }
+            }
+        }
+    }
+
     // MARK: Finding servers
 
     /// Servers found by the last network scan, in the order they answered.
@@ -306,6 +351,7 @@ public final class AppModel {
         do {
             if serverVersion == nil { serverVersion = try? await client.echo() }
             torrents = try await client.list().sorted { ($0.timestamp ?? 0) > ($1.timestamp ?? 0) }
+            localizeLibrary()
             errorMessage = nil
         } catch {
             errorMessage = "Can't reach TorrServer: \(error.localizedDescription)" + Self.localNetworkHint(error)

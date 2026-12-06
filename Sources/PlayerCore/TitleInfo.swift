@@ -18,6 +18,8 @@ public struct TitleInfo: Hashable, Sendable {
     public let backdropURL: URL?
     public let isSeries: Bool
     public let seasons: Int?
+    /// The title's TMDB id, when Lampa's record says it came from TMDB; lets the apps ask TMDB for it in another language.
+    public let tmdbId: Int?
 
     /// "2021 · The White Lotus", or whichever parts exist.
     public var subtitle: String {
@@ -26,7 +28,7 @@ public struct TitleInfo: Hashable, Sendable {
 
     public init(title: String, originalTitle: String? = nil, year: Int? = nil, overview: String? = nil,
                 rating: Double? = nil, posterURL: URL? = nil, backdropURL: URL? = nil,
-                isSeries: Bool = false, seasons: Int? = nil) {
+                isSeries: Bool = false, seasons: Int? = nil, tmdbId: Int? = nil) {
         self.title = title
         self.originalTitle = originalTitle
         self.year = year
@@ -36,6 +38,7 @@ public struct TitleInfo: Hashable, Sendable {
         self.backdropURL = backdropURL
         self.isSeries = isSeries
         self.seasons = seasons
+        self.tmdbId = tmdbId
     }
 
     /// - Parameters:
@@ -78,7 +81,8 @@ public struct TitleInfo: Hashable, Sendable {
             posterURL: tmdbImage(text("poster_path"), size: "w342") ?? imageURL(poster),
             backdropURL: tmdbImage(text("backdrop_path"), size: "w1280"),
             isSeries: isSeries,
-            seasons: (m["number_of_seasons"] as? NSNumber)?.intValue)
+            seasons: (m["number_of_seasons"] as? NSNumber)?.intValue,
+            tmdbId: (m["source"] as? String ?? "tmdb") == "tmdb" ? (m["id"] as? Int).flatMap { $0 > 0 ? $0 : nil } : nil)
     }
 
     static func tmdbImage(_ path: String?, size: String) -> URL? {
@@ -190,5 +194,57 @@ extension Torrent {
         else if has(#"(?<![a-z])HDR"#) { badges.append("HDR") }
         if has(#"atmos"#) { badges.append("Atmos") }
         return badges
+    }
+}
+
+/// A title's words and pictures as TMDB has them in one language.
+public struct LocalizedTitle: Codable, Hashable, Sendable {
+    public let title: String
+    public let originalTitle: String?
+    public let overview: String?
+    public let posterURL: URL?
+    public let backdropURL: URL?
+
+    /// Reads TMDB's answer for `movie/{id}` or `tv/{id}`; nil when it has no title.
+    public static func parse(_ data: Data, isSeries: Bool) -> LocalizedTitle? {
+        guard let m = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        func text(_ key: String) -> String? {
+            (m[key] as? String).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
+        }
+        guard let title = isSeries ? text("name") ?? text("title") : text("title") ?? text("name") else { return nil }
+        return LocalizedTitle(
+            title: title,
+            originalTitle: isSeries ? text("original_name") ?? text("original_title") : text("original_title") ?? text("original_name"),
+            overview: text("overview"),
+            posterURL: TitleInfo.tmdbImage(text("poster_path"), size: "w342"),
+            backdropURL: TitleInfo.tmdbImage(text("backdrop_path"), size: "w1280"))
+    }
+}
+
+extension TitleInfo {
+    /// This title with its words and pictures swapped for [l]'s; what TMDB lacks in that language stays as it was.
+    public func localized(_ l: LocalizedTitle) -> TitleInfo {
+        TitleInfo(
+            title: l.title,
+            originalTitle: l.originalTitle.flatMap { $0.caseInsensitiveCompare(l.title) == .orderedSame ? nil : $0 } ?? originalTitle,
+            year: year, overview: l.overview ?? overview, rating: rating,
+            posterURL: l.posterURL ?? posterURL, backdropURL: l.backdropURL ?? backdropURL,
+            isSeries: isSeries, seasons: seasons, tmdbId: tmdbId)
+    }
+}
+
+/// The "content language" setting: which language the library's titles and descriptions are shown in.
+public enum ContentLanguage {
+    /// Show what Lampa stored with each title, whatever language that is.
+    public static let library = "library"
+
+    /// The TMDB language to ask for; nil leaves the library's own text. `setting` is nil for Automatic
+    /// (the device's language), "library", or an ISO 639-1 code.
+    public static func tmdb(for setting: String?) -> String? {
+        switch setting {
+        case ContentLanguage.library: nil
+        case let code?: code
+        case nil: Locale.current.language.languageCode?.identifier ?? "en"
+        }
     }
 }

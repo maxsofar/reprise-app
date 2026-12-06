@@ -183,7 +183,7 @@ public struct TMDBClient: Sendable {
     let language: String
     private let session: URLSession
 
-    public init(token: String = "", language: String = "ru-RU", session: URLSession = .shared) {
+    public init(token: String = "", language: String = "en", session: URLSession = .shared) {
         self.token = token
         self.language = language
         self.session = session
@@ -193,6 +193,13 @@ public struct TMDBClient: Sendable {
     public func searchData(_ query: String) async throws -> Data {
         var c = URLComponents(string: "\(base)/search/multi")!
         c.queryItems = [.init(name: "query", value: query), .init(name: "language", value: language), .init(name: "include_adult", value: "false")]
+        return try await get(c.url!)
+    }
+
+    /// A film's or show's details in [language] (this client's by default), as TMDB sent them; `LocalizedTitle.parse` reads them.
+    public func detailsData(id: Int, isSeries: Bool, language: String? = nil) async throws -> Data {
+        var c = URLComponents(string: "\(base)/\(isSeries ? "tv" : "movie")/\(id)")!
+        c.queryItems = [.init(name: "language", value: language ?? self.language)]
         return try await get(c.url!)
     }
 

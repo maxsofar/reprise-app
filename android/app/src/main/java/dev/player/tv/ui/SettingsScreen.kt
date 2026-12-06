@@ -100,13 +100,14 @@ private sealed interface Route {
     data object Catalog : Route
     data object Languages : Route
     data object Audio : Route
+    data object Content : Route
     data object Subtitles : Route
     data object About : Route
 
     /** What Back goes to. */
     val parent: Route get() = when (this) {
         is SyncSetup -> Sync
-        Audio, Subtitles -> Languages
+        Audio, Subtitles, Content -> Languages
         else -> Home
     }
 }
@@ -412,7 +413,11 @@ fun SettingsScreen(model: AppModel, nav: NavSlot, active: Boolean = true) {
             Route.Languages -> SettingsPage("Languages", nav, languagesArt) {
                 column {
                     SettingsRow(
-                        "Audio", onClick = { go(Route.Audio) }, modifier = firstRow, art = audioArt,
+                        "Titles and descriptions", onClick = { go(Route.Content) }, modifier = firstRow, art = languagesArt,
+                        value = when (val c = model.contentLanguage) { null -> "Automatic"; AppModel.CONTENT_LIBRARY -> "As added in Lampa"; else -> Languages.name(c) },
+                    )
+                    SettingsRow(
+                        "Audio", onClick = { go(Route.Audio) }, art = audioArt,
                         value = model.audioLanguage?.let(Languages::name) ?: "Automatic",
                     )
                     SettingsRow(
@@ -421,6 +426,11 @@ fun SettingsScreen(model: AppModel, nav: NavSlot, active: Boolean = true) {
                     )
                 }
             }
+
+            Route.Content -> LanguagePage(
+                "Titles and descriptions", "Automatic", model.contentLanguage, nav, firstRow, languagesArt,
+                extra = listOf(AppModel.CONTENT_LIBRARY to "As added in Lampa"),
+            ) { model.updateContentLanguage(it); route = Route.Languages }
 
             Route.Audio -> LanguagePage("Audio", "Automatic", model.audioLanguage, nav, firstRow, audioArt) {
                 model.updateAudioLanguage(it); route = Route.Languages
@@ -476,14 +486,15 @@ private fun LanguagePage(
     nav: NavSlot,
     firstRow: Modifier,
     art: RowArt,
+    extra: List<Pair<String, String>> = emptyList(),
     onChoose: (String?) -> Unit,
 ) {
     SettingsPage(title, nav, art) {
-        val options = listOf<String?>(null) + Languages.codes
+        val options = listOf<String?>(null) + extra.map { it.first } + Languages.codes
         column {
             options.forEachIndexed { i, code ->
                 SettingsRow(
-                    code?.let(Languages::name) ?: noneLabel,
+                    code?.let { c -> extra.firstOrNull { it.first == c }?.second ?: Languages.name(c) } ?: noneLabel,
                     onClick = { onChoose(code) },
                     modifier = if (selected == code || (selected == null && i == 0)) firstRow else Modifier,
                     checked = selected == code, chevron = false,

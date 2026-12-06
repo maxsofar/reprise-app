@@ -15,10 +15,16 @@ public final class FileArtStore {
     private var seasons: [String: [Int: TMDBEpisode]] = [:]
     @ObservationIgnored private var asked = Set<NameGuess>()
     @ObservationIgnored private var seasonsAsked = Set<String>()
-    @ObservationIgnored private let client: TMDBClient? = {
+    private static let token: String = {
         let token = Bundle.main.object(forInfoDictionaryKey: "TMDBToken") as? String ?? ""
-        return TMDBClient(token: token.hasPrefix("$(") ? "" : token)
+        return token.hasPrefix("$(") ? "" : token
     }()
+    /// Asked in the content language setting's language (the device's, for "as in library").
+    private var language: String {
+        ContentLanguage.tmdb(for: UserDefaults.standard.string(forKey: "contentLanguage"))
+            ?? Locale.current.language.languageCode?.identifier ?? "en"
+    }
+    @ObservationIgnored private var client: TMDBClient? { TMDBClient(token: Self.token, language: language) }
     @ObservationIgnored private let directory: URL = {
         let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("tmdb-names", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -27,6 +33,11 @@ public final class FileArtStore {
 
     public var isAvailable: Bool { client != nil }
 
+    /// Forgets what's been matched, so names are looked up again in a new content language.
+    func reset() {
+        titles = [:]; seasons = [:]; asked = []; seasonsAsked = []
+    }
+
     /// The TMDB title [guess] was matched to, once `load` has looked.
     public func title(for guess: NameGuess?) -> TMDBTitle? {
         guess.flatMap { titles[$0] ?? nil }
@@ -34,7 +45,7 @@ public final class FileArtStore {
 
     public func load(_ guess: NameGuess) async {
         guard let client, asked.insert(guess).inserted else { return }
-        let file = directory.appendingPathComponent(Self.digest("\(guess.title)|\(guess.year ?? 0)") + ".json")
+        let file = directory.appendingPathComponent(Self.digest("\(language)|\(guess.title)|\(guess.year ?? 0)") + ".json")
         do {
             let fresh = (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
                 .map { Date().timeIntervalSince($0) < 30 * 24 * 3600 } ?? false

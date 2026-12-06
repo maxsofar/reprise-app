@@ -34,6 +34,15 @@ data class TitleInfo(
     /** The title's TMDB id, for what Lampa doesn't keep (see TmdbClient). */
     val tmdbId: Int? = null,
 ) {
+    /** This title with its words and pictures swapped for [l]'s; what TMDB lacks in that language stays as it was. */
+    fun localized(l: LocalizedTitle): TitleInfo = copy(
+        title = l.title,
+        originalTitle = l.originalTitle?.takeUnless { it.equals(l.title, ignoreCase = true) } ?: originalTitle,
+        overview = l.overview ?: overview,
+        posterUrl = l.posterUrl ?: posterUrl,
+        backdropUrl = l.backdropUrl ?: backdropUrl,
+    )
+
     /** "2021 · The White Lotus", or whichever parts exist. */
     val subtitle: String get() = listOfNotNull(year?.toString(), originalTitle).joinToString(" · ")
 
@@ -114,5 +123,37 @@ data class TitleInfo(
             }
             return null
         }
+    }
+}
+
+/** A title's words and pictures as TMDB has them in one language. */
+data class LocalizedTitle(
+    val title: String,
+    val originalTitle: String?,
+    val overview: String?,
+    val posterUrl: String?,
+    val backdropUrl: String?,
+) {
+    fun toJson(): String = JSONObject().put("title", title).put("originalTitle", originalTitle ?: JSONObject.NULL)
+        .put("overview", overview ?: JSONObject.NULL).put("posterUrl", posterUrl ?: JSONObject.NULL)
+        .put("backdropUrl", backdropUrl ?: JSONObject.NULL).toString()
+
+    companion object {
+        private fun JSONObject.str(key: String) = optString(key, "").trim().takeIf { it.isNotEmpty() && it != "null" }
+
+        fun fromJson(json: String): LocalizedTitle? = runCatching {
+            val o = JSONObject(json)
+            LocalizedTitle(o.str("title") ?: return null, o.str("originalTitle"), o.str("overview"), o.str("posterUrl"), o.str("backdropUrl"))
+        }.getOrNull()
+
+        /** Reads TMDB's answer for `movie/{id}` or `tv/{id}`; null when it has no title. */
+        fun parse(body: String, isSeries: Boolean): LocalizedTitle? = runCatching {
+            val m = JSONObject(body)
+            fun text(key: String) = m.str(key)
+            val title = (if (isSeries) text("name") ?: text("title") else text("title") ?: text("name")) ?: return null
+            val original = if (isSeries) text("original_name") ?: text("original_title") else text("original_title") ?: text("original_name")
+            fun image(key: String, size: String) = text(key)?.takeIf { it.startsWith("/") }?.let { "https://image.tmdb.org/t/p/$size$it" }
+            LocalizedTitle(title, original, text("overview"), image("poster_path", "w342"), image("backdrop_path", "w1280"))
+        }.getOrNull()
     }
 }

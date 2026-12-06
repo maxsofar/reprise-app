@@ -43,8 +43,8 @@ public struct Torrent: Decodable, Hashable, Identifiable, Sendable {
     public let connectedSeeders: Int?
     public let timestamp: Int64?
     public let files: [TorrentFile]
-    /// Clean title, year and artwork (from Lampa's TMDB record when present).
-    public let info: TitleInfo
+    /// Clean title, year and artwork (from Lampa's TMDB record when present, or TMDB in the chosen content language).
+    public var info: TitleInfo
 
     public init(hash: String, title: String, files: [TorrentFile] = [], poster: String? = nil, data: String? = nil) {
         self.hash = hash

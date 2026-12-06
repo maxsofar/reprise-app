@@ -69,7 +69,7 @@ data class TmdbEpisode(
  * goes to TMDB directly; with none, which is every release build, through [PROXY], which adds
  * the project's key so users never need one.
  */
-class TmdbClient(private val token: String = "", private val language: String = "ru-RU") {
+class TmdbClient(private val token: String = "", @Volatile var language: String = "en") {
     private val base = if (token.isBlank()) PROXY else "https://api.themoviedb.org/3"
     private val headers = if (token.isBlank()) mapOf("Accept" to "application/json")
     else mapOf("Authorization" to "Bearer $token", "Accept" to "application/json")
@@ -89,6 +89,10 @@ class TmdbClient(private val token: String = "", private val language: String = 
         )
         return body
     }
+
+    /** A film's or show's details in [language] (this client's by default), as TMDB sent them; [LocalizedTitle.parse] reads them. */
+    suspend fun detailsJson(id: Int, isSeries: Boolean, language: String = this.language): String =
+        Http.send("$base/${if (isSeries) "tv" else "movie"}/$id?language=${URLEncoder.encode(language, "UTF-8")}", headers = headers)
 
     /** Films and shows whose names match [query], most popular first. */
     suspend fun search(query: String): List<TmdbTitle> = parseSearch(JSONObject(searchJson(query)))
@@ -114,7 +118,7 @@ class TmdbClient(private val token: String = "", private val language: String = 
     companion object {
         const val PROXY = "https://player-site-delta.vercel.app/api/tmdb"
 
-        fun parse(json: JSONObject, isSeries: Boolean): TmdbExtras {
+        fun parse(json: JSONObject, isSeries: Boolean, language: String = "ru"): TmdbExtras {
             val genres = json.optJSONArray("genres")?.let { a ->
                 (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString("name")?.trim()?.takeIf(String::isNotEmpty) }
             }.orEmpty().map { g -> g.replaceFirstChar { it.titlecase(Locale.getDefault()) } }
@@ -153,7 +157,7 @@ class TmdbClient(private val token: String = "", private val language: String = 
             }.orEmpty()
 
             return TmdbExtras(
-                ageRating(ratings), genres, cast, logo(json), trailers(json),
+                ageRating(ratings), genres, cast, logo(json, language), trailers(json, language),
                 related = related(json, isSeries),
                 studios = names(json.optJSONArray(if (isSeries) "networks" else "production_companies")).take(3),
                 creators = if (isSeries) names(json.optJSONArray("created_by")).take(3) else directors(json),
@@ -213,24 +217,24 @@ class TmdbClient(private val token: String = "", private val language: String = 
             }
         }
 
-        /** Russian, then English, then wordless; within each, as TMDB ranks them. SVGs can't be drawn here. */
-        private fun logo(json: JSONObject): TmdbLogo? {
+        /** The content language, then English, then wordless; within each, as TMDB ranks them. SVGs can't be drawn here. */
+        private fun logo(json: JSONObject, language: String): TmdbLogo? {
             val a = json.optJSONObject("images")?.optJSONArray("logos") ?: return null
             val logos = (0 until a.length()).mapNotNull { a.optJSONObject(it) }
                 .filter { it.optString("file_path").let { p -> p.startsWith("/") && p.endsWith(".png") } }
-            fun rank(o: JSONObject) = when (o.optString("iso_639_1")) { "ru" -> 0; "en" -> 1; "", "null" -> 2; else -> 3 }
+            fun rank(o: JSONObject) = when (o.optString("iso_639_1")) { language -> 0; "en" -> 1; "", "null" -> 2; else -> 3 }
             val best = logos.withIndex().minWithOrNull(compareBy({ rank(it.value) }, { it.index }))?.value ?: return null
             val ratio = best.optDouble("aspect_ratio", 0.0).toFloat().takeIf { it > 0f } ?: return null
             return TmdbLogo("https://image.tmdb.org/t/p/w500${best.optString("file_path")}", ratio)
         }
 
-        /** YouTube trailers and teasers: Russian before English, trailers before teasers, newest first. */
-        private fun trailers(json: JSONObject): List<TmdbVideo> {
+        /** YouTube trailers and teasers: the content language before English, trailers before teasers, newest first. */
+        private fun trailers(json: JSONObject, language: String): List<TmdbVideo> {
             val a = json.optJSONObject("videos")?.optJSONArray("results") ?: return emptyList()
             return (0 until a.length()).mapNotNull { a.optJSONObject(it) }
                 .filter { it.optString("site") == "YouTube" && it.optString("type") in setOf("Trailer", "Teaser") && it.optString("key").isNotBlank() }
                 .sortedWith(compareBy<JSONObject>(
-                    { if (it.optString("iso_639_1") == "ru") 0 else 1 },
+                    { if (it.optString("iso_639_1") == language) 0 else 1 },
                     { if (it.optString("type") == "Trailer") 0 else 1 },
                 ).thenByDescending { it.optString("published_at") })
                 .take(12)

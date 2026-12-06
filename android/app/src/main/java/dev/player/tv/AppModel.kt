@@ -23,6 +23,7 @@ import dev.player.tv.data.Openable
 import dev.player.tv.data.TitleInfo
 import dev.player.tv.data.TmdbExtras
 import dev.player.tv.data.TmdbTitle
+import dev.player.tv.data.LocalizedTitle
 import dev.player.tv.data.TmdbClient
 import dev.player.tv.data.TmdbEpisode
 import dev.player.tv.data.NextEpisode
@@ -76,6 +77,8 @@ data class PlayRequest(
 class AppModel private constructor(context: Context) {
     companion object {
         const val DEFAULT_SYNC_PORT = 8095
+        /** The content language that keeps whatever Lampa stored with each title. */
+        const val CONTENT_LIBRARY = "library"
 
         @Volatile private var instance: AppModel? = null
         fun get(context: Context): AppModel =
@@ -172,6 +175,33 @@ class AppModel private constructor(context: Context) {
     fun updateAudioLanguage(code: String?) {
         audioLanguage = code
         prefs.edit().putString("audioLanguage", code).apply()
+    }
+
+    /**
+     * The language titles and descriptions are shown in: null is Automatic (the TV's), [CONTENT_LIBRARY] keeps whatever
+     * Lampa stored, else an ISO 639-1 code. Changing it asks TMDB again for everything shown.
+     */
+    var contentLanguage by mutableStateOf(prefs.getString("contentLanguage", null))
+
+    /** The TMDB language to ask for; null leaves the library's own text. */
+    private fun libraryLanguage(): String? = when (contentLanguage) {
+        CONTENT_LIBRARY -> null
+        null -> java.util.Locale.getDefault().language.ifEmpty { "en" }
+        else -> contentLanguage
+    }
+
+    /** What the extras, file names and episodes are asked in: the content language, or the TV's for "as added". */
+    private fun tmdbLanguage(): String = libraryLanguage() ?: java.util.Locale.getDefault().language.ifEmpty { "en" }
+
+    fun updateContentLanguage(code: String?) {
+        if (code == contentLanguage) return
+        contentLanguage = code
+        prefs.edit().putString("contentLanguage", code).apply()
+        tmdb?.language = tmdbLanguage()
+        tmdbExtras.clear(); tmdbAsked.clear(); fileTitles.clear(); fileTitlesAsked.clear(); tmdbSeasons.clear(); seasonsAsked.clear()
+        localizedTitles.clear()
+        mergeLibrary()
+        scope.launch { localizeLibrary() }
     }
 
     fun updateSubtitleLanguage(code: String?) {
@@ -481,6 +511,7 @@ class AppModel private constructor(context: Context) {
             mergeLibrary()
         }
         refreshContinueWatching()
+        localizeLibrary()
         // The first screen is what the splash waits for: the logos and details of what the banner and
         // first rows show, so they don't pop in a moment after it lifts.
         val first = if (hasLoaded) emptyList() else
@@ -505,7 +536,55 @@ class AppModel private constructor(context: Context) {
         val catalog = catalogEntries.values
             .filter { !it.deleted && (it.tmdbId to it.isSeries) !in onServer }
             .map { it.torrent() }
-        torrents = (serverTorrents + catalog).sortedByDescending { it.timestamp ?: 0 }
+        torrents = (serverTorrents + catalog).sortedByDescending { it.timestamp ?: 0 }.map { t ->
+            val found = t.info.tmdbId?.let { localizedTitles[localizedKey(it, t.info.isSeries)] }
+            if (found != null) t.copy(info = t.info.localized(found)) else t
+        }
+    }
+
+    // Titles in the content language: TMDB's words for each library title, kept on disk a month.
+
+    private val localizedTitles = HashMap<String, LocalizedTitle>()
+    private fun localizedKey(id: Int, isSeries: Boolean) = "${libraryLanguage()}-${if (isSeries) "tv" else "movie"}-$id"
+    private var localizing: kotlinx.coroutines.Job? = null
+
+    /** Reads what's kept, then asks TMDB for the rest, a few at a time; the library updates as answers come. */
+    private suspend fun localizeLibrary() {
+        localizing?.cancel()
+        val client = tmdb ?: return
+        val language = libraryLanguage() ?: return
+        val titles = torrents.map { it.info }.filter { it.tmdbId != null }.distinctBy { it.tmdbId to it.isSeries }
+        localizing = scope.launch {
+            val dir = File(tmdbDir.parentFile, "tmdb-titles").apply { mkdirs() }
+            val missing = ArrayList<TitleInfo>()
+            withContext(Dispatchers.IO) {
+                for (info in titles) {
+                    val key = localizedKey(info.tmdbId!!, info.isSeries)
+                    val file = File(dir, "$key.json")
+                    val kept = file.takeIf { it.exists() && System.currentTimeMillis() - it.lastModified() < 30L * 24 * 3600 * 1000 }
+                        ?.readText()?.let(LocalizedTitle::fromJson)
+                    if (kept != null) localizedTitles[key] = kept else missing += info
+                }
+            }
+            mergeLibrary()
+            for (info in missing) {
+                scope.launch {
+                    val key = localizedKey(info.tmdbId!!, info.isSeries)
+                    try {
+                        val found = tmdbLimit.withPermit {
+                            LocalizedTitle.parse(client.detailsJson(info.tmdbId, info.isSeries, language), info.isSeries)
+                        } ?: return@launch
+                        if (language != libraryLanguage()) return@launch  // the language changed meanwhile
+                        withContext(Dispatchers.IO) { runCatching { File(dir, "$key.json").writeText(found.toJson()) } }
+                        localizedTitles[key] = found
+                        mergeLibrary()
+                    } catch (e: Exception) {
+                        if (e is CancellationException) throw e
+                        android.util.Log.w("Tmdb", "localizing ${info.tmdbId} failed", e)
+                    }
+                }
+            }
+        }
     }
 
     // Online versions of library titles
@@ -741,7 +820,7 @@ class AppModel private constructor(context: Context) {
     }
 
     // TMDB: age rating, genres and cast. A token in local.properties goes to TMDB directly; none, through the proxy.
-    private val tmdb: TmdbClient? = TmdbClient(BuildConfig.TMDB_TOKEN)
+    private val tmdb: TmdbClient? = TmdbClient(BuildConfig.TMDB_TOKEN, tmdbLanguage())
     private val tmdbExtras = mutableStateMapOf<Int, TmdbExtras>()
     private val tmdbAsked = HashSet<Int>()
 
@@ -750,7 +829,7 @@ class AppModel private constructor(context: Context) {
 
     // TMDB's answers, kept a week: a title's logo, rating and genres are there at once, not a
     // second or two after it comes on screen. (Versioned: a change to what's asked starts afresh.)
-    private val tmdbDir by lazy { File(context.cacheDir, "tmdb-v3").apply { mkdirs() } }
+    private val tmdbDir by lazy { File(context.cacheDir, "tmdb-v4").apply { mkdirs() } }
 
     /**
      * Fetches [info]'s age rating, genres, cast, logo and trailers, once a run (a failure is tried
@@ -760,7 +839,8 @@ class AppModel private constructor(context: Context) {
         val client = tmdb ?: return
         val id = info.tmdbId ?: return
         if (!tmdbAsked.add(id)) return
-        val file = File(tmdbDir, "${if (info.isSeries) "tv" else "movie"}-$id.json")
+        val language = tmdbLanguage()
+        val file = File(tmdbDir, "$language-${if (info.isSeries) "tv" else "movie"}-$id.json")
         try {
             val kept = withContext(Dispatchers.IO) {
                 file.takeIf { it.exists() && System.currentTimeMillis() - it.lastModified() < 7L * 24 * 3600 * 1000 }?.readText()
@@ -768,7 +848,8 @@ class AppModel private constructor(context: Context) {
             val body = kept ?: client.extrasJson(id, info.isSeries).also { fresh ->
                 withContext(Dispatchers.IO) { runCatching { file.writeText(fresh) } }
             }
-            val extras = withContext(Dispatchers.Default) { TmdbClient.parse(JSONObject(body), info.isSeries) }
+            val extras = withContext(Dispatchers.Default) { TmdbClient.parse(JSONObject(body), info.isSeries, language) }
+            if (language != tmdbLanguage()) return  // the language changed meanwhile
             tmdbExtras[id] = extras
             extras.logo?.let { ImageLoader.prefetch(appContext, it.url) }
         } catch (e: Exception) {
@@ -799,7 +880,7 @@ class AppModel private constructor(context: Context) {
     suspend fun loadFileTitle(guess: dev.player.tv.data.NameGuess) {
         val client = tmdb ?: return
         if (!fileTitlesAsked.add(guess)) return
-        val file = File(tmdbDir, "name-" + guess.toString().hashCode().toUInt().toString(16) + "-" + guess.title.length + ".json")
+        val file = File(tmdbDir, "name-" + tmdbLanguage() + "-" + guess.toString().hashCode().toUInt().toString(16) + "-" + guess.title.length + ".json")
         try {
             val kept = withContext(Dispatchers.IO) {
                 file.takeIf { it.exists() && System.currentTimeMillis() - it.lastModified() < 30L * 24 * 3600 * 1000 }?.readText()
