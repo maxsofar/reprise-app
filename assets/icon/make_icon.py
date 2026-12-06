@@ -9,6 +9,7 @@ TRANSPARENT = len(argv) > 1 and argv[1] == "transparent"   # the slab alone, wit
 ORTHO = float(argv[2]) if len(argv) > 2 else 3.0           # how much of the scene the frame shows
 RES_X = int(argv[3]) if len(argv) > 3 else 1024
 RES_Y = int(argv[4]) if len(argv) > 4 else RES_X
+SLAB = float(argv[5]) if len(argv) > 5 else 1.0             # half-width of the slab; bigger than the frame for a full-bleed icon
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
@@ -76,7 +77,7 @@ bm = bmesh.new(); bmesh.ops.create_grid(bm, x_segments=1, y_segments=1, size=8);
 scene.collection.objects.link(bg); bg.location = (0, 0, -0.02)
 bg.data.materials.append(material("bg", (0.80, 0.77, 0.96), 0.9, bump=3.0, bump_scale=1200))
 
-H = 1.0; TOP = 0.26
+H = SLAB; TOP = 0.26
 slab = prism("slab", superellipse(H, 5.0), 0, TOP)
 bevel(slab, 0.14, 10, profile=0.6)
 slab.data.materials.append(material("slab", (0.82, 0.80, 0.96), 0.75, bump=3.0, bump_scale=1200))

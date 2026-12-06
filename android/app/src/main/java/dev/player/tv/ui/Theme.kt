@@ -42,7 +42,15 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.LocalContentColor
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.font.FontWeight
 import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.ProvideTextStyle
+import androidx.tv.material3.Typography
 import androidx.tv.material3.Text
 import androidx.tv.material3.darkColorScheme
 
@@ -60,12 +68,38 @@ object AppColors {
     val panel = Color(0xF2363B47)
 }
 
+/** Manrope (SIL OFL), one variable font file cut into the weights the app uses. */
+@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
+val AppFont = FontFamily(
+    listOf(400, 500, 600, 700, 800).map { w ->
+        Font(
+            dev.player.tv.R.font.manrope, FontWeight(w),
+            variationSettings = FontVariation.Settings(FontVariation.weight(w)),
+        )
+    }
+)
+
+private fun typography(base: Typography) = Typography(
+    displayLarge = base.displayLarge.copy(fontFamily = AppFont), displayMedium = base.displayMedium.copy(fontFamily = AppFont),
+    displaySmall = base.displaySmall.copy(fontFamily = AppFont), headlineLarge = base.headlineLarge.copy(fontFamily = AppFont),
+    headlineMedium = base.headlineMedium.copy(fontFamily = AppFont), headlineSmall = base.headlineSmall.copy(fontFamily = AppFont),
+    titleLarge = base.titleLarge.copy(fontFamily = AppFont), titleMedium = base.titleMedium.copy(fontFamily = AppFont),
+    titleSmall = base.titleSmall.copy(fontFamily = AppFont), bodyLarge = base.bodyLarge.copy(fontFamily = AppFont),
+    bodyMedium = base.bodyMedium.copy(fontFamily = AppFont), bodySmall = base.bodySmall.copy(fontFamily = AppFont),
+    labelLarge = base.labelLarge.copy(fontFamily = AppFont), labelMedium = base.labelMedium.copy(fontFamily = AppFont),
+    labelSmall = base.labelSmall.copy(fontFamily = AppFont),
+)
+
 @Composable
 fun PlayerTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = darkColorScheme(primary = AppColors.accent, background = AppColors.background),
+        typography = typography(Typography()),
     ) {
-        CompositionLocalProvider(LocalContentColor provides Color.White, content = content)
+        CompositionLocalProvider(LocalContentColor provides Color.White) {
+            // Plain Text() without a style takes this one, so the font reaches everything.
+            ProvideTextStyle(TextStyle(fontFamily = AppFont), content)
+        }
     }
 }
 
