@@ -81,7 +81,7 @@ fun PhoneLibrary(model: AppModel, onPlay: (PlayRequest) -> Unit, onOpen: (String
     val gutter = if (wide) 32.dp else 16.dp
     val slides = model.heroSlides()
 
-    LazyColumn(Modifier.fillMaxSize().navigationBarsPadding()) {
+    LazyColumn(Modifier.fillMaxSize()) {
         if (slides.isNotEmpty()) {
             item {
                 Box {
@@ -119,7 +119,7 @@ fun PhoneLibrary(model: AppModel, onPlay: (PlayRequest) -> Unit, onOpen: (String
 
 /** Refresh and settings, in the page's top corner (they scroll away with the hero). */
 @Composable
-private fun TopButtons(model: AppModel, onSettings: () -> Unit, modifier: Modifier = Modifier) {
+internal fun TopButtons(model: AppModel, onSettings: () -> Unit, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     Row(modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp), horizontalArrangement = Arrangement.End) {
         RoundButton(Icons.Rounded.Refresh, "Refresh", alpha = if (model.isRefreshing) 0.4f else 0.95f) { scope.launch { model.syncNow(); model.refresh() } }
@@ -233,7 +233,7 @@ private fun Shelf(title: String, gutter: Dp, content: androidx.compose.foundatio
 @Composable
 private fun Posters(title: String, titles: List<Torrent>, wide: Boolean, gutter: Dp, onOpen: (String) -> Unit) {
     if (titles.isEmpty()) return
-    Shelf(title, gutter) { items(titles, key = { it.hash }) { t -> Poster(t, if (wide) 150.dp else 118.dp) { onOpen(t.hash) } } }
+    Shelf(title, gutter) { items(titles, key = { it.hash }) { t -> Poster(t, Modifier.width(if (wide) 150.dp else 118.dp)) { onOpen(t.hash) } } }
 }
 
 @Composable
@@ -242,8 +242,8 @@ private fun SectionTitle(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun Poster(torrent: Torrent, width: Dp, onClick: () -> Unit) {
-    Column(Modifier.width(width).clickable(onClick = onClick)) {
+internal fun Poster(torrent: Torrent, modifier: Modifier, onClick: () -> Unit) {
+    Column(modifier.clickable(onClick = onClick)) {
         RemoteImage(
             url = torrent.info.posterUrl ?: torrent.poster,
             modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp)),
