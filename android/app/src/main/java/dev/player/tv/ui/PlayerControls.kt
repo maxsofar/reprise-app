@@ -374,18 +374,19 @@ private fun PanelButton(label: String, icon: ImageVector, modifier: Modifier, on
     }
 }
 
-/** Waiting for data: a turning arc. */
+/**
+ * Waiting for data: a turning arc. The framework's own indicator, because it animates on the
+ * render thread and keeps turning smoothly while the main thread is busy loading the library.
+ */
 @Composable
 fun Spinner(modifier: Modifier = Modifier) {
-    val turn by androidx.compose.animation.core.rememberInfiniteTransition(label = "spin").animateFloat(
-        0f, 360f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(900,
-            easing = androidx.compose.animation.core.LinearEasing)), label = "turn",
+    androidx.compose.ui.viewinterop.AndroidView(
+        factory = { context ->
+            android.widget.ProgressBar(context).apply {
+                isIndeterminate = true
+                indeterminateTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.WHITE)
+            }
+        },
+        modifier = modifier,
     )
-    androidx.compose.foundation.Canvas(modifier) {
-        val stroke = 4.dp.toPx()
-        drawArc(Color.White, turn, 270f, false,
-            topLeft = androidx.compose.ui.geometry.Offset(stroke / 2, stroke / 2),
-            size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke),
-            style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
-    }
 }
