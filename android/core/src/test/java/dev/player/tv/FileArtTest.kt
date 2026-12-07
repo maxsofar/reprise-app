@@ -15,6 +15,8 @@ class FileArtTest {
         assertEquals(NameGuess("Dune", 2021, false), FileArt.guess("Dune (2021) 2160p HDR"))
         assertEquals(NameGuess("Dune Part Two", 2024, false), FileArt.guess("Dune.Part.Two.2024.1080p.BluRay.x264.mkv", isFile = true))
         assertEquals(NameGuess("1917", 2019, false), FileArt.guess("1917.2019.BDRip"))
+        assertEquals(NameGuess("Bruce Almighty", 2003, false), FileArt.guess("Bruce Almighty [Брюс всемогущий] (2003) 1920x1080 BDRip RusEngSubsChpt.mkv", isFile = true))
+        assertEquals(NameGuess("Dune", 2021, false), FileArt.guess("Dune [2021] 2160p"))
         assertEquals(NameGuess("Белый лотос", null, true), FileArt.guess("Белый лотос. Сезон 2"))
         assertEquals(NameGuess("Fargo", null, false, isRelease = false), FileArt.guess("[Group] Fargo"))
         assertEquals(false, FileArt.guess("Music")?.isRelease)

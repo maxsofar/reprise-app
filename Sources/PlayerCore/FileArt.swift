@@ -70,6 +70,8 @@ public enum FileArt {
         #"[Ss]\d{1,2}[ ._-]?[Ee]\d{1,3}"#,
         #"(?<!\d)\d{1,2}x\d{2,3}(?!\d)"#,
         #"(?i)(?<![a-zа-я0-9])(?:s\d{1,2}|season[ ._-]*\d{1,2}|сезон[ ._-]*\d{1,2}|\d{1,2}[ ._-]*(?:season|сезон)|серия[ ._-]*\d|episode[ ._-]*\d|complete|full[ ._-]?season)(?![a-zа-я])"#,
+        // A picture size ("1920x1080"), which would otherwise pass for the year 1920.
+        #"(?<![0-9])\d{3,4}[xх×]\d{3,4}(?![0-9])"#,
         #"(?i)(?<![a-z0-9])(?:2160p|1080[pi]|720p|480p|576p|4k|uhd|hdr\d*|dv|sdr|web[ ._-]?dl|web[ ._-]?rip|webrip|bdrip|brrip|blu[ ._-]?ray|bdremux|remux|hdtv|hdrip|dvdrip|dvd\d?|x26[45]|h[ ._]?26[45]|hevc|avc|xvid|divx|aac\d*|ac3|dts|ddp?\d|atmos|10bit|proper|repack|extended|unrated|imax|rus|eng|multi|amzn|nf|hmax|itunes)(?![a-z0-9])"#,
     ].map(regex)
     private static let year = regex(#"(?<![0-9])(19[2-9]\d|20[0-4]\d)(?![0-9])"#)
@@ -97,6 +99,11 @@ public enum FileArt {
         let end = cut.compactMap { $0.firstMatch(in: s, range: NSRange(location: 0, length: ns.length))?.range.location }.min() ?? ns.length
         let tagged = end < ns.length
         s = ns.substring(to: end)
+        // A second title in brackets after the first ("Bruce Almighty [Брюс всемогущий]"): TMDB
+        // can't be asked for both at once. A bracketed year stays.
+        if s.prefix(while: { $0 != "[" }).contains(where: { $0.isLetter || $0.isNumber }) {
+            s = s.replacingOccurrences(of: #"\[(?![^\]]*(?:19|20)\d\d)[^\]]*\]"#, with: " ", options: .regularExpression)
+        }
         let isDotted = matches(dotted, s)
         // The year: the last one that has a title before it ("2001 A Space Odyssey 1968": 1968).
         var found: Int?

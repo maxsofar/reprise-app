@@ -9,6 +9,8 @@ struct FileArtTests {
         #expect(FileArt.guess("Dune (2021) 2160p HDR") == NameGuess(title: "Dune", year: 2021, isSeries: false))
         #expect(FileArt.guess("Dune.Part.Two.2024.1080p.BluRay.x264.mkv", isFile: true) == NameGuess(title: "Dune Part Two", year: 2024, isSeries: false))
         #expect(FileArt.guess("1917.2019.BDRip") == NameGuess(title: "1917", year: 2019, isSeries: false))
+        #expect(FileArt.guess("Bruce Almighty [Брюс всемогущий] (2003) 1920x1080 BDRip RusEngSubsChpt.mkv", isFile: true) == NameGuess(title: "Bruce Almighty", year: 2003, isSeries: false))
+        #expect(FileArt.guess("Dune [2021] 2160p") == NameGuess(title: "Dune", year: 2021, isSeries: false))
         #expect(FileArt.guess("Белый лотос. Сезон 2") == NameGuess(title: "Белый лотос", year: nil, isSeries: true))
         #expect(FileArt.guess("[Group] Fargo") == NameGuess(title: "Fargo", year: nil, isSeries: false, isRelease: false))
         #expect(FileArt.guess("Music")?.isRelease == false)

@@ -23,6 +23,8 @@ object FileArt {
         Regex("""(?i)[Ss]\d{1,2}[ ._-]?[Ee]\d{1,3}"""),
         Regex("""(?<!\d)\d{1,2}x\d{2,3}(?!\d)"""),
         Regex("""(?iu)(?<![a-zа-я0-9])(?:s\d{1,2}|season[ ._-]*\d{1,2}|сезон[ ._-]*\d{1,2}|\d{1,2}[ ._-]*(?:season|сезон)|серия[ ._-]*\d|episode[ ._-]*\d|complete|full[ ._-]?season)(?![a-zа-я])"""),
+        // A picture size ("1920x1080"), which would otherwise pass for the year 1920.
+        Regex("""(?<![0-9])\d{3,4}[xх×]\d{3,4}(?![0-9])"""),
         Regex("""(?i)(?<![a-z0-9])(?:2160p|1080[pi]|720p|480p|576p|4k|uhd|hdr\d*|dv|sdr|web[ ._-]?dl|web[ ._-]?rip|webrip|bdrip|brrip|blu[ ._-]?ray|bdremux|remux|hdtv|hdrip|dvdrip|dvd\d?|x26[45]|h[ ._]?26[45]|hevc|avc|xvid|divx|aac\d*|ac3|dts|ddp?\d|atmos|10bit|proper|repack|extended|unrated|imax|rus|eng|multi|amzn|nf|hmax|itunes)(?![a-z0-9])"""),
     )
     private val year = Regex("""(?<![0-9])(19[2-9]\d|20[0-4]\d)(?![0-9])""")
@@ -50,6 +52,9 @@ object FileArt {
         val dotted = Regex("""\p{L}[._]\p{L}""").containsMatchIn(s.substring(0, end))
         val tagged = end < s.length
         s = s.substring(0, end)
+        // A second title in brackets after the first ("Bruce Almighty [Брюс всемогущий]"): TMDB
+        // can't be asked for both at once. A bracketed year stays.
+        if (s.substringBefore('[').any(Char::isLetterOrDigit)) s = s.replace(Regex("""\[(?![^\]]*(?:19|20)\d\d)[^\]]*]"""), " ")
         // The year: the last one that has a title before it ("2001 A Space Odyssey 1968": 1968).
         var found: Int? = null
         year.findAll(s).toList().lastOrNull { m -> s.substring(0, m.range.first).any(Char::isLetterOrDigit) }?.let { m ->
