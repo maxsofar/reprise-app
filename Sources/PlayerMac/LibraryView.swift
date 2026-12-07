@@ -15,6 +15,7 @@ struct LibraryView: View {
     @State private var showingOpenURL = false
     @State private var showingOpenFile = false
     @State private var sidebarWidth: CGFloat = 0
+    @State private var folders = LocalAccess.folders
 
     private var columns: Binding<NavigationSplitViewVisibility> {
         Binding(get: { showsSidebar ? .all : .detailOnly },
@@ -33,6 +34,7 @@ struct LibraryView: View {
                 Section("Library") {
                     row(.shows)
                     row(.movies)
+                    row(.files)
                 }
             }
             .environment(\.sidebarRowSize, .large)
@@ -84,9 +86,23 @@ struct LibraryView: View {
         }
     }
 
-    private static let order: [LibrarySection] = [.search, .home, .shows, .movies]
+    /// A panel rather than a second `fileImporter`: SwiftUI honours only one on a view.
+    private func addFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = true
+        panel.prompt = "Add"
+        panel.begin { response in
+            guard response == .OK else { return }
+            for url in panel.urls { LocalAccess.remember(url, asFolder: true) }
+            folders = LocalAccess.folders
+        }
+    }
 
-    /// A sidebar row; ⌘1–⌘4 in the order they appear.
+    private static let order: [LibrarySection] = [.search, .home, .shows, .movies, .files]
+
+    /// A sidebar row; ⌘1–⌘5 in the order they appear.
     private func row(_ s: LibrarySection) -> some View {
         Label(s.title, systemImage: s.systemImage)
             .tag(s)
@@ -102,8 +118,7 @@ struct LibraryView: View {
         case .shows: BrowseView(kind: .shows)
         case .movies: BrowseView(kind: .movies)
         case .files:
-            // The Mac opens files from Finder and File > Open; there's no Files page.
-            BrowseView(kind: .movies)
+            FilesView(folders: $folders, addFolder: addFolder) { showingOpenFile = true }
         case .search:
             SearchView(query: query)
                 .searchable(text: $query, placement: .toolbar, prompt: "Shows and movies")

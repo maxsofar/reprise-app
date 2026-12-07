@@ -1,24 +1,41 @@
 import PlayerCore
-import PlayerShared
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
-/// Folders picked in the Files app (on this iPad, a USB drive, a network share) and the videos in them.
-struct FilesView: View {
+/// Added folders (on this device, a USB drive, a network share) and the videos in them. The
+/// system does the connecting: Finder on the Mac, the Files app on the iPad.
+public struct FilesView: View {
     @Binding var folders: [URL]
     let addFolder: () -> Void
     let openFile: () -> Void
     @State private var guesses: [URL: NameGuess] = [:]
 
+    public init(folders: Binding<[URL]>, addFolder: @escaping () -> Void, openFile: @escaping () -> Void) {
+        _folders = folders
+        self.addFolder = addFolder
+        self.openFile = openFile
+    }
+
+    #if os(macOS)
+    private static let emptyText = "Add a folder from this Mac, a USB drive or a server connected in Finder (Go > Connect to Server), and its videos show up here."
+    private static let addPlacement = ToolbarItemPlacement.primaryAction
+    #else
+    private static let emptyText = "Add a folder from this iPad, a USB drive or a server connected in the Files app, and its videos show up here."
+    private static let addPlacement = ToolbarItemPlacement.topBarLeading
+    #endif
+
     /// Rows lead with a picture once TMDB knows any of them.
     private var wide: Bool { guesses.values.contains { FileArtStore.shared.title(for: $0) != nil } }
 
-    var body: some View {
+    public var body: some View {
         Group {
             if folders.isEmpty {
                 ContentUnavailableView {
                     Label("No Folders", systemImage: "folder")
                 } description: {
-                    Text("Add a folder from this iPad, a USB drive or a server connected in the Files app, and its videos show up here.")
+                    Text(Self.emptyText)
                 } actions: {
                     Button("Add Folder…", action: addFolder).buttonStyle(.borderedProminent)
                     Button("Open a File…", action: openFile)
@@ -50,7 +67,7 @@ struct FilesView: View {
         }
         .navigationDestination(for: FolderRoute.self) { FolderView(url: $0.url) }
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
+            ToolbarItem(placement: Self.addPlacement) {
                 Button(action: addFolder) { Label("Add Folder", systemImage: "folder.badge.plus") }
             }
         }
@@ -62,7 +79,7 @@ struct FilesView: View {
     }
 }
 
-struct FolderRoute: Hashable {
+private struct FolderRoute: Hashable {
     let url: URL
 }
 
@@ -79,8 +96,13 @@ private struct FolderView: View {
     var body: some View {
         Group {
             if missing {
-                ContentUnavailableView("Not Available", systemImage: "externaldrive.badge.xmark",
-                                       description: Text("The drive or server may be disconnected. Connect it in the Files app, then try again."))
+                ContentUnavailableView {
+                    Label("Not Available", systemImage: "externaldrive.badge.xmark")
+                } description: {
+                    Text("The drive or server may be disconnected. Connect it in \(Self.connectIn), then try again.")
+                } actions: {
+                    Button("Try Again") { Task { await load() } }
+                }
             } else if let contents {
                 if contents.folders.isEmpty && contents.videos.isEmpty {
                     ContentUnavailableView("No Videos", systemImage: "film")
@@ -94,8 +116,15 @@ private struct FolderView: View {
                         ForEach(contents.videos, id: \.absoluteString) { video in
                             Button { play(.file(video)) } label: {
                                 VideoRow(url: video, progress: progress(of: video), guess: guesses[video], wide: wide)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(Rectangle())
                             }
+                            #if os(macOS)
+                            // The Mac's default button would box each row; this one is just the row.
+                            .buttonStyle(.plain)
+                            #else
                             .tint(.primary)
+                            #endif
                         }
                     }
                 }
@@ -106,7 +135,19 @@ private struct FolderView: View {
         .navigationTitle(url.lastPathComponent)
         .task(id: url) { await load() }
         .refreshable { await load() }
+        #if os(macOS)
+        // No pull to refresh here: look again on coming back, as from connecting the share in Finder.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await load() }
+        }
+        #endif
     }
+
+    #if os(macOS)
+    private static let connectIn = "Finder"
+    #else
+    private static let connectIn = "the Files app"
+    #endif
 
     private func load() async {
         // The URL is a picked folder, or a folder inside one: either way LocalAccess opens it.
@@ -205,18 +246,29 @@ private struct VideoRow: View {
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text(url.deletingPathExtension().lastPathComponent).foregroundStyle(.primary)
-                if let progress, progress.duration > 0 {
-                    if progress.isFinished {
-                        Text("Watched").font(.caption).foregroundStyle(.secondary)
-                    } else {
-                        HStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    // "1.4 GB · 23 min left", as on the TV.
+                    if let size { Text(size) }
+                    if let progress, progress.duration > 0 {
+                        if size != nil { Text("·") }
+                        if progress.isFinished {
+                            Text("Watched")
+                        } else {
                             ProgressView(value: progress.fraction).frame(width: 80)
-                            Text(Self.left(progress.duration - progress.position)).font(.caption).foregroundStyle(.secondary)
+                            Text(Self.left(progress.duration - progress.position))
                         }
                     }
                 }
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
         }
+    }
+
+    private var size: String? {
+        LocalAccess.open(url)
+            .flatMap { try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize }
+            .map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) }
     }
 
     static func left(_ seconds: Double) -> String {
