@@ -171,6 +171,28 @@ data class SmbServer(val host: String, val user: String = "", val password: Stri
     }
 }
 
+/**
+ * A folder pinned to the top of Files: [path] within the server ([network]) or storage volume
+ * whose id is [place].
+ */
+data class PinnedFolder(val place: String, val path: String, val network: Boolean) {
+    val id get() = (if (network) "smb:" else "local:") + place + "/" + path
+    val name get() = path.substringAfterLast('/')
+
+    companion object {
+        fun listFromJson(text: String?): List<PinnedFolder> = runCatching {
+            val a = JSONArray(text ?: return emptyList())
+            (0 until a.length()).mapNotNull { i ->
+                a.optJSONObject(i)?.let { PinnedFolder(it.getString("place"), it.getString("path"), it.getBoolean("network")) }
+            }.distinctBy { it.id }
+        }.getOrDefault(emptyList())
+
+        fun listToJson(pins: List<PinnedFolder>): String = JSONArray().apply {
+            pins.forEach { put(JSONObject().put("place", it.place).put("path", it.path).put("network", it.network)) }
+        }.toString()
+    }
+}
+
 /** smb://host/share/folder/file.mkv, each part percent-encoded. */
 data class SmbAddress(val host: String, val share: String, val path: String) {
     val url: String

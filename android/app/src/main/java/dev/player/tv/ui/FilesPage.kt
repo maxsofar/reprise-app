@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -63,6 +64,7 @@ import dev.player.tv.data.FileEntry
 import dev.player.tv.data.LocalVolume
 import dev.player.tv.data.MediaSource
 import dev.player.tv.data.Release
+import dev.player.tv.data.PinnedFolder
 import dev.player.tv.data.SmbPool
 import dev.player.tv.data.SmbServer
 import dev.player.tv.data.VideoFiles
@@ -101,6 +103,8 @@ fun FilesPage(model: AppModel, active: Boolean, nav: NavSlot, onPlay: (PlayReque
 
     var place by remember { mutableStateOf<Place?>(null) }
     var path by remember { mutableStateOf("") }
+    /** Where this visit started: "" from a place's row, the folder itself from a pin. Back goes out from there. */
+    var base by remember { mutableStateOf("") }
     var adding by remember { mutableStateOf(false) }
     var entries by remember { mutableStateOf<List<FileEntry>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -110,13 +114,14 @@ fun FilesPage(model: AppModel, active: Boolean, nav: NavSlot, onPlay: (PlayReque
     var reload by remember { mutableIntStateOf(0) }
     val focus = remember { FocusRequester() }
 
-    fun open(p: Place) { focusPath = null; place = p; path = "" }
+    fun open(p: Place, at: String = "") { focusPath = null; place = p; path = at; base = at }
     fun up() {
-        focusPath = if (path.isEmpty()) (place as? Place.Share)?.server?.id ?: (place as? Place.Local)?.volume?.id else path
-        when {
-            path.isNotEmpty() -> path = VideoFiles.parent(path)
-            else -> place = null
+        focusPath = when {
+            path.isEmpty() -> (place as? Place.Share)?.server?.id ?: (place as? Place.Local)?.volume?.id
+            path == base -> place?.pin(path)?.id
+            else -> path
         }
+        if (path != base) path = VideoFiles.parent(path) else place = null
     }
 
     BackHandler(enabled = active && (place != null || adding)) {
@@ -216,13 +221,21 @@ fun FilesPage(model: AppModel, active: Boolean, nav: NavSlot, onPlay: (PlayReque
             place == null -> {
                 // The row to land on: the place just come back out of, else the first one.
                 val vols = volumes.orEmpty()
+                val pins = openablePins(model, volumes)
                 val target = focusPath ?: when {
+                    pins.isNotEmpty() -> pins.first().first.id
                     !granted -> "allow"
                     vols.isNotEmpty() -> vols.first().id
                     model.smbServers.isNotEmpty() -> model.smbServers.first().id
                     else -> "add"
                 }
                 fun mark(id: String) = if (id == target) Modifier.focusRequester(focus) else Modifier
+                if (pins.isNotEmpty()) {
+                    item { Heading("Pinned") }
+                    items(pins, key = { "p:" + it.first.id }) { (pin, p) ->
+                        FileRow(Icons.Filled.Star, pin.name, pinWhere(pin, p), mark(pin.id)) { open(p, pin.path) }
+                    }
+                }
                 item { Heading("On This TV") }
                 when {
                     !granted -> item {
@@ -246,6 +259,7 @@ fun FilesPage(model: AppModel, active: Boolean, nav: NavSlot, onPlay: (PlayReque
             }
 
             error != null -> {
+                pinRow(place, path, model)
                 item { Note(error!!) }
                 item { FileRow(Glyphs.Replay, "Try Again", null, Modifier.focusRequester(focus)) { reload++ } }
                 forgetRow(place, path, model) { place = null; focusPath = "add" }
@@ -255,6 +269,7 @@ fun FilesPage(model: AppModel, active: Boolean, nav: NavSlot, onPlay: (PlayReque
 
             else -> {
                 val list = entries!!
+                pinRow(place, path, model)
                 if (list.isEmpty()) item { Note("No videos or folders here.") }
                 val target = focusPath?.takeIf { f -> list.any { it.path == f } } ?: list.firstOrNull()?.path
                 items(list, key = { it.path }) { e ->
@@ -280,10 +295,39 @@ fun FilesPage(model: AppModel, active: Boolean, nav: NavSlot, onPlay: (PlayReque
     }
 }
 
+/** The pin for the folder at [path] of this place. */
+internal fun Place.pin(path: String) = when (this) {
+    is Place.Local -> PinnedFolder(volume.id, path, network = false)
+    is Place.Share -> PinnedFolder(server.id, path, network = true)
+}
+
+/** The pins that can be opened now (their server still added, their drive plugged in), each with its place. */
+internal fun openablePins(model: AppModel, volumes: List<LocalVolume>?): List<Pair<PinnedFolder, Place>> =
+    model.pinnedFolders.mapNotNull { pin ->
+        val place = if (pin.network) model.smbServers.firstOrNull { it.id == pin.place }?.let { Place.Share(it) }
+            else volumes?.firstOrNull { it.id == pin.place }?.let { Place.Local(it) }
+        place?.let { pin to it }
+    }
+
+/** "nas.local / Videos": where a pinned folder is. */
+internal fun pinWhere(pin: PinnedFolder, place: Place) =
+    "${place.name} / ${VideoFiles.parent(pin.path).replace("/", " / ")}".trimEnd(' ', '/')
+
 /** What's in [path] at [place]: its folders and videos. */
 internal fun list(model: AppModel, place: Place, path: String): List<FileEntry> = when (place) {
     is Place.Local -> model.localVideos.list(place.volume.id, path)
     is Place.Share -> SmbPool.list(place.server, path)
+}
+
+/** Above a folder's listing (one press up from its first row): pins it to the top of Files, or unpins it. */
+private fun androidx.compose.foundation.lazy.LazyListScope.pinRow(place: Place?, path: String, model: AppModel) {
+    if (place == null || path.isEmpty()) return
+    val pin = place.pin(path)
+    item(key = "pin") {
+        val pinned = model.pinnedFolders.any { it.id == pin.id }
+        FileRow(Icons.Filled.Star, if (pinned) "Unpin This Folder" else "Pin This Folder",
+            if (pinned) "Pinned to the top of Files" else null, Modifier) { model.togglePin(pin) }
+    }
 }
 
 /** At the top of a share: a way to remove it. */

@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -78,6 +79,9 @@ import dev.player.tv.ui.Place
 import dev.player.tv.ui.RemoteImage
 import dev.player.tv.ui.fileDetail
 import dev.player.tv.ui.list
+import dev.player.tv.ui.openablePins
+import dev.player.tv.ui.pin
+import dev.player.tv.ui.pinWhere
 import dev.player.tv.ui.sameName
 import dev.player.tv.ui.smbProblem
 import kotlinx.coroutines.CancellationException
@@ -104,13 +108,16 @@ fun PhoneFiles(model: AppModel, onPlay: (PlayRequest) -> Unit) {
 
     var place by remember { mutableStateOf<Place?>(null) }
     var path by remember { mutableStateOf("") }
+    /** Where this visit started: "" from a place's row, the folder itself from a pin. Back goes out from there. */
+    var base by remember { mutableStateOf("") }
     var adding by remember { mutableStateOf(false) }
     var entries by remember { mutableStateOf<List<FileEntry>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var volumes by remember { mutableStateOf<List<LocalVolume>?>(null) }
     var reload by remember { mutableIntStateOf(0) }
 
-    fun up() { if (path.isNotEmpty()) path = VideoFiles.parent(path) else place = null }
+    fun open(p: Place, at: String = "") { place = p; path = at; base = at }
+    fun up() { if (path != base) path = VideoFiles.parent(path) else place = null }
     BackHandler(enabled = place != null || adding) { if (adding) adding = false else up() }
 
     LaunchedEffect(granted, place == null, reload) {
@@ -182,21 +189,29 @@ fun PhoneFiles(model: AppModel, onPlay: (PlayRequest) -> Unit) {
             adding -> item { AddShare(model) { adding = false } }
 
             place == null -> {
+                val pins = openablePins(model, volumes)
+                if (pins.isNotEmpty()) {
+                    item { Heading("Pinned") }
+                    items(pins, key = { "p:" + it.first.id }) { (pin, at) ->
+                        Row(pin.name, pinWhere(pin, at), Icons.Rounded.Star, chevron = true) { open(at, pin.path) }
+                    }
+                }
                 item { Heading("On This Device") }
                 when {
                     !granted -> item { Row("Allow Access to Videos", "To show the videos on this device and its drives", Icons.Rounded.Folder) { askPermission.launch(permission) } }
                     volumes == null -> item { Note("Looking for videos…") }
                     volumes!!.isEmpty() -> item { Note("No videos on this device or a drive.") }
-                    else -> items(volumes!!, key = { "v:" + it.id }) { v -> Row(v.name, null, Icons.Rounded.Storage) { path = ""; place = Place.Local(v) } }
+                    else -> items(volumes!!, key = { "v:" + it.id }) { v -> Row(v.name, null, Icons.Rounded.Storage) { open(Place.Local(v)) } }
                 }
                 item { Heading("Network") }
                 items(model.smbServers, key = { "s:" + it.id }) { s ->
-                    Row(s.name, if (s.user.isBlank()) "Guest" else s.user, Icons.Rounded.Computer) { path = ""; place = Place.Share(s) }
+                    Row(s.name, if (s.user.isBlank()) "Guest" else s.user, Icons.Rounded.Computer) { open(Place.Share(s)) }
                 }
                 item { Row("Add Computer or NAS", "Its shared folders (SMB), as in Finder or Explorer", Icons.Rounded.Add) { adding = true } }
             }
 
             error != null -> {
+                pinCard(place, path, model)
                 item { Note(error!!) }
                 item { Row("Try Again", null, Icons.Rounded.Refresh) { reload++ } }
                 forget(place, path, model) { place = null }
@@ -206,6 +221,7 @@ fun PhoneFiles(model: AppModel, onPlay: (PlayRequest) -> Unit) {
 
             else -> {
                 val list = entries!!
+                pinCard(place, path, model)
                 if (list.isEmpty()) item { Note("No videos or folders here.") }
                 items(list, key = { it.path }) { e ->
                     val found = guesses[e.path]?.let(model::fileTitle)
@@ -225,6 +241,17 @@ fun PhoneFiles(model: AppModel, onPlay: (PlayRequest) -> Unit) {
                 forget(place, path, model) { place = null }
             }
         }
+    }
+}
+
+/** Above a folder's listing: pins it to the top of Files, or unpins it. */
+private fun androidx.compose.foundation.lazy.LazyListScope.pinCard(place: Place?, path: String, model: AppModel) {
+    if (place == null || path.isEmpty()) return
+    val pin = place.pin(path)
+    item(key = "pin") {
+        val pinned = model.pinnedFolders.any { it.id == pin.id }
+        Row(if (pinned) "Unpin This Folder" else "Pin This Folder", if (pinned) "Pinned to the top of Files" else null,
+            Icons.Rounded.Star) { model.togglePin(pin) }
     }
 }
 

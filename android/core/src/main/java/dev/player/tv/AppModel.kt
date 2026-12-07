@@ -120,6 +120,19 @@ class AppModel private constructor(context: Context) {
     fun removeSmbServer(server: dev.player.tv.data.SmbServer) {
         dev.player.tv.data.SmbPool.forget(server)
         saveSmbServers(smbServers.filter { it.id != server.id })
+        savePins(pinnedFolders.filterNot { it.network && it.place == server.id })
+    }
+
+    /** Folders pinned to the top of Files, in the order they were pinned. */
+    var pinnedFolders by mutableStateOf(dev.player.tv.data.PinnedFolder.listFromJson(prefs.getString("pinnedFolders", null)))
+        private set
+
+    fun togglePin(pin: dev.player.tv.data.PinnedFolder) =
+        savePins(if (pinnedFolders.any { it.id == pin.id }) pinnedFolders.filter { it.id != pin.id } else pinnedFolders + pin)
+
+    private fun savePins(pins: List<dev.player.tv.data.PinnedFolder>) {
+        pinnedFolders = pins
+        prefs.edit().putString("pinnedFolders", dev.player.tv.data.PinnedFolder.listToJson(pins)).apply()
     }
 
     private fun saveSmbServers(list: List<dev.player.tv.data.SmbServer>) {

@@ -9,7 +9,8 @@ the sync service on the local network by themselves.
 - Native HDR10, Dolby Vision and Atmos on Apple devices; Media3 on Google TV
 - Progress sync through Google Drive, a self-hosted sync server, or a WebDAV folder
 - A Files page for videos on the device, USB drives and network shares: Android TV and Android connect to SMB shares
-  themselves; on the Mac and iPad, connect in Finder or the Files app, then add the folder
+  themselves, and a folder there can be pinned to the top of Files; on the Mac and iPad, connect in Finder or the Files app,
+  then add the folder
 - First-run tour, empty and loading states, and an Apple TV-style Settings on the TV
 
 The name is Reprise (bundle and application ids `dev.reprise.*`). Code-level names keep the working name (the `Player…`
