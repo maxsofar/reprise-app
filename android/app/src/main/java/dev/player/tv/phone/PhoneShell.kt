@@ -101,9 +101,11 @@ fun PhoneShell(model: AppModel, onPlay: (PlayRequest) -> Unit, onOpen: (String) 
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val current = Tab.entries[tab]
     val haptic = LocalHapticFeedback.current
-    val wide = LocalConfiguration.current.screenWidthDp >= 600
-    // On a tablet Settings is a tab in the side rail; on a phone it is its own screen.
-    // On a tablet the rail has Settings, so the pages carry no gear of their own.
+    val screen = LocalConfiguration.current
+    val wide = screen.screenWidthDp >= 600
+    // The tabs stand along the side only when the screen is on its side; upright they run along the foot.
+    val rail = wide && screen.screenWidthDp > screen.screenHeightDp
+    // With the width for it Settings is a tab, so the pages carry no gear; on an upright phone it is its own screen.
     val onSettings: (() -> Unit)? = if (wide) null else onSettingsScreen
     val tabs = if (wide) Tab.entries else Tab.entries.filter { it != Tab.Settings }
     val colors = NavigationBarItemDefaults.colors(
@@ -122,22 +124,24 @@ fun PhoneShell(model: AppModel, onPlay: (PlayRequest) -> Unit, onOpen: (String) 
         }
     }
     fun pick(i: Int) { if (tab != i) haptic.performHapticFeedback(HapticFeedbackType.SegmentTick); tab = i }
-    if (wide) {
-        // A tablet: the tabs stand along the side, as in the iPad's sidebar.
+    if (rail) {
+        // Landscape: the tabs stand along the side, as in the iPad's sidebar.
         Row(Modifier.fillMaxSize()) {
+            // A phone on its side is too short for six labelled tabs: icons only, so all of them fit.
+            val short = screen.screenHeightDp < 520
             NavigationRail(containerColor = Color(0xFF0A0A0B), contentColor = Color.White, modifier = Modifier.fillMaxHeight()) {
                 Spacer(Modifier.weight(1f))
                 tabs.forEach { t -> val i = t.ordinal
                     NavigationRailItem(
                         selected = t == current, onClick = { pick(i) },
                         icon = { Icon(t.icon, contentDescription = t.label) },
-                        label = { Text(t.label, fontSize = 12.sp, fontWeight = if (t == current) FontWeight.SemiBold else FontWeight.Normal) },
+                        label = if (short) null else ({ Text(t.label, fontSize = 12.sp, fontWeight = if (t == current) FontWeight.SemiBold else FontWeight.Normal) }),
                         colors = androidx.compose.material3.NavigationRailItemDefaults.colors(
                             selectedIconColor = Color.White, selectedTextColor = Color.White,
                             unselectedIconColor = Color.White.copy(alpha = 0.55f), unselectedTextColor = Color.White.copy(alpha = 0.55f),
                             indicatorColor = Color.White.copy(alpha = 0.2f),
                         ),
-                        modifier = Modifier.padding(vertical = 4.dp),
+                        modifier = Modifier.padding(vertical = if (short) 0.dp else 4.dp),
                     )
                 }
                 Spacer(Modifier.weight(1f))
