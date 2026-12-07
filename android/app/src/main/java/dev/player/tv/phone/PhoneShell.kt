@@ -86,6 +86,9 @@ import dev.player.tv.titles
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
+/** Apple's system blue for a dark screen: the chosen tab, as on the iPad. */
+private val Selected = Color(0xFF0A84FF)
+
 private enum class Tab(val label: String, val icon: ImageVector) {
     Home("Home", Icons.Rounded.Home),
     Shows("Shows", Icons.Rounded.Tv),
@@ -109,9 +112,9 @@ fun PhoneShell(model: AppModel, onPlay: (PlayRequest) -> Unit, onOpen: (String) 
     val onSettings: (() -> Unit)? = if (wide) null else onSettingsScreen
     val tabs = if (wide) Tab.entries else Tab.entries.filter { it != Tab.Settings }
     val colors = NavigationBarItemDefaults.colors(
-        selectedIconColor = Color.White, selectedTextColor = Color.White,
+        selectedIconColor = Selected, selectedTextColor = Selected,
         unselectedIconColor = Color.White.copy(alpha = 0.55f), unselectedTextColor = Color.White.copy(alpha = 0.55f),
-        indicatorColor = Color.White.copy(alpha = 0.2f),
+        indicatorColor = Color.White.copy(alpha = 0.14f),
     )
     val content: @Composable () -> Unit = {
         when (current) {
@@ -137,9 +140,9 @@ fun PhoneShell(model: AppModel, onPlay: (PlayRequest) -> Unit, onOpen: (String) 
                         icon = { Icon(t.icon, contentDescription = t.label) },
                         label = if (short) null else ({ Text(t.label, fontSize = 12.sp, fontWeight = if (t == current) FontWeight.SemiBold else FontWeight.Normal) }),
                         colors = androidx.compose.material3.NavigationRailItemDefaults.colors(
-                            selectedIconColor = Color.White, selectedTextColor = Color.White,
+                            selectedIconColor = Selected, selectedTextColor = Selected,
                             unselectedIconColor = Color.White.copy(alpha = 0.55f), unselectedTextColor = Color.White.copy(alpha = 0.55f),
-                            indicatorColor = Color.White.copy(alpha = 0.2f),
+                            indicatorColor = Color.White.copy(alpha = 0.14f),
                         ),
                         modifier = Modifier.padding(vertical = if (short) 0.dp else 4.dp),
                     )
