@@ -1095,6 +1095,7 @@ class PlayerActivity : ComponentActivity() {
 
     private val torrentSource get() = request.source as? MediaSource.TorrentItem
     private val titleInfo get() = torrentSource?.let { model.torrent(it.hash) }?.info
+        ?: model.fileInfo(request.source, request.fileName, request.collectionTitle)
 
     /** A file of this title's path (some releases number the season only in a folder). */
     private fun filePath(id: Int): String? {
@@ -1136,7 +1137,13 @@ class PlayerActivity : ComponentActivity() {
         val episode = info?.let { i -> number?.let { model.tmdbEpisode(i, it.season, it.episode) } }
         val title = info?.title ?: request.collectionTitle ?: request.fileName
         val line = episodeLine(number, episode?.name) ?: if (info == null && request.collectionTitle != null) request.fileName else null
-        LaunchedEffect(info) { info?.let { model.loadExtras(it) } }
+        LaunchedEffect(request) { model.loadFileInfo(request.source, request.fileName, request.collectionTitle) }
+        LaunchedEffect(info) {
+            val found = info ?: return@LaunchedEffect
+            model.loadExtras(found)
+            // A file's show is known only once its name has been looked up.
+            number?.let { model.loadSeason(found, it.season) }
+        }
 
         val nextUp = next
         val upNext = (nextCountdown != null || nextWaiting) && nextUp != null && !controlsVisible && popup == null

@@ -260,11 +260,12 @@ internal fun Poster(torrent: Torrent, modifier: Modifier, onClick: () -> Unit) {
 private fun UpNextCard(model: AppModel, item: UpNextItem, wide: Boolean, onClick: () -> Unit) {
     val torrent = (item.source as? MediaSource.TorrentItem)?.let { model.torrent(it.hash) }
     val record = item.record
-    val title = torrent?.info?.title ?: record.collectionTitle ?: record.title
+    val info = torrent?.info ?: model.titleInfo(record)
+    val title = info?.title ?: record.collectionTitle ?: record.title
     val fraction = if (item.isNextEpisode || record.duration <= 0) 0f else (record.position / record.duration).toFloat().coerceIn(0f, 1f)
     Column(Modifier.width(if (wide) 300.dp else 240.dp).clickable(onClick = onClick)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(Color(0xFF1C1C1E))) {
-            RemoteImage(url = torrent?.info?.backdropUrl ?: torrent?.info?.posterUrl, modifier = Modifier.fillMaxSize())
+            RemoteImage(url = info?.backdropUrl ?: info?.posterUrl, modifier = Modifier.fillMaxSize())
             if (fraction > 0f) {
                 Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color.White.copy(alpha = 0.25f))) {
                     Box(Modifier.fillMaxWidth(fraction).height(4.dp).background(Color.White))

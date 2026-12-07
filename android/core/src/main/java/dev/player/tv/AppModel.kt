@@ -946,9 +946,29 @@ class AppModel private constructor(context: Context) {
         return memo("files:${torrent.hash}", source) { source.sortedNaturally { it.path } }
     }
 
-    /** Artwork and title for a Continue Watching item, from the torrent it belongs to. */
+    /** Artwork and title for a Continue Watching item: from its torrent, or for a file from Files what TMDB says its name is. */
     fun titleInfo(progress: PlaybackProgress): dev.player.tv.data.TitleInfo? =
         (progress.source as? MediaSource.TorrentItem)?.let { src -> torrents.firstOrNull { it.hash == src.hash }?.info }
+            ?: fileInfo(progress.source, progress.title, progress.collectionTitle)
+
+    /** The name to look a video from Files up by: a share's whole path, else the file in its folder. Null for anything else. */
+    private fun fileGuess(source: MediaSource, fileName: String, folder: String?): dev.player.tv.data.NameGuess? {
+        val url = (source as? MediaSource.Url)?.url ?: return null
+        val path = dev.player.tv.data.SmbAddress.parse(url)?.browsePath
+            ?: if (url.startsWith("content://")) listOfNotNull(folder, fileName).joinToString("/") else return null
+        return dev.player.tv.data.FileArt.guessPath(path, true)
+    }
+
+    /** A file's film or show, once [loadFileInfo] has looked. */
+    fun fileInfo(source: MediaSource, fileName: String, folder: String?): dev.player.tv.data.TitleInfo? =
+        fileGuess(source, fileName, folder)?.let(::fileTitle)?.let {
+            dev.player.tv.data.TitleInfo(title = it.title, year = it.year, overview = it.overview, posterUrl = it.posterUrl,
+                backdropUrl = it.backdropUrl, isSeries = it.isSeries, tmdbId = it.id)
+        }
+
+    suspend fun loadFileInfo(source: MediaSource, fileName: String, folder: String?) {
+        fileGuess(source, fileName, folder)?.let { loadFileTitle(it) }
+    }
 
     fun torrent(hash: String): Torrent? {
         val library = torrents.firstOrNull { it.hash == hash }  // read first: it changes when titles are localized
@@ -1109,6 +1129,8 @@ class AppModel private constructor(context: Context) {
         val openable = records.filter { Openable.check(it, deviceID, hosts) }
         continueWatching = openable.filter { it.isResumable }
         allUpNext = UpNext.items(openable)
+        // Names and pictures for the files among them; the cards fill in as TMDB answers.
+        openable.take(30).forEach { scope.launch { loadFileInfo(it.source, it.title, it.collectionTitle) } }
     }
 
     fun progress(source: MediaSource): PlaybackProgress? = continueWatching.firstOrNull { it.key == source.key }
