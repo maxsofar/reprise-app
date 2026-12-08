@@ -2,10 +2,9 @@
 
 <h1 align="center">Reprise</h1>
 
-A video player for Mac, iPad, Android phones and tablets, and Google TV, designed after Apple's TV app. It streams from your own
-TorrServer (or any HTTP URL, or local files) and keeps your place in every video in step across your
-devices. Torrenting happens on the server; the apps only play `/stream` URLs. They find TorrServer and
-the sync service on the local network by themselves.
+A home video player for Mac, iPad, Android phones and tablets, and Google TV, designed after Apple's TV app. It plays
+videos from your own devices, drives, network shares and home media server, and keeps your place in every video in step
+across your devices.
 
 - A library of posters and artwork (from TMDB), a hero carousel, Continue Watching and Up Next
 - Native HDR10, Dolby Vision and Atmos on Apple devices; Media3 on Google TV
@@ -14,6 +13,9 @@ the sync service on the local network by themselves.
   themselves, and a folder there can be pinned to the top of Files; on the Mac and iPad, connect in Finder or the Files app,
   then add the folder
 - First-run tour, empty and loading states, and an Apple TV-style Settings on the TV
+
+The server is one you run yourself: the apps work with [TorrServer](https://github.com/YouROK/TorrServer) or play any HTTP
+address, and they find the server and the sync service on your local network by themselves. Reprise comes with no content.
 
 The name is Reprise (bundle and application ids `dev.reprise.*`). Code-level names keep the working name (the `Player…`
 Swift targets, the Kotlin package `dev.player.tv`) and so does the legacy `Player Sync` Drive folder: an existing one is still found and used, so synced progress is
