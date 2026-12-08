@@ -1,4 +1,6 @@
-# Reprise
+<p align="center"><img src="docs/icon.png" width="128" alt="Reprise app icon"></p>
+
+<h1 align="center">Reprise</h1>
 
 A video player for Mac, iPad, Android phones and tablets, and Google TV, designed after Apple's TV app. It streams from your own
 TorrServer (or any HTTP URL, or local files) and keeps your place in every video in step across your
