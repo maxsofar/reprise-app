@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/icon.png" width="128" alt="Reprise app icon"></p>
+<p align="center"><img src="docs/icon.png" width="320" alt="Reprise app icon"></p>
 
 <h1 align="center">Reprise</h1>
 
