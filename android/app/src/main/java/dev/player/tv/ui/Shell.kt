@@ -340,9 +340,13 @@ private fun Menu(model: AppModel, current: Tab, onSelect: (Tab) -> Unit, onClose
         Text(model.syncState.description, style = MaterialTheme.typography.labelSmall, color = AppColors.secondaryText,
             maxLines = 1, modifier = Modifier.padding(start = 46.dp, bottom = 10.dp))
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Tab.entries.forEach { t ->
-                MenuItem(t, selected = t == current, onClick = { onSelect(t) },
-                    modifier = if (t == current) Modifier.focusRequester(currentItem) else Modifier)
+            Tab.entries.forEachIndexed { i, t ->
+                // The panel is a dead end up and down: the page behind it mustn't take the focus.
+                var m: Modifier = Modifier
+                if (i == 0) m = m.focusProperties { up = FocusRequester.Cancel }
+                if (i == Tab.entries.lastIndex) m = m.focusProperties { down = FocusRequester.Cancel }
+                if (t == current) m = m.focusRequester(currentItem)
+                MenuItem(t, selected = t == current, onClick = { onSelect(t) }, modifier = m)
             }
         }
         Spacer(Modifier.height(4.dp))
