@@ -329,6 +329,15 @@ class PlayerActivity : ComponentActivity() {
                 next = request.next
                 if (next == null) lifecycleScope.launch { next = model.nextEpisode(source.hash, source.fileIndex) }
             }
+            source is MediaSource.TorrentItem && dev.player.tv.data.LibraryTitle.isHash(source.hash) -> {
+                // A file from a library folder: its own address, if the folder can be reached.
+                url = model.libraryFileUrl(source.hash, source.fileIndex) ?: run {
+                    phase = Phase.Failed("This file isn't available now. Is the drive or network share connected?")
+                    return
+                }
+                next = request.next
+                if (next == null) lifecycleScope.launch { next = model.nextEpisode(source.hash, source.fileIndex) }
+            }
             source is MediaSource.TorrentItem && model.torrent(source.hash)?.let(model::usesOnline) == true -> {
                 // A torrent set to play online: the same episode from its online version.
                 try {

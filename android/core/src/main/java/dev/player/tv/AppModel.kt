@@ -130,6 +130,106 @@ class AppModel private constructor(context: Context) {
     fun togglePin(pin: dev.player.tv.data.PinnedFolder) =
         savePins(if (pinnedFolders.any { it.id == pin.id }) pinnedFolders.filter { it.id != pin.id } else pinnedFolders + pin)
 
+    /** Folders whose videos are matched to TMDB and added to the library. */
+    var libraryFolders by mutableStateOf(dev.player.tv.data.PinnedFolder.listFromJson(prefs.getString("libraryFolders", null)))
+        private set
+
+    /** What the library folders held when last read; kept so the library is there while a share is offline. */
+    private var libraryTitles: List<dev.player.tv.data.LibraryTitle> = run {
+        val f = File(appContext.filesDir, "library-files.json")
+        dev.player.tv.data.LibraryTitle.listFromJson(runCatching { f.readText() }.getOrNull())
+    }
+    /** The library folders that couldn't be read at the last scan. */
+    var offlineFolders by mutableStateOf(emptySet<String>())
+        private set
+
+    fun toggleLibraryFolder(folder: dev.player.tv.data.PinnedFolder) {
+        val on = libraryFolders.any { it.id == folder.id }
+        libraryFolders = if (on) libraryFolders.filter { it.id != folder.id } else libraryFolders + folder
+        prefs.edit().putString("libraryFolders", dev.player.tv.data.PinnedFolder.listToJson(libraryFolders)).apply()
+        if (on) {
+            libraryTitles = libraryTitles.filter { it.folder != folder.id }
+            saveLibraryTitles()
+            mergeLibrary()
+        } else {
+            scope.launch { scanLibraryFolders() }
+        }
+    }
+
+    private fun saveLibraryTitles() {
+        runCatching { File(appContext.filesDir, "library-files.json").writeText(dev.player.tv.data.LibraryTitle.listToJson(libraryTitles)) }
+    }
+
+    private var scanning: kotlinx.coroutines.Job? = null
+
+    /** Reads every library folder again, matches the videos in them to TMDB, and updates the library. */
+    fun scanLibraryFolders() {
+        scanning?.cancel()
+        scanning = scope.launch {
+            val found = ArrayList<dev.player.tv.data.LibraryTitle>()
+            val offline = HashSet<String>()
+            for (folder in libraryFolders) {
+                try {
+                    found += scanFolder(folder)
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    offline += folder.id
+                    found += libraryTitles.filter { it.folder == folder.id }  // keep what was there
+                }
+            }
+            libraryTitles = found
+            offlineFolders = offline
+            saveLibraryTitles()
+            mergeLibrary()
+            localizeLibrary()
+        }
+    }
+
+    private suspend fun scanFolder(folder: dev.player.tv.data.PinnedFolder): List<dev.player.tv.data.LibraryTitle> {
+        val server = if (folder.network) smbServers.firstOrNull { it.id == folder.place } else null
+        if (folder.network && server == null) throw IllegalStateException("server removed")
+        fun list(path: String) =
+            if (server != null) dev.player.tv.data.SmbPool.list(server, path) else localVideos.list(folder.place, path)
+        val videos = ArrayList<dev.player.tv.data.FileEntry>()
+        withContext(Dispatchers.IO) {
+            suspend fun walk(path: String, depth: Int) {
+                for (e in list(path)) {
+                    if (videos.size >= 3000) return
+                    if (e.isFolder) { if (depth < 5) walk(e.path, depth + 1) } else if (e.url != null) videos += e
+                }
+            }
+            walk(folder.path, 0)
+        }
+        val guessed = videos.mapNotNull { v ->
+            dev.player.tv.data.FileArt.guessPath(v.path, true)?.let { it to v }
+        }
+        kotlinx.coroutines.coroutineScope { guessed.map { it.first }.distinct().map { g -> launch { loadFileTitle(g) } }.forEach { it.join() } }
+        val earlier = libraryTitles.filter { it.folder == folder.id }.associate { (it.tmdbId to it.isSeries) to it.addedAt }
+        val now = System.currentTimeMillis() / 1000
+        return guessed.mapNotNull { (g, v) -> fileTitle(g)?.let { it to v } }
+            .groupBy { (t, _) -> t.id to t.isSeries }
+            .map { (key, group) ->
+                val t = group.first().first
+                dev.player.tv.data.LibraryTitle(
+                    folder = folder.id, tmdbId = t.id, isSeries = t.isSeries, title = t.title, originalTitle = t.originalTitle,
+                    year = t.year, overview = t.overview, posterUrl = t.posterUrl, backdropUrl = t.backdropUrl,
+                    addedAt = earlier[key] ?: now,
+                    files = group.map { (_, v) -> dev.player.tv.data.LibraryFile(dev.player.tv.data.LibraryFile.idOf(v.url!!), v.path, v.url!!, v.size) },
+                )
+            }
+    }
+
+    /** The address of a library file, for the player. Null when no folder has it now. */
+    fun libraryFileUrl(hash: String, fileId: Int): String? =
+        libraryTitles.firstOrNull { it.hash == hash && it.files.any { f -> f.id == fileId } }
+            ?.files?.firstOrNull { it.id == fileId }?.url
+
+    /** Whether every folder holding this library title was unreadable at the last scan. */
+    fun isOffline(torrent: Torrent): Boolean {
+        val folders = libraryTitles.filter { it.hash == torrent.hash }.map { it.folder }
+        return folders.isNotEmpty() && folders.all { it in offlineFolders }
+    }
+
     private fun savePins(pins: List<dev.player.tv.data.PinnedFolder>) {
         pinnedFolders = pins
         prefs.edit().putString("pinnedFolders", dev.player.tv.data.PinnedFolder.listToJson(pins)).apply()
@@ -522,6 +622,7 @@ class AppModel private constructor(context: Context) {
             isRefreshing = false
             mergeLibrary()
         }
+        if (libraryFolders.isNotEmpty()) scanLibraryFolders()
         refreshContinueWatching()
         localizeLibrary()
         // The first screen is what the splash waits for: the logos and details of what the banner and
@@ -548,7 +649,9 @@ class AppModel private constructor(context: Context) {
         val catalog = catalogEntries.values
             .filter { !it.deleted && (it.tmdbId to it.isSeries) !in onServer }
             .map { it.torrent() }
-        torrents = (serverTorrents + catalog).sortedByDescending { it.timestamp ?: 0 }.map { t ->
+        val files = dev.player.tv.data.asTorrentsOf(libraryTitles).filter { it.info.tmdbId to it.info.isSeries !in onServer }
+        files.forEach { details[it.hash] = it }
+        torrents = (serverTorrents + catalog + files).sortedByDescending { it.timestamp ?: 0 }.map { t ->
             localized(t)
         }
     }
@@ -805,6 +908,7 @@ class AppModel private constructor(context: Context) {
     }
 
     suspend fun loadDetails(hash: String) {
+        if (dev.player.tv.data.LibraryTitle.isHash(hash)) return
         catalogEntry(hash)?.let { entry ->
             if (hash in loadingDetails) return
             loadingDetails = loadingDetails + hash
@@ -996,6 +1100,10 @@ class AppModel private constructor(context: Context) {
     }
 
     suspend fun remove(torrent: Torrent) {
+        if (dev.player.tv.data.LibraryTitle.isHash(torrent.hash)) {
+            errorMessage = "This title comes from a library folder: take the folder out of the library in Files."
+            return
+        }
         catalogEntry(torrent.hash)?.let { entry ->
             try { removeCatalog(entry) } catch (e: Exception) { errorMessage = "Couldn't remove: ${e.message}" }
             return

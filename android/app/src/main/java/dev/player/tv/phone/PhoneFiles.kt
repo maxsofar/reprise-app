@@ -253,6 +253,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.pinCard(place: Place?
         Row(if (pinned) "Unpin This Folder" else "Pin This Folder", if (pinned) "Pinned to the top of Files" else null,
             Icons.Rounded.Star) { model.togglePin(pin) }
     }
+    item(key = "library") {
+        val inLibrary = model.libraryFolders.any { it.id == pin.id }
+        Row(if (inLibrary) "Remove from Library" else "Add to Library",
+            if (inLibrary) "Its films and shows are in the library" else "Films and shows found here join the library",
+            Icons.Rounded.Add) { model.toggleLibraryFolder(pin) }
+    }
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.forget(place: Place?, path: String, model: AppModel, done: () -> Unit) {

@@ -328,6 +328,11 @@ private fun androidx.compose.foundation.lazy.LazyListScope.pinRow(place: Place?,
         FileRow(Icons.Filled.Star, if (pinned) "Unpin This Folder" else "Pin This Folder",
             if (pinned) "Pinned to the top of Files" else null, Modifier) { model.togglePin(pin) }
     }
+    item(key = "library") {
+        val inLibrary = model.libraryFolders.any { it.id == pin.id }
+        FileRow(Icons.Filled.Add, if (inLibrary) "Remove from Library" else "Add to Library",
+            if (inLibrary) "Its films and shows are in the library" else "Films and shows found here join the library", Modifier) { model.toggleLibraryFolder(pin) }
+    }
 }
 
 /** At the top of a share: a way to remove it. */
