@@ -385,9 +385,10 @@ private fun ContinueCard(
     onLongClick: () -> Unit,
 ) {
     val info = model.titleInfo(item.record)
+    LaunchedEffect(item, info?.tmdbId) { model.loadEpisodeArt(item) }
     ArtworkCard(onClick = onClick, onLongClick = onLongClick, modifier = Modifier.width(ContinueWidth).aspectRatio(16f / 9f)) {
         Box(Modifier.fillMaxSize()) {
-            RemoteImage(info?.cardBackdropUrl ?: info?.posterUrl, Modifier.matchParentSize())
+            RemoteImage(model.continueArt(item), Modifier.matchParentSize())
             Box(Modifier.matchParentSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to Color(0xD9000000))))
             if (isForgetting) {
                 Box(Modifier.matchParentSize().background(Color(0xD9000000)).padding(14.dp), contentAlignment = Alignment.Center) {

@@ -391,6 +391,9 @@ struct ContinueCard: View {
 
     var body: some View {
         let info = model.titleInfo(for: item)
+        // A show's card shows the episode's own picture, as the show's page does.
+        let number = info?.isSeries == true ? Torrent.episodeNumber(model.episodePath(for: item)) : nil
+        let still = number.flatMap { n in TitleExtrasStore.shared.episode(id: info?.tmdbId, season: n.season, episode: n.episode)?.stillURL }
         // A local file has no torrent to take artwork from: what TMDB says its name is instead.
         let art = FileArtStore.shared
         let path = info == nil ? filePath : nil
@@ -398,7 +401,7 @@ struct ContinueCard: View {
         Button { play(model.playRequest(for: item)) } label: {
             VStack(alignment: .leading, spacing: 8) {
                 ZStack(alignment: .bottomLeading) {
-                    Artwork(info?.cardBackdropURL ?? info?.posterURL ?? art.artwork(for: guess, path: path))
+                    Artwork(still ?? info?.cardBackdropURL ?? info?.posterURL ?? art.artwork(for: guess, path: path))
                     LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .center, endPoint: .bottom)
                     VStack(alignment: .leading, spacing: 7) {
                         Image(systemName: "play.fill")
@@ -426,6 +429,9 @@ struct ContinueCard: View {
         }
         .buttonStyle(CardButtonStyle())
         .task(id: guess) { if let guess { await art.load(guess, path: path) } }
+        .task(id: number?.season) {
+            if let id = info?.tmdbId, let number { await TitleExtrasStore.shared.loadSeason(id: id, season: number.season) }
+        }
         .contextMenu {
             Button("Remove from Continue Watching", systemImage: "xmark.circle") {
                 Task { await model.forget(item) }

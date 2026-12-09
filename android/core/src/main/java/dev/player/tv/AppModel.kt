@@ -445,7 +445,7 @@ class AppModel private constructor(context: Context) {
             positionMs = if (item.isNextEpisode) 0 else (r.position * 1000).toLong(),
             durationMs = if (item.isNextEpisode) 0 else (r.duration * 1000).toLong(),
             watchedAt = r.updatedAt,
-            pictureUrl = info?.backdropUrl ?: info?.posterUrl,
+            pictureUrl = continueArt(item),
             intentUri = playerIntent(appContext, playRequest(item))
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                 .toUri(android.content.Intent.URI_INTENT_SCHEME),
@@ -950,6 +950,26 @@ class AppModel private constructor(context: Context) {
     fun titleInfo(progress: PlaybackProgress): dev.player.tv.data.TitleInfo? =
         (progress.source as? MediaSource.TorrentItem)?.let { src -> torrents.firstOrNull { it.hash == src.hash }?.info }
             ?: fileInfo(progress.source, progress.title, progress.collectionTitle)
+
+    /** The season and episode a Continue Watching card is on: from its file's path in the torrent, else its name. */
+    private fun episodeOf(item: UpNextItem): dev.player.tv.data.EpisodeNumber? {
+        val src = item.source as? MediaSource.TorrentItem
+        val path = src?.let { s -> torrent(s.hash)?.let { files(it) }?.firstOrNull { it.id == s.fileIndex }?.path }
+        return dev.player.tv.data.Release.episodeNumber(path ?: item.fileName)
+    }
+
+    /** The picture for a Continue Watching card: the episode's own, as on the show's page, else the title's artwork. */
+    fun continueArt(item: UpNextItem): String? {
+        val info = titleInfo(item.record) ?: return null
+        val still = if (info.isSeries) episodeOf(item)?.let { tmdbEpisode(info, it.season, it.episode)?.stillUrl } else null
+        return still ?: info.backdropUrl?.replace("/w1280/", "/w780/") ?: info.posterUrl
+    }
+
+    /** Fetches the season behind [continueArt]'s picture. */
+    suspend fun loadEpisodeArt(item: UpNextItem) {
+        val info = titleInfo(item.record)?.takeIf { it.isSeries } ?: return
+        episodeOf(item)?.let { loadSeason(info, it.season) }
+    }
 
     /** The name to look a video from Files up by: a share's whole path, else the file in its folder. Null for anything else. */
     private fun fileGuess(source: MediaSource, fileName: String, folder: String?): dev.player.tv.data.NameGuess? {

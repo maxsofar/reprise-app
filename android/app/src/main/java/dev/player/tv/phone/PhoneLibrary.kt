@@ -261,11 +261,12 @@ private fun UpNextCard(model: AppModel, item: UpNextItem, wide: Boolean, onClick
     val torrent = (item.source as? MediaSource.TorrentItem)?.let { model.torrent(it.hash) }
     val record = item.record
     val info = torrent?.info ?: model.titleInfo(record)
+    LaunchedEffect(item, info?.tmdbId) { model.loadEpisodeArt(item) }
     val title = info?.title ?: record.collectionTitle ?: record.title
     val fraction = if (item.isNextEpisode || record.duration <= 0) 0f else (record.position / record.duration).toFloat().coerceIn(0f, 1f)
     Column(Modifier.width(if (wide) 300.dp else 240.dp).clickable(onClick = onClick)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(Color(0xFF1C1C1E))) {
-            RemoteImage(url = info?.backdropUrl ?: info?.posterUrl, modifier = Modifier.fillMaxSize())
+            RemoteImage(url = model.continueArt(item), modifier = Modifier.fillMaxSize())
             if (fraction > 0f) {
                 Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color.White.copy(alpha = 0.25f))) {
                     Box(Modifier.fillMaxWidth(fraction).height(4.dp).background(Color.White))

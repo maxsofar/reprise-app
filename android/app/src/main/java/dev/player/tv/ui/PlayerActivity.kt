@@ -246,8 +246,6 @@ class PlayerActivity : ComponentActivity() {
 
     /** Seconds left before the next episode plays; the card shows while this is set. */
     private var nextCountdown by mutableStateOf<Int?>(null)
-    /** Seconds before the end Up Next was opened by hand (long credits), this episode. */
-    private var upNextAt: Double? = null
     /** For a local or shared file: the next video in its folder. */
     private var folderNext: dev.player.tv.data.FileEntry? = null
     /** At the end, after "Watch Credits": the card waits for OK instead of counting down. */
@@ -629,24 +627,13 @@ class PlayerActivity : ComponentActivity() {
         when (tabs.getOrNull(i)) {
             "Info" -> { popup = Popup.Info; loadEpisodeInfo() }
             "Episodes" -> { popup = Popup.Episodes; hideControls() }
-            "Up Next" -> upNextNow()
+            "Up Next" -> playNext()
         }
     }
 
     private fun openButton(i: Int) {
         popup = when (i) { 0 -> Popup.Subtitles; 1 -> Popup.Audio; else -> Popup.Speed }
         hideJob?.cancel()
-    }
-
-    /** Up Next now, chosen in the overlay: for credits that start well before the last minute. */
-    private fun upNextNow() {
-        val p = player ?: return
-        val duration = p.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: return
-        upNextAt = (duration - p.currentPosition).coerceAtLeast(0) / 1000.0
-        nextDismissed = false
-        nextCountdown = NEXT_COUNTDOWN
-        popup = null
-        hideControls()
     }
 
     /** The episode's TMDB details (name, picture, overview), for the overlay and Info. */
@@ -788,10 +775,9 @@ class PlayerActivity : ComponentActivity() {
         if (!ended) {
             val duration = p.duration.takeIf { it != C.TIME_UNSET }?.div(1000.0) ?: return
             if (duration <= 120) return
-            // The last 2%, or earlier if Up Next was chosen in the overlay.
-            val lead = maxOf((duration * 0.02).coerceIn(30.0, 60.0), upNextAt ?: 0.0)
+            val lead = (duration * 0.02).coerceIn(30.0, 60.0)
             val remaining = duration - p.currentPosition / 1000.0
-            if (remaining > lead + 5) { nextCountdown = null; nextDismissed = false; upNextAt = null; return } // seeked back
+            if (remaining > lead + 5) { nextCountdown = null; nextDismissed = false; return } // seeked back
             if (remaining > lead || nextDismissed) return
         }
         val countdown = nextCountdown
