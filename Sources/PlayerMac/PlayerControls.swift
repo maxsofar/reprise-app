@@ -93,6 +93,16 @@ struct MacControls: View {
                 .onTapGesture(count: 2) { NSApp.keyWindow?.toggleFullScreen(nil) }
                 .onTapGesture { clock.togglePlay() }
 
+            // A little dark behind the controls, so they read over a bright picture.
+            ZStack {
+                Color.black.opacity(0.22)
+                LinearGradient(colors: [.black.opacity(0.5), .clear], startPoint: .top, endPoint: .init(x: 0.5, y: 0.3))
+                LinearGradient(colors: [.clear, .black.opacity(0.6)], startPoint: .init(x: 0.5, y: 0.6), endPoint: .bottom)
+            }
+            .allowsHitTesting(false)
+            .opacity(shown ? 1 : 0)
+            .animation(.easeInOut(duration: 0.25), value: shown)
+
             VStack(spacing: 0) {
                 HStack(alignment: .top) {
                     topLeading
@@ -139,6 +149,11 @@ struct MacControls: View {
 
     private var topLeading: some View {
         HStack(spacing: 18) {
+            Button { PiPPanel.shared.enter(player: controller.player, from: NSApp.keyWindow) } label: {
+                Image(systemName: "pip.enter").font(.system(size: 16, weight: .medium))
+            }
+            .buttonStyle(.plain)
+            .help("Picture in Picture")
             AirPlayButton().frame(width: 22, height: 22)
             Button { NSApp.keyWindow?.toggleFullScreen(nil) } label: {
                 Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 15, weight: .medium))
@@ -153,6 +168,7 @@ struct MacControls: View {
     private var volume: some View {
         HStack(spacing: 10) {
             Slider(value: Binding(get: { Double(clock.volume) }, set: { clock.volume = Float($0) }), in: 0...1)
+                .tint(.white)
                 .frame(width: 150)
             Image(systemName: clock.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
                 .font(.system(size: 15)).frame(width: 22)
@@ -220,6 +236,7 @@ struct MacControls: View {
                 if editing { scrubValue = clock.position; scrubbing = true }
                 else { clock.seek(to: scrubValue); scrubbing = false; poke() }
             }
+            .tint(.white)
             .disabled(clock.duration <= 0)
             Text("-" + formatTime(max(0, clock.duration - shownPosition)))
                 .font(.system(size: 12, weight: .semibold).monospacedDigit())
@@ -273,4 +290,110 @@ struct AirPlayButton: NSViewRepresentable {
     }
 
     func updateNSView(_ view: AVRoutePickerView, context: Context) {}
+}
+
+/// Picture in picture: the video in a small window that floats over everything while the player's window waits in the Dock.
+/// (The system's own picture in picture is only offered by AVKit's built-in controls, which these replace.)
+@MainActor
+final class PiPPanel {
+    static let shared = PiPPanel()
+    private var panel: NSPanel?
+    private weak var host: NSWindow?
+    private var closeObserver: NSObjectProtocol?
+
+    func enter(player: AVPlayer, from window: NSWindow?) {
+        guard panel == nil else { return }
+        host = window
+        let size = player.currentItem?.presentationSize ?? .zero
+        let aspect = size.width > 0 && size.height > 0 ? size : CGSize(width: 16, height: 9)
+        let width: CGFloat = 480
+        let frame = NSRect(x: 0, y: 0, width: width, height: (width * aspect.height / aspect.width).rounded())
+        let p = PiPWindow(contentRect: frame, styleMask: [.borderless, .resizable, .nonactivatingPanel], backing: .buffered, defer: false)
+        p.isFloatingPanel = true
+        p.level = .floating
+        p.hidesOnDeactivate = false
+        p.hasShadow = true
+        p.isMovableByWindowBackground = true
+        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        p.contentAspectRatio = aspect
+        p.minSize = NSSize(width: 240, height: 135)
+        let view = NSHostingView(rootView: PiPContent(player: player, restore: { [weak self] in self?.restore() },
+                                                      close: { [weak self] in player.pause(); self?.restore() }))
+        view.wantsLayer = true
+        view.layer?.cornerRadius = 12
+        view.layer?.masksToBounds = true
+        p.contentView = view
+        if let screen = (window?.screen ?? NSScreen.main)?.visibleFrame {
+            p.setFrameOrigin(NSPoint(x: screen.maxX - frame.width - 24, y: screen.minY + 24))
+        }
+        p.orderFrontRegardless()
+        panel = p
+        closeObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.dismiss() }
+        }
+        window?.miniaturize(nil)
+    }
+
+    /// Back to the player's window.
+    func restore() {
+        let window = host
+        dismiss()
+        window?.deminiaturize(nil)
+        window?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func dismiss() {
+        if let closeObserver { NotificationCenter.default.removeObserver(closeObserver) }
+        closeObserver = nil
+        panel?.orderOut(nil)
+        panel = nil
+    }
+}
+
+private final class PiPWindow: NSPanel {
+    override var canBecomeKey: Bool { true }
+}
+
+private struct PiPContent: View {
+    let player: AVPlayer
+    let restore: () -> Void
+    let close: () -> Void
+    @State private var hovering = false
+    @State private var playing = true
+
+    var body: some View {
+        ZStack {
+            AVPlayerViewRepresentable(player: player)
+            if hovering {
+                LinearGradient(colors: [.black.opacity(0.5), .clear, .black.opacity(0.5)], startPoint: .top, endPoint: .bottom)
+                    .allowsHitTesting(false)
+                VStack {
+                    HStack {
+                        button("xmark", close)
+                        Spacer()
+                        button("arrow.up.left.and.arrow.down.right", restore)
+                    }
+                    Spacer()
+                    button(playing ? "pause.fill" : "play.fill", size: 22) {
+                        if player.timeControlStatus == .paused { player.play() } else { player.pause() }
+                    }
+                    Spacer()
+                }
+                .padding(10)
+            }
+        }
+        .onHover { hovering = $0 }
+        .animation(.easeInOut(duration: 0.15), value: hovering)
+        .onReceive(player.publisher(for: \.timeControlStatus)) { playing = $0 != .paused }
+        .environment(\.colorScheme, .dark)
+    }
+
+    private func button(_ name: String, size: CGFloat = 13, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: name).font(.system(size: size, weight: .semibold)).foregroundStyle(.white)
+                .frame(width: size + 18, height: size + 18).background(.black.opacity(0.45), in: Circle())
+        }
+        .buttonStyle(.plain)
+    }
 }
