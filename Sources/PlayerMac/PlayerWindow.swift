@@ -82,12 +82,17 @@ private struct PlayerContent: View {
         .overlay(alignment: .bottomTrailing) {
             NextEpisodeCard(controller: controller)
                 .padding(.trailing, 20)
-                .padding(.bottom, 130)
+                .padding(.bottom, 80)
         }
         .animation(.easeInOut, value: controller.nextPrompt == nil)
-        .overlay {
-            if controller.phase == .playing { MacControls(controller: controller) }
+        .overlay(alignment: .topTrailing) {
+            if controller.isPaused, controller.phase == .playing {
+                TrackMenuButton(controller: controller)
+                    .padding(16)
+                    .transition(.opacity)
+            }
         }
+        .animation(.easeInOut, value: controller.isPaused)
         .overlay(alignment: .top) {
             if let notice = controller.resumeNotice {
                 HStack(spacing: 12) {
@@ -161,7 +166,7 @@ struct AVPlayerViewRepresentable: NSViewRepresentable {
     func makeNSView(context: Context) -> AVPlayerView {
         let view = AVPlayerView()
         view.player = player
-        view.controlsStyle = .none
+        view.controlsStyle = .floating
         view.showsFullScreenToggleButton = true
         view.allowsPictureInPicturePlayback = true
         return view
