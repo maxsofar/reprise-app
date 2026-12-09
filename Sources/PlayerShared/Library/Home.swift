@@ -27,7 +27,7 @@ public struct HomeView: View {
                 if !model.movies.isEmpty {
                     Shelf("Movies") { ForEach(model.movies) { PosterTile(torrent: $0) } }
                 }
-                if model.torrents.isEmpty && !model.isRefreshing {
+                if model.torrents.isEmpty && model.upNext.isEmpty && !model.isRefreshing {
                     EmptyLibrary()
                 }
             }
@@ -473,7 +473,7 @@ struct EmptyLibrary: View {
         ContentUnavailableView {
             Label("Nothing here yet", systemImage: "film.stack")
         } description: {
-            Text("Add torrents from Lampa or TorrServer's web page and they'll show up here with their artwork.")
+            Text("Add torrents from Lampa or TorrServer's web page, or add a folder to the library in Files, and they'll show up here with their artwork.")
         }
         .padding(.top, 80)
     }
