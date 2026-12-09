@@ -178,10 +178,10 @@ struct MacControls: View {
     }
 
     private var center: some View {
-        HStack(spacing: 40) {
-            roundButton("gobackward.10", size: 60, icon: 22) { clock.skip(-10) }
-            roundButton(clock.isPlaying ? "pause.fill" : "play.fill", size: 88, icon: 32) { clock.togglePlay() }
-            roundButton("goforward.10", size: 60, icon: 22) { clock.skip(10) }
+        HStack(spacing: 56) {
+            roundButton("gobackward.10", size: 84) { clock.skip(-10) }
+            roundButton(clock.isPlaying ? "pause.fill" : "play.fill", size: 126, icon: 46) { clock.togglePlay() }
+            roundButton("goforward.10", size: 84) { clock.skip(10) }
         }
     }
 
@@ -273,7 +273,7 @@ private extension View {
     /// Liquid Glass where the system has it, frosted material before that.
     @ViewBuilder func glassPill<S: InsettableShape>(_ shape: S) -> some View {
         if #available(macOS 26, *) {
-            glassEffect(.clear.interactive(), in: shape)
+            glassEffect(.regular.interactive(), in: shape)
         } else {
             background(.ultraThinMaterial, in: shape).overlay(shape.strokeBorder(.white.opacity(0.1)))
         }
