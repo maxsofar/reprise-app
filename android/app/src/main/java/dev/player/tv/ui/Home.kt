@@ -385,7 +385,7 @@ private fun ContinueCard(
     onLongClick: () -> Unit,
 ) {
     val info = model.titleInfo(item.record)
-    LaunchedEffect(item, info?.tmdbId) { model.loadEpisodeArt(item) }
+    LaunchedEffect(item) { model.loadCardFiles(item) }
     ArtworkCard(onClick = onClick, onLongClick = onLongClick, modifier = Modifier.width(ContinueWidth).aspectRatio(16f / 9f)) {
         Box(Modifier.fillMaxSize()) {
             RemoteImage(model.continueArt(item), Modifier.matchParentSize())
@@ -402,7 +402,7 @@ private fun ContinueCard(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(13.dp), tint = Color.White)
                         if (!item.isNextEpisode) ProgressBar(item.fraction, Modifier.width(44.dp))
-                        Text(item.cardLine, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xE6FFFFFF), maxLines = 1)
+                        Text(model.cardLine(item), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xE6FFFFFF), maxLines = 1)
                     }
                 }
             }

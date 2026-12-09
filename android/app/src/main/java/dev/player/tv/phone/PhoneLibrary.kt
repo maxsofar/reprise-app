@@ -261,7 +261,7 @@ private fun UpNextCard(model: AppModel, item: UpNextItem, wide: Boolean, onClick
     val torrent = (item.source as? MediaSource.TorrentItem)?.let { model.torrent(it.hash) }
     val record = item.record
     val info = torrent?.info ?: model.titleInfo(record)
-    LaunchedEffect(item, info?.tmdbId) { model.loadEpisodeArt(item) }
+    LaunchedEffect(item) { model.loadCardFiles(item) }
     val title = info?.title ?: record.collectionTitle ?: record.title
     val fraction = if (item.isNextEpisode || record.duration <= 0) 0f else (record.position / record.duration).toFloat().coerceIn(0f, 1f)
     Column(Modifier.width(if (wide) 300.dp else 240.dp).clickable(onClick = onClick)) {
@@ -275,7 +275,7 @@ private fun UpNextCard(model: AppModel, item: UpNextItem, wide: Boolean, onClick
         }
         Text(title, fontSize = 14.sp, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
         Text(
-            if (item.isNextEpisode) "Up next" else record.title,
+            model.cardLine(item).takeIf { item.isNextEpisode || it.isNotEmpty() } ?: record.title,
             fontSize = 12.sp, color = Color.White.copy(alpha = 0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
     }

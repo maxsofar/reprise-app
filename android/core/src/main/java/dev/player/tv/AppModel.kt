@@ -1062,17 +1062,23 @@ class AppModel private constructor(context: Context) {
         return dev.player.tv.data.Release.episodeNumber(path ?: item.fileName)
     }
 
-    /** The picture for a Continue Watching card: the episode's own, as on the show's page, else the title's artwork. */
+    /** The picture for a Continue Watching card: the title's own artwork. */
     fun continueArt(item: UpNextItem): String? {
         val info = titleInfo(item.record) ?: return null
-        val still = if (info.isSeries) episodeOf(item)?.let { tmdbEpisode(info, it.season, it.episode)?.stillUrl } else null
-        return still ?: info.backdropUrl?.replace("/w1280/", "/w780/") ?: info.posterUrl
+        return info.backdropUrl?.replace("/w1280/", "/w780/") ?: info.posterUrl
     }
 
-    /** Fetches the season behind [continueArt]'s picture. */
-    suspend fun loadEpisodeArt(item: UpNextItem) {
-        val info = titleInfo(item.record)?.takeIf { it.isSeries } ?: return
-        episodeOf(item)?.let { loadSeason(info, it.season) }
+    /** "S1 · E3 · 32 min left" or "Up Next · S1 · E4": the episode read from the file's path in its torrent when the name alone has none. */
+    fun cardLine(item: UpNextItem): String {
+        val episode = episodeOf(item)?.let { "S${it.season} · E${it.episode}" }
+        if (item.isNextEpisode) return listOfNotNull("Up Next", episode).joinToString(" · ")
+        return listOfNotNull(episode, dev.player.tv.data.Release.timeLeft(item.record.duration - item.record.position)).joinToString(" · ")
+    }
+
+    /** Loads the files of a card's torrent, which name its episode when the saved name doesn't. */
+    suspend fun loadCardFiles(item: UpNextItem) {
+        val src = item.source as? MediaSource.TorrentItem ?: return
+        if (details[src.hash] == null && torrents.any { it.hash == src.hash && it.files.isEmpty() }) loadDetails(src.hash)
     }
 
     /** The name to look a video from Files up by: a share's whole path, else the file in its folder. Null for anything else. */
