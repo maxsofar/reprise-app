@@ -396,7 +396,9 @@ struct ContinueCard: View {
         let still = number.flatMap { n in TitleExtrasStore.shared.episode(id: info?.tmdbId, season: n.season, episode: n.episode)?.stillURL }
         // A local file has no torrent to take artwork from: what TMDB says its name is instead.
         let art = FileArtStore.shared
-        let path = info == nil ? filePath : nil
+        // Anything else this server doesn't have (a catalog title watched on another device): its saved name.
+        let named = [item.record.collectionTitle, item.fileName].compactMap { $0 }.joined(separator: "/")
+        let path = info == nil ? (filePath ?? named) : nil
         let guess = path.flatMap { FileArt.guess(path: ($0 as NSString).pathComponents, isFile: true) }
         Button { play(model.playRequest(for: item)) } label: {
             VStack(alignment: .leading, spacing: 8) {
