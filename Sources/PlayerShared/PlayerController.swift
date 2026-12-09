@@ -99,6 +99,16 @@ public final class PlayerController {
         let url: URL
         var headers: [String: String] = [:]
         switch request.source {
+        case let .torrent(hash, fileIndex) where LibraryFolders.isHash(hash):
+            // A file from a library folder: its own address, if the folder can be reached.
+            guard let address = LibraryFolders.shared.address(hash: hash, fileID: fileIndex),
+                  let parsed = URL(string: address), let local = LocalAccess.open(parsed) else {
+                phase = .failed("“\(request.fileName)” isn't available. Its drive or network share may be disconnected, " +
+                                "or the file was moved.")
+                return
+            }
+            url = local
+            if next == nil { findNextEpisode(hash: hash, fileIndex: fileIndex) }
         case let .torrent(hash, fileIndex):
             guard let client = model.client else {
                 phase = .failed("No TorrServer configured. Set the server address in Settings.")

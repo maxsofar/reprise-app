@@ -70,6 +70,7 @@ struct LibraryView: View {
         }
         .task(id: onboardingDone) {
             // The first-run tour finds the library itself; without it, Settings is the way in.
+            model.startLibraryFolders()
             if model.isConfigured { await model.refresh() } else if onboardingDone { showingSettings = true }
         }
         .overlay(alignment: .bottom) {

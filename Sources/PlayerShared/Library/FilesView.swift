@@ -47,6 +47,8 @@ public struct FilesView: View {
                             FolderRow(url: folder, guess: guesses[folder], wide: wide)
                         }
                         .contextMenu {
+                            Button(LibraryFolders.shared.contains(folder) ? "Remove from Library" : "Add to Library",
+                                   systemImage: "rectangle.stack") { LibraryFolders.shared.toggle(folder) }
                             Button("Remove", systemImage: "minus.circle", role: .destructive) { forget(folder) }
                         }
                         .swipeActions {
@@ -133,6 +135,16 @@ private struct FolderView: View {
             }
         }
         .navigationTitle(url.lastPathComponent)
+        .toolbar {
+            ToolbarItem {
+                let inLibrary = LibraryFolders.shared.contains(url)
+                Button { LibraryFolders.shared.toggle(url) } label: {
+                    Label(inLibrary ? "Remove from Library" : "Add to Library",
+                          systemImage: inLibrary ? "rectangle.stack.badge.minus" : "rectangle.stack.badge.plus")
+                }
+                .help(inLibrary ? "Its films and shows are in the library" : "Films and shows found here join the library")
+            }
+        }
         .task(id: url) { await load() }
         .refreshable { await load() }
         #if os(macOS)

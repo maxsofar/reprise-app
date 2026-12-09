@@ -57,6 +57,19 @@ public struct Torrent: Decodable, Hashable, Identifiable, Sendable {
         activePeers = nil; totalPeers = nil; connectedSeeders = nil; timestamp = nil
     }
 
+    /// A title that isn't from TorrServer: one found in a library folder, with its info already known.
+    public init(hash: String, title: String, files: [TorrentFile], info: TitleInfo, timestamp: Int64) {
+        self.hash = hash
+        self.title = title
+        self.poster = info.posterURL?.absoluteString
+        self.files = files
+        self.info = info
+        self.timestamp = timestamp
+        stat = nil; statString = nil; torrentSize = nil; loadedSize = nil
+        preloadedBytes = nil; preloadSize = nil; downloadSpeed = nil
+        activePeers = nil; totalPeers = nil; connectedSeeders = nil
+    }
+
     public var videoFiles: [TorrentFile] { files.filter(\.isVideo) }
 
     enum CodingKeys: String, CodingKey {

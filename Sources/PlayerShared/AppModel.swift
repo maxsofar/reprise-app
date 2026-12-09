@@ -345,14 +345,34 @@ public final class AppModel {
 
     // MARK: Library
 
+    /// What TorrServer has; the library is these and the titles of the library folders.
+    @ObservationIgnored private var serverTorrents: [Torrent] = []
+
+    /// Puts the library folders' titles among the server's, newest first. A title the server has too stays the server's.
+    public func mergeLibrary() {
+        let onServer = Set(serverTorrents.compactMap { t in t.info.tmdbId.map { "\($0)-\(t.info.isSeries)" } })
+        let files = LibraryFolders.shared.torrents().filter { t in !onServer.contains("\(t.info.tmdbId ?? 0)-\(t.info.isSeries)") }
+        for t in files { details[t.hash] = t }
+        torrents = (serverTorrents + files).sorted { ($0.timestamp ?? 0) > ($1.timestamp ?? 0) }
+        localizeLibrary()
+    }
+
+    /// Scans the library folders now and again whenever they're changed.
+    public func startLibraryFolders() {
+        LibraryFolders.shared.onChange = { [weak self] in self?.mergeLibrary() }
+        mergeLibrary()
+        LibraryFolders.shared.scan()
+    }
+
     public func refresh() async {
+        LibraryFolders.shared.scan()
         guard let client else { return }
         isRefreshing = true
         defer { isRefreshing = false }
         do {
             if serverVersion == nil { serverVersion = try? await client.echo() }
-            torrents = try await client.list().sorted { ($0.timestamp ?? 0) > ($1.timestamp ?? 0) }
-            localizeLibrary()
+            serverTorrents = try await client.list()
+            mergeLibrary()
             errorMessage = nil
         } catch {
             errorMessage = "Can't reach TorrServer: \(error.localizedDescription)" + Self.localNetworkHint(error)
@@ -422,6 +442,7 @@ public final class AppModel {
     }
 
     public func loadDetails(for hash: String) async {
+        if LibraryFolders.isHash(hash) { return }
         guard let client, !loadingDetails.contains(hash) else { return }
         loadingDetails.insert(hash)
         defer { loadingDetails.remove(hash) }
@@ -450,6 +471,10 @@ public final class AppModel {
     }
 
     public func remove(_ torrent: Torrent) async {
+        if LibraryFolders.isHash(torrent.hash) {
+            errorMessage = "This title comes from a library folder: take the folder out of the library in Files."
+            return
+        }
         guard let client else { return }
         do {
             try await client.remove(hash: torrent.hash)

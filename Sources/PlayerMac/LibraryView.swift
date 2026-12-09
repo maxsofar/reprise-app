@@ -66,7 +66,7 @@ struct LibraryView: View {
         .fileImporter(isPresented: $showingOpenFile, allowedContentTypes: VideoTypes.all) { result in
             if case let .success(url) = result { openFiles([url]) }
         }
-        .task { await model.refresh() }
+        .task { model.startLibraryFolders(); await model.refresh() }
         // New things added from Lampa or TorrServer show up on coming back to the app.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await model.refresh() }
