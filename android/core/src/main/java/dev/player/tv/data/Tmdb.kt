@@ -50,7 +50,8 @@ data class CastMember(val name: String, val character: String?, val photoUrl: St
 
 /** One episode as TMDB describes it. */
 /** A TMDB picture at 1280 px, for the whole screen (cards ask for smaller ones). */
-fun tmdbLarge(url: String?): String? = url?.replace(Regex("/t/p/w\\d+/"), "/t/p/w1280/")
+fun tmdbLarge(url: String?): String? = url?.replace(tmdbSize, "/t/p/w1280/")
+private val tmdbSize = Regex("/t/p/w\\d+/")
 
 data class TmdbEpisode(
     val number: Int,
@@ -264,7 +265,7 @@ class TmdbClient(private val token: String = "", @Volatile var language: String 
             byCountry["RU"]?.let { r -> r.filter(Char::isDigit).takeIf(String::isNotEmpty)?.let { return "$it+" } }
             byCountry["US"]?.let { r -> usAges[r.uppercase()]?.let { return it } }
             // Anywhere else that rates by age alone ("16", "MA 15+").
-            return byCountry.values.firstNotNullOfOrNull { r -> Regex("""^\D{0,4}(\d{1,2})\+?$""").find(r.trim())?.groupValues?.get(1) }
+            return byCountry.values.firstNotNullOfOrNull { r -> ageDigits.find(r.trim())?.groupValues?.get(1) }
                 ?.let { "$it+" }
         }
 
@@ -276,3 +277,6 @@ class TmdbClient(private val token: String = "", @Volatile var language: String 
         )
     }
 }
+
+/** The number in an age rating ("16+", "TV-14"): compiled once. */
+private val ageDigits = Regex("""^\D{0,4}(\d{1,2})\+?$""")

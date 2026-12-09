@@ -36,7 +36,10 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8: Compose runs markedly faster shrunk and optimised (see proguard-rules.pro).
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // Unsigned when there's no keystore: the build still works, the APK just can't be installed.
             signingConfigs.findByName("release")?.let { signingConfig = it }
         }

@@ -92,7 +92,7 @@ fun LibraryGrid(title: String, torrents: List<Torrent>, model: AppModel, nav: Na
 fun SearchPage(model: AppModel, nav: NavSlot, onOpen: OpenTitle) {
     var query by rememberSaveable { mutableStateOf("") }
     val q = query.trim()
-    val words = q.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    val words = q.lowercase().split(whitespace).filter { it.isNotEmpty() }
     var found by remember { mutableStateOf<Pair<String, List<TmdbTitle>>?>(null) }
     var searchFailed by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<TmdbTitle?>(null) }
@@ -275,3 +275,6 @@ private fun SearchField(value: String, onValueChange: (String) -> Unit) {
 }
 
 private val okKeys = setOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter)
+
+// Split the query on every keystroke: compiled once.
+private val whitespace = Regex("\\s+")

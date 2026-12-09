@@ -48,14 +48,21 @@ object Release {
     /** "4K", "Dolby Vision", "HDR10+", "Atmos", from the release and file names. */
     fun qualityBadges(names: List<String>): List<String> {
         val text = names.joinToString(" ")
-        fun has(pattern: String) = Regex(pattern, RegexOption.IGNORE_CASE).containsMatchIn(text)
         val badges = mutableListOf<String>()
-        if (has("""2160p|\b4K\b|\bUHD\b""")) badges += "4K" else if (has("""1080[pi]""")) badges += "HD"
-        if (has("""dolby[ ._-]?vision|(?<![a-z])DV(?![a-z])|(?<![a-z])DVP[5-8](?!\d)|\bDoVi\b""")) badges += "Dolby Vision"
-        if (has("""HDR10\+|HDR10Plus""")) badges += "HDR10+" else if (has("""(?<![a-z])HDR""")) badges += "HDR"
-        if (has("atmos")) badges += "Atmos"
+        if (badge4K.containsMatchIn(text)) badges += "4K" else if (badgeHD.containsMatchIn(text)) badges += "HD"
+        if (badgeDolbyVision.containsMatchIn(text)) badges += "Dolby Vision"
+        if (badgeHDR10Plus.containsMatchIn(text)) badges += "HDR10+" else if (badgeHDR.containsMatchIn(text)) badges += "HDR"
+        if (badgeAtmos.containsMatchIn(text)) badges += "Atmos"
         return badges
     }
+
+    // Compiled once: these run for every title's files, and building a Regex costs more than matching one.
+    private val badge4K = Regex("""2160p|\b4K\b|\bUHD\b""", RegexOption.IGNORE_CASE)
+    private val badgeHD = Regex("""1080[pi]""", RegexOption.IGNORE_CASE)
+    private val badgeDolbyVision = Regex("""dolby[ ._-]?vision|(?<![a-z])DV(?![a-z])|(?<![a-z])DVP[5-8](?!\d)|\bDoVi\b""", RegexOption.IGNORE_CASE)
+    private val badgeHDR10Plus = Regex("""HDR10\+|HDR10Plus""", RegexOption.IGNORE_CASE)
+    private val badgeHDR = Regex("""(?<![a-z])HDR""", RegexOption.IGNORE_CASE)
+    private val badgeAtmos = Regex("atmos", RegexOption.IGNORE_CASE)
 
     /** "1 h 12 min left", "32 min left". */
     fun timeLeft(seconds: Double): String {
@@ -66,7 +73,10 @@ object Release {
 
 /** A series: from TMDB when Lampa added it, otherwise from the release name. */
 val Torrent.isShow: Boolean
-    get() = info.isSeries || Regex("""(?iu)\bseason\b|сезон|\bS\d{2}\b""").containsMatchIn(title)
+    get() = info.isSeries || showMark.containsMatchIn(title)
+
+// Read for every torrent each time a list of shows or titles is drawn: compiled once, not per call.
+private val showMark = Regex("""(?iu)\bseason\b|сезон|\bS\d{2}\b""")
 
 /** Backdrop at card size: TMDB serves w780 as well as w1280. */
 val TitleInfo.cardBackdropUrl: String? get() = backdropUrl?.replace("/w1280/", "/w780/")

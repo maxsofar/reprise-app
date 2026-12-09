@@ -27,6 +27,13 @@ object FileArt {
         Regex("""(?<![0-9])\d{3,4}[xх×]\d{3,4}(?![0-9])"""),
         Regex("""(?i)(?<![a-z0-9])(?:2160p|1080[pi]|720p|480p|576p|4k|uhd|hdr\d*|dv|sdr|web[ ._-]?dl|web[ ._-]?rip|webrip|bdrip|brrip|blu[ ._-]?ray|bdremux|remux|hdtv|hdrip|dvdrip|dvd\d?|x26[45]|h[ ._]?26[45]|hevc|avc|xvid|divx|aac\d*|ac3|dts|ddp?\d|atmos|10bit|proper|repack|extended|unrated|imax|rus|eng|multi|amzn|nf|hmax|itunes)(?![a-z0-9])"""),
     )
+    private val leadingGroup = Regex("""^\s*\[[^\]]*]\s*""")
+    private val dottedWords = Regex("""\p{L}[._]\p{L}""")
+    private val secondTitle = Regex("""\[(?![^\]]*(?:19|20)\d\d)[^\]]*]""")
+    private val separators = Regex("""[._]""")
+    private val brackets = Regex("""[\[\](){}]""")
+    private val spaces = Regex("""\s+""")
+    private val leadingNumber = Regex("""^\s*\d{1,3}\b""")
     private val year = Regex("""(?<![0-9])(19[2-9]\d|20[0-4]\d)(?![0-9])""")
     private val seriesMark = Regex("""(?iu)[Ss]\d{1,2}[ ._-]?[Ee]\d{1,3}|(?<!\d)\d{1,2}x\d{2,3}(?!\d)|(?<![a-zа-я0-9])(?:s\d{1,2}|season|сезон|серия|episode)(?![a-zа-я])""")
 
@@ -46,24 +53,24 @@ object FileArt {
         var s = if (isFile) name.substringBeforeLast('.') else name
         val series = seriesMark.containsMatchIn(s)
         // Leading "[Group]" and "01. " (track numbers).
-        s = s.replace(Regex("""^\s*\[[^\]]*]\s*"""), "")
+        s = s.replace(leadingGroup, "")
         // Everything from the first marker of the release's details on.
         val end = cut.mapNotNull { it.find(s)?.range?.first }.minOrNull() ?: s.length
-        val dotted = Regex("""\p{L}[._]\p{L}""").containsMatchIn(s.substring(0, end))
+        val dotted = dottedWords.containsMatchIn(s.substring(0, end))
         val tagged = end < s.length
         s = s.substring(0, end)
         // A second title in brackets after the first ("Bruce Almighty [Брюс всемогущий]"): TMDB
         // can't be asked for both at once. A bracketed year stays.
-        if (s.substringBefore('[').any(Char::isLetterOrDigit)) s = s.replace(Regex("""\[(?![^\]]*(?:19|20)\d\d)[^\]]*]"""), " ")
+        if (s.substringBefore('[').any(Char::isLetterOrDigit)) s = s.replace(secondTitle, " ")
         // The year: the last one that has a title before it ("2001 A Space Odyssey 1968": 1968).
         var found: Int? = null
         year.findAll(s).toList().lastOrNull { m -> s.substring(0, m.range.first).any(Char::isLetterOrDigit) }?.let { m ->
             found = m.value.toInt()
             s = s.substring(0, m.range.first)
         }
-        s = s.replace(Regex("""[._]"""), " ")
-            .replace(Regex("""[\[\](){}]"""), " ")
-            .replace(Regex("""\s+"""), " ")
+        s = s.replace(separators, " ")
+            .replace(brackets, " ")
+            .replace(spaces, " ")
             .trim(' ', '-', '–', ',', '+')
         if (s.isEmpty() || (s.none(Char::isLetter) && found == null)) return null
         if (s.lowercase() in generic) return null
@@ -85,7 +92,7 @@ object FileArt {
         val parts = path.split('/').filter { it.isNotEmpty() }
         if (parts.isEmpty()) return null
         val own = parts.last()
-        val episodeOnly = isFile && Release.episodeNumber(path) != null && Regex("""^\s*\d{1,3}\b""").containsMatchIn(own)
+        val episodeOnly = isFile && Release.episodeNumber(path) != null && leadingNumber.containsMatchIn(own)
         if (!episodeOnly) guess(own, isFile)?.let { return it }
         val series = isFile && Release.episodeNumber(path) != null
         for (folder in parts.dropLast(1).reversed()) {

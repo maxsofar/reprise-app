@@ -1,0 +1,5 @@
+# The app's own code, compiled ahead of time when Android applies this profile (at install from
+# a store, else at the TV's next idle maintenance via ProfileInstaller) instead of interpreted
+# for the first while of every screen. Compose and the other libraries bring their own profiles.
+HSPLdev/player/tv/**;->**(**)**
+Ldev/player/tv/**;

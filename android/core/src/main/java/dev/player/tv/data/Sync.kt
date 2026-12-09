@@ -155,8 +155,8 @@ class ProgressRepository(dir: File) {
 
     suspend fun progress(key: String): PlaybackProgress? = mutex.withLock { records[key]?.takeUnless { it.deleted } }
 
-    suspend fun recent(limit: Int): List<PlaybackProgress> = mutex.withLock {
-        records.values.filter { !it.deleted }.sortedByDescending { it.updatedAt }.take(limit)
+    suspend fun recent(limit: Int): List<PlaybackProgress> = withContext(Dispatchers.Default) {
+        mutex.withLock { records.values.filter { !it.deleted }.sortedByDescending { it.updatedAt }.take(limit) }
     }
 
     /** The other records whose key starts with [prefix], removed ones included (tombstones). */
@@ -164,8 +164,12 @@ class ProgressRepository(dir: File) {
 
     // Writes
 
+    // Each write below serialises and writes whole files, so it runs on IO: the app model calls
+    // from the main thread, and the player saves every ten seconds. (The push bookkeeping stays
+    // on the caller's thread, as before.)
+
     suspend fun save(progress: PlaybackProgress) {
-        mutex.withLock {
+        locked {
             records[progress.key] = PlaybackProgress.newest(records[progress.key], progress)!!
             persistRecords()
             enqueue(progress.key)
@@ -174,22 +178,26 @@ class ProgressRepository(dir: File) {
     }
 
     suspend fun remove(key: String) {
-        mutex.withLock {
-            val r = records[key]?.takeUnless { it.deleted } ?: return
+        val removed = locked {
+            val r = records[key]?.takeUnless { it.deleted } ?: return@locked false
             records[key] = r.copy(deleted = true, updatedAt = System.currentTimeMillis())
             persistRecords()
             enqueue(key)
+            true
         }
+        if (!removed) return
         pushSoon()
     }
 
     /** Saves another kind of record ("key" and "updatedAt" required); newest wins, as for progress. */
     suspend fun saveExtra(record: JSONObject) {
-        mutex.withLock {
-            if (!mergeExtra(record)) return
+        val merged = locked {
+            if (!mergeExtra(record)) return@locked false
             persistExtras()
             enqueue(record.getString("key"))
+            true
         }
+        if (!merged) return
         pushSoon()
     }
 
@@ -199,7 +207,7 @@ class ProgressRepository(dir: File) {
     suspend fun configure(transport: SyncTransport?) {
         stopLive()
         laterPush?.cancel()
-        mutex.withLock {
+        locked {
             this.transport = transport
             val id = transport?.id
             if (id != server) {
@@ -276,7 +284,11 @@ class ProgressRepository(dir: File) {
         }
     }
 
-    private suspend fun pushPending() {
+    // Both write the sync state (and pull the records) to disk: on IO, whoever calls.
+    private suspend fun pushPending() = withContext(Dispatchers.IO) { pushPendingNow() }
+    private suspend fun pull(wait: Int): Boolean = withContext(Dispatchers.IO) { pullNow(wait) }
+
+    private suspend fun pushPendingNow() {
         val transport = transport ?: return
         val batch = mutex.withLock { pending.mapNotNull { records[it]?.toJson() ?: extras[it] } }
         if (batch.isEmpty()) return
@@ -297,7 +309,7 @@ class ProgressRepository(dir: File) {
         }
     }
 
-    private suspend fun pull(wait: Int): Boolean {
+    private suspend fun pullNow(wait: Int): Boolean {
         val transport = transport ?: return false
         val since = mutex.withLock { seq }
         return try {
@@ -362,6 +374,9 @@ class ProgressRepository(dir: File) {
             .put("pending", JSONArray(pending.toList())).toString()
         writeAtomically(stateFile, text)
     }
+
+    /** [block] under the lock, on IO: it may write files. */
+    private suspend fun <T> locked(block: () -> T): T = withContext(Dispatchers.IO) { mutex.withLock { block() } }
 
     private fun writeAtomically(file: File, text: String) {
         val tmp = File(file.parentFile, file.name + ".tmp")

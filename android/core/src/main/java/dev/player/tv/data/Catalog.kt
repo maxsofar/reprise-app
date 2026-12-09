@@ -82,7 +82,7 @@ data class CatalogResponse(
         /** The number in "720p", "1080p Ultra", "4K" (as 2160), for picking the best quality. */
         fun height(label: String): Int {
             if (label.contains("4k", ignoreCase = true)) return 2160
-            return Regex("""(\d{3,4})""").find(label)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+            return heightDigits.find(label)?.groupValues?.get(1)?.toIntOrNull() ?: 0
         }
     }
 
@@ -220,3 +220,5 @@ internal fun JSONObject.catString(key: String): String? =
     if (isNull(key)) null else optString(key).trim().takeIf { it.isNotEmpty() && it != "null" }
 
 internal fun JSONObject.catInt(key: String): Int? = if (has(key) && !isNull(key)) (opt(key) as? Number)?.toInt() else null
+
+private val heightDigits = Regex("""(\d{3,4})""")

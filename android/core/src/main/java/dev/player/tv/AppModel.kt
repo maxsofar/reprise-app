@@ -55,6 +55,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
@@ -156,8 +157,12 @@ class AppModel private constructor(context: Context) {
         }
     }
 
+    private val libraryWrite = kotlinx.coroutines.sync.Mutex()
+
     private fun saveLibraryTitles() {
-        runCatching { File(appContext.filesDir, "library-files.json").writeText(dev.player.tv.data.LibraryTitle.listToJson(libraryTitles)) }
+        val text = dev.player.tv.data.LibraryTitle.listToJson(libraryTitles)
+        // Written in order, off the main thread (a large library is a sizeable file).
+        scope.launch { libraryWrite.withLock { withContext(Dispatchers.IO) { runCatching { File(appContext.filesDir, "library-files.json").writeText(text) } } } }
     }
 
     private var scanning: kotlinx.coroutines.Job? = null
@@ -656,6 +661,21 @@ class AppModel private constructor(context: Context) {
         }
     }
 
+    private var mergeLater: kotlinx.coroutines.Job? = null
+
+    /**
+     * [mergeLibrary] a moment from now. TMDB's answers come in a burst (a first run, a new content
+     * language): rebuilding the library and redrawing every row for each one made the home screen
+     * stutter as it appeared; this makes one rebuild of a burst.
+     */
+    private fun mergeLibrarySoon() {
+        if (mergeLater?.isActive == true) return
+        mergeLater = scope.launch {
+            delay(250)
+            mergeLibrary()
+        }
+    }
+
     /** [t] with its title and description in the content language, once TMDB's words for it are known. */
     private fun localized(t: Torrent): Torrent {
         val found = t.info.tmdbId?.let { localizedTitles[localizedKey(it, t.info.isSeries)] }
@@ -697,7 +717,7 @@ class AppModel private constructor(context: Context) {
                         if (language != tmdbLanguage()) return@launch  // the language changed meanwhile
                         withContext(Dispatchers.IO) { runCatching { File(dir, "$key.json").writeText(found.toJson()) } }
                         localizedTitles[key] = found
-                        mergeLibrary()
+                        mergeLibrarySoon()
                     } catch (e: Exception) {
                         if (e is CancellationException) throw e
                         android.util.Log.w("Tmdb", "localizing ${info.tmdbId} failed", e)
@@ -1260,9 +1280,14 @@ class AppModel private constructor(context: Context) {
         progressRecords = records
         // Leaving out what this TV can't open: a Mac's or iPad's files, another TV's storage.
         val hosts = smbServers.map { it.id }.toSet()
-        val openable = records.filter { Openable.check(it, deviceID, hosts) }
-        continueWatching = openable.filter { it.isResumable }
-        allUpNext = UpNext.items(openable)
+        // Up to 2,000 records sorted and grouped: off the main thread, which the player and the
+        // focus animations share (it runs after every save while a video plays).
+        val (openable, resumable, items) = withContext(Dispatchers.Default) {
+            val openable = records.filter { Openable.check(it, deviceID, hosts) }
+            Triple(openable, openable.filter { it.isResumable }, UpNext.items(openable))
+        }
+        continueWatching = resumable
+        allUpNext = items
         // Names and pictures for the files among them; the cards fill in as TMDB answers.
         openable.take(30).forEach { scope.launch { loadFileInfo(it.source, it.title, it.collectionTitle) } }
     }

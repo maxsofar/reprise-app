@@ -47,6 +47,11 @@ data class TitleInfo(
     val subtitle: String get() = listOfNotNull(year?.toString(), originalTitle).joinToString(" · ")
 
     companion object {
+        // Compiled once: titles are cleaned and episode labels read for every card.
+        private val titleYear = Regex("""(?<!\d)(19\d{2}|20\d{2})(?!\d)""")
+        private val bracketed = Regex("""\s*[(\[][^)\]]*[)\]]""")
+        private val episodePatterns = listOf(Regex("""[Ss](\d{1,2})[ ._-]?[Ee](\d{1,3})"""), Regex("""(?<!\d)(\d{1,2})x(\d{2,3})(?!\d)"""))
+
         fun parse(torrentTitle: String, poster: String?, data: String?): TitleInfo {
             data?.let(::lampaMovie)?.let { fromTmdb(it, poster) }?.let { return it }
             val (title, year) = cleanTorrentTitle(torrentTitle)
@@ -108,16 +113,15 @@ data class TitleInfo(
         fun cleanTorrentTitle(raw: String): Pair<String, Int?> {
             var s = raw
             while (s.startsWith("[") && s.contains("]")) s = s.substringAfter("]").trim()
-            val year = Regex("""(?<!\d)(19\d{2}|20\d{2})(?!\d)""").find(s)?.value?.toInt()
+            val year = titleYear.find(s)?.value?.toInt()
             var title = s.substringBefore(" / ")
-            title = title.replace(Regex("""\s*[(\[][^)\]]*[)\]]"""), "").trim()
+            title = title.replace(bracketed, "").trim()
             return (title.ifEmpty { raw }) to year
         }
 
         /** "The.White.Lotus.S01E02..." → "S1 · E2". */
         fun episodeLabel(fileName: String): String? {
-            val patterns = listOf(Regex("""[Ss](\d{1,2})[ ._-]?[Ee](\d{1,3})"""), Regex("""(?<!\d)(\d{1,2})x(\d{2,3})(?!\d)"""))
-            for (p in patterns) {
+            for (p in episodePatterns) {
                 val m = p.find(fileName) ?: continue
                 return "S${m.groupValues[1].toInt()} · E${m.groupValues[2].toInt()}"
             }

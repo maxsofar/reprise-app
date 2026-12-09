@@ -7,6 +7,8 @@ import android.util.LruCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -26,10 +28,21 @@ object ImageLoader {
 
     fun cached(url: String): Bitmap? = memory.get(url)
 
+    /**
+     * Decoding is the costly part (a 4K banner takes the TV a second or more), and the IO pool
+     * would run dozens at once: at a cold start every poster, both banners and a logo for every
+     * title decoded together, leaving the interface no core to draw on, and frames of several
+     * seconds. Two at a time keeps the other cores for the interface.
+     */
+    private val decoding = Semaphore(2)
+
+    /** Prefetches (logos, the next banner) take turns, one at a time, behind what's on screen. */
+    private val prefetching = Semaphore(1)
+
     /** Starts fetching artwork that's about to be shown, so it appears without a blank frame. */
     fun prefetch(context: Context, url: String?) {
         if (url == null || memory.get(url) != null) return
-        prefetchScope.launch { load(context, url) }
+        prefetchScope.launch { prefetching.withPermit { load(context, url) } }
     }
 
     private val prefetchScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
@@ -41,7 +54,7 @@ object ImageLoader {
             memory.get(url) ?: withContext(Dispatchers.IO) {
                 val file = File(File(context.cacheDir, "images").apply { mkdirs() }, sha1(url))
                 val bytes = if (file.exists()) file.readBytes() else download(url)?.also { file.writeBytes(it) }
-                bytes?.let { decode(it, keepAlpha = url.endsWith(".png", ignoreCase = true)) }
+                bytes?.let { decoding.withPermit { decode(it, keepAlpha = url.endsWith(".png", ignoreCase = true)) } }
             }?.also { memory.put(url, it) }
         }
     }

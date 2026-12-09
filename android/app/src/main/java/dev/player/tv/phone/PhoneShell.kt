@@ -253,7 +253,7 @@ private fun PhoneSearch(model: AppModel, onOpen: (String) -> Unit) {
     val gutter = if (wide) 32.dp else 16.dp
     var query by rememberSaveable { mutableStateOf("") }
     val q = query.trim()
-    val words = q.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    val words = q.lowercase().split(whitespace).filter { it.isNotEmpty() }
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
@@ -339,3 +339,6 @@ private fun ElsewherePoster(item: dev.player.tv.data.TmdbTitle, onClick: () -> U
         Text(listOfNotNull(if (item.isSeries) "Show" else "Movie", item.year?.toString()).joinToString(" · "), fontSize = 12.sp, color = Color.White.copy(alpha = 0.55f))
     }
 }
+
+// Split the query on every keystroke: compiled once.
+private val whitespace = Regex("\\s+")

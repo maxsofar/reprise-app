@@ -41,16 +41,20 @@ val AppModel.titles: List<Torrent>
 /** The videos of all of a title's releases in watching order. */
 fun AppModel.releaseVideos(torrent: Torrent): List<ReleaseFile> {
     val releases = releases(torrent)
-    return releases.flatMap { t -> orderedVideos(t).map { ReleaseFile(t, it) } }.sortedWith { a, b ->
-        val x = Release.episodeNumber(a.file.path)
-        val y = Release.episodeNumber(b.file.path)
-        when {
-            x != null && y != null && x != y -> x.compareTo(y)
-            x != null && y == null -> -1
-            x == null && y != null -> 1
-            else -> 0  // stable: same-numbered files keep their release's order
+    // Each path read once, not on every comparison (a season pack sorts hundreds of times).
+    return releases.flatMap { t -> orderedVideos(t).map { ReleaseFile(t, it) } }
+        .map { it to Release.episodeNumber(it.file.path) }
+        .sortedWith { a, b ->
+            val x = a.second
+            val y = b.second
+            when {
+                x != null && y != null && x != y -> x.compareTo(y)
+                x != null && y == null -> -1
+                x == null && y != null -> 1
+                else -> 0  // stable: same-numbered files keep their release's order
+            }
         }
-    }
+        .map { it.first }
 }
 
 /** The Continue Watching card for any of this title's releases. */
