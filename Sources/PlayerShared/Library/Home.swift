@@ -7,6 +7,12 @@ public struct HomeView: View {
 
     public init() {}
 
+    #if os(macOS)
+    private static let noBannerTop: CGFloat = 84
+    #else
+    private static let noBannerTop: CGFloat = 130
+    #endif
+
     public var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 36) {
@@ -32,6 +38,8 @@ public struct HomeView: View {
                 }
             }
             .padding(.bottom, 48)
+            // Without a banner the first row would sit under the toolbar.
+            .padding(.top, model.carousel.isEmpty ? Self.noBannerTop : 0)
         }
         .scrollIndicators(.never)
         .ignoresSafeArea(edges: .top)
