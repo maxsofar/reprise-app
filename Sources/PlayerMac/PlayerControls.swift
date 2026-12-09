@@ -148,20 +148,20 @@ struct MacControls: View {
     }
 
     private var topLeading: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 18) {
             Button { PiPPanel.shared.enter(player: controller.player, from: NSApp.keyWindow) } label: {
-                Image(systemName: "pip.enter").font(.system(size: 13, weight: .medium))
+                Image(systemName: "pip.enter").font(.system(size: 16, weight: .medium))
             }
             .buttonStyle(.plain)
             .help("Picture in Picture")
-            AirPlayButton().frame(width: 18, height: 18)
+            AirPlayButton().frame(width: 22, height: 22)
             Button { NSApp.keyWindow?.toggleFullScreen(nil) } label: {
-                Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 12, weight: .medium))
+                Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 15, weight: .medium))
             }
             .buttonStyle(.plain)
             .help("Full Screen")
         }
-        .padding(.horizontal, 14).frame(height: 34)
+        .padding(.horizontal, 18).frame(height: 44)
         .glassPill(Capsule())
     }
 
@@ -169,11 +169,11 @@ struct MacControls: View {
         HStack(spacing: 10) {
             Slider(value: Binding(get: { Double(clock.volume) }, set: { clock.volume = Float($0) }), in: 0...1)
                 .tint(.white)
-                .frame(width: 110).controlSize(.small)
+                .frame(width: 150)
             Image(systemName: clock.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                .font(.system(size: 12)).frame(width: 18)
+                .font(.system(size: 15)).frame(width: 22)
         }
-        .padding(.horizontal, 14).frame(height: 34)
+        .padding(.horizontal, 16).frame(height: 44)
         .glassPill(Capsule())
     }
 
@@ -200,9 +200,9 @@ struct MacControls: View {
             HStack(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 2) {
                     if let collection = controller.request.collectionTitle, !collection.isEmpty {
-                        Text(collection).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.85))
+                        Text(collection).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white.opacity(0.85))
                     }
-                    Text(controller.request.fileName).font(.system(size: 20, weight: .bold)).lineLimit(1)
+                    Text(controller.request.fileName).font(.system(size: 28, weight: .bold)).lineLimit(1)
                 }
                 Spacer()
                 do {
@@ -216,8 +216,8 @@ struct MacControls: View {
                         Menu { speedMenu } label: { Image(systemName: "gauge.with.dots.needle.67percent") }
                     }
                     .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-                    .font(.system(size: 13, weight: .medium))
-                    .padding(.horizontal, 14).frame(height: 34)
+                    .font(.system(size: 17, weight: .medium))
+                    .padding(.horizontal, 18).frame(height: 44)
                     .glassPill(Capsule())
                     .fixedSize()
                 }
@@ -229,7 +229,7 @@ struct MacControls: View {
     private var scrubber: some View {
         let shownPosition = scrubbing ? scrubValue : clock.position
         return HStack(spacing: 12) {
-            Text(formatTime(shownPosition)).font(.system(size: 11, weight: .semibold).monospacedDigit())
+            Text(formatTime(shownPosition)).font(.system(size: 12, weight: .semibold).monospacedDigit())
                 .foregroundStyle(.white.opacity(0.7)).frame(minWidth: 44, alignment: .leading)
             Slider(value: Binding(get: { min(shownPosition, max(clock.duration, 1)) }, set: { scrubValue = $0 }),
                    in: 0...max(clock.duration, 1)) { editing in
@@ -239,10 +239,10 @@ struct MacControls: View {
             .tint(.white)
             .disabled(clock.duration <= 0)
             Text("-" + formatTime(max(0, clock.duration - shownPosition)))
-                .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                .font(.system(size: 12, weight: .semibold).monospacedDigit())
                 .foregroundStyle(.white.opacity(0.7)).frame(minWidth: 44, alignment: .trailing)
         }
-        .padding(.horizontal, 16).frame(height: 34).controlSize(.small)
+        .padding(.horizontal, 20).frame(height: 44)
         .glassPill(Capsule())
     }
 
