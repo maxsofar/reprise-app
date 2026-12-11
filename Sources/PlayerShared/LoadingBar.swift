@@ -18,25 +18,32 @@ public struct LoadingBar: View {
                 let width = geo.size.width
                 let head = h + (width - h) * shown
                 ZStack(alignment: .leading) {
-                    Capsule().fill(.white.opacity(0.12))
-                    Capsule().strokeBorder(.white.opacity(0.1))
-                    Capsule().fill(lavender)
-                        .overlay(Grid(cell: h / 4).stroke(.white.opacity(0.22), lineWidth: 0.6).clipShape(Capsule()))
-                        .overlay(Capsule().strokeBorder(.white.opacity(0.35), lineWidth: 0.8))
+                    // The track is cut into the panel: darker than it, shaded along the top edge, a faint lip below.
+                    Capsule().fill(.black.opacity(0.38))
+                    Capsule().strokeBorder(LinearGradient(colors: [.black.opacity(0.65), .white.opacity(0.14)], startPoint: .top, endPoint: .bottom), lineWidth: 1.5)
+                    // The fill is a pane of glass resting in it: lit from above, its own shadow on the track.
+                    Capsule()
+                        .fill(LinearGradient(colors: [Color(red: 0.74, green: 0.69, blue: 0.98), lavender, Color(red: 0.50, green: 0.43, blue: 0.84)], startPoint: .top, endPoint: .bottom))
+                        .overlay(Grid(cell: h / 4).stroke(.white.opacity(0.2), lineWidth: 0.6).clipShape(Capsule()))
+                        .overlay(alignment: .top) {
+                            Capsule().fill(LinearGradient(colors: [.white.opacity(0.5), .white.opacity(0)], startPoint: .top, endPoint: .bottom))
+                                .frame(height: h * 0.45).padding(.horizontal, h * 0.2).padding(.top, 1.5)
+                        }
+                        .overlay(Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.85), .white.opacity(0.15), .white.opacity(0.4)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
                         .frame(width: head)
+                        .shadow(color: .black.opacity(0.45), radius: 6, x: 2, y: 3)
                     // A soft highlight sweeping along: over the fill once there are numbers, over the whole track before.
                     let band = h * 4
-                    let sweep = LinearGradient(colors: [.clear, .white.opacity(fraction == nil ? 0.22 : 0.4), .clear], startPoint: .leading, endPoint: .trailing)
+                    LinearGradient(colors: [.clear, .white.opacity(fraction == nil ? 0.2 : 0.4), .clear], startPoint: .leading, endPoint: .trailing)
                         .frame(width: band)
                         .offset(x: -band + phase * (width + band))
                         .frame(width: fraction == nil ? width : head, alignment: .leading)
                         .clipShape(Capsule())
-                    sweep
                 }
                 .animation(.easeOut(duration: 0.6), value: fraction)
             }
         }
-        .frame(height: 22)
+        .frame(height: 26)
         .accessibilityElement()
         .accessibilityLabel("Loading")
         .accessibilityValue(fraction.map { "\(Int($0 * 100)) percent" } ?? "")
