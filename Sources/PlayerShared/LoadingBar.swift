@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The app icon as a progress bar: a pill track, a lavender gridded fill.
-/// `fraction` nil: still waiting for numbers, so it breathes.
+/// `fraction` nil: still waiting for numbers, so only a shimmer runs along the track.
 public struct LoadingBar: View {
     let fraction: Double?
     public init(fraction: Double?) { self.fraction = fraction }
@@ -11,7 +11,8 @@ public struct LoadingBar: View {
     public var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 30)) { context in
             let t = context.date.timeIntervalSinceReferenceDate
-            let shown = fraction.map { min(max($0, 0.04), 1) } ?? (0.12 + 0.1 * (sin(t * 2.2) + 1) / 2)
+            let shown = fraction.map { min(max($0, 0.04), 1) } ?? 0.04
+            let phase = (t / 1.8).truncatingRemainder(dividingBy: 1)
             GeometryReader { geo in
                 let h = geo.size.height
                 let width = geo.size.width
@@ -23,6 +24,14 @@ public struct LoadingBar: View {
                         .overlay(Grid(cell: h / 4).stroke(.white.opacity(0.22), lineWidth: 0.6).clipShape(Capsule()))
                         .overlay(Capsule().strokeBorder(.white.opacity(0.35), lineWidth: 0.8))
                         .frame(width: head)
+                    // A soft highlight sweeping along: over the fill once there are numbers, over the whole track before.
+                    let band = h * 4
+                    let sweep = LinearGradient(colors: [.clear, .white.opacity(fraction == nil ? 0.22 : 0.4), .clear], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: band)
+                        .offset(x: -band + phase * (width + band))
+                        .frame(width: fraction == nil ? width : head, alignment: .leading)
+                        .clipShape(Capsule())
+                    sweep
                 }
                 .animation(.easeOut(duration: 0.6), value: fraction)
             }

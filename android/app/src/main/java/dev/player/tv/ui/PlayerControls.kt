@@ -394,23 +394,22 @@ fun Spinner(modifier: Modifier = Modifier) {
 
 /**
  * The app icon as a progress bar: a pill track, a lavender gridded fill.
- * [fraction] null: still waiting for numbers, so it breathes.
+ * [fraction] null: still waiting for numbers, so only a shimmer runs along the track.
  */
 @Composable
 fun LoadingBar(fraction: Float?, modifier: Modifier = Modifier) {
-    val breathe by androidx.compose.animation.core.rememberInfiniteTransition(label = "breathe").animateFloat(
-        initialValue = 0.12f, targetValue = 0.32f,
+    val phase by androidx.compose.animation.core.rememberInfiniteTransition(label = "shimmer").animateFloat(
+        initialValue = 0f, targetValue = 1f,
         animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-            androidx.compose.animation.core.tween(1400, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-            androidx.compose.animation.core.RepeatMode.Reverse,
+            androidx.compose.animation.core.tween(1800, easing = androidx.compose.animation.core.LinearEasing),
         ),
-        label = "breathe",
+        label = "shimmer",
     )
     val smooth by androidx.compose.animation.core.animateFloatAsState(
         fraction?.coerceIn(0.04f, 1f) ?: 0f,
         androidx.compose.animation.core.tween(600, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "fraction",
     )
-    val shown = if (fraction == null) breathe else smooth
+    val shown = if (fraction == null) 0.04f else smooth
     val lavender = Color(0xFF9E8FEE)
     androidx.compose.foundation.Canvas(modifier.height(22.dp)) {
         val h = size.height
@@ -434,5 +433,21 @@ fun LoadingBar(fraction: Float?, modifier: Modifier = Modifier) {
         }
         drawContext.canvas.restore()
         drawPath(fill, Color.White.copy(alpha = 0.35f), style = androidx.compose.ui.graphics.drawscope.Stroke(0.8.dp.toPx()))
+        // A soft highlight sweeping along: over the fill once there are numbers, over the whole track before.
+        val band = h * 4
+        val bandLeft = -band + phase * (w + band)
+        val clip = if (fraction == null) androidx.compose.ui.graphics.Path().apply {
+            addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, w, h, pill))
+        } else fill
+        drawContext.canvas.save()
+        drawContext.canvas.clipPath(clip)
+        drawRect(
+            androidx.compose.ui.graphics.Brush.horizontalGradient(
+                listOf(Color.Transparent, Color.White.copy(alpha = if (fraction == null) 0.22f else 0.4f), Color.Transparent),
+                startX = bandLeft, endX = bandLeft + band,
+            ),
+            topLeft = androidx.compose.ui.geometry.Offset(bandLeft, 0f), size = androidx.compose.ui.geometry.Size(band, h),
+        )
+        drawContext.canvas.restore()
     }
 }
