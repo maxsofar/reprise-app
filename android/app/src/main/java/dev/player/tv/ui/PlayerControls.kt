@@ -409,7 +409,7 @@ fun LoadingBar(fraction: Float?, modifier: Modifier = Modifier) {
         fraction?.coerceIn(0.04f, 1f) ?: 0f,
         androidx.compose.animation.core.tween(600, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "fraction",
     )
-    val shown = if (fraction == null) 0.04f else smooth
+    val shown = if (fraction == null) 0f else smooth
     androidx.compose.foundation.Canvas(modifier.height(26.dp)) {
         val h = size.height
         val w = size.width
@@ -433,30 +433,33 @@ fun LoadingBar(fraction: Float?, modifier: Modifier = Modifier) {
         drawContext.canvas.restore()
         drawPath(full, Brush.verticalGradient(listOf(Color.Transparent, Color(0x8CFFFFFF)), startY = h * 0.5f, endY = h), style = stroke(1.dp.toPx()))
         // The fill: a deeper violet pane lying on it, the grid showing through, a shadow beneath.
-        for (i in 1..4) {
-            drawRoundRect(
-                Color(0xFF332673).copy(alpha = 0.1f),
-                topLeft = androidx.compose.ui.geometry.Offset(1.dp.toPx(), (1 + i).dp.toPx()),
-                size = androidx.compose.ui.geometry.Size(head, h), cornerRadius = pill,
-            )
-        }
+        // No numbers from the server: no fill, only the shimmer (a fill would pretend to be progress).
         val fill = androidx.compose.ui.graphics.Path().apply {
             addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, head, h, pill))
         }
-        drawPath(fill, Brush.verticalGradient(listOf(Color(0xEE8C7BDE), Color(0xEE9E8FEB))))
-        drawContext.canvas.save()
-        drawContext.canvas.clipPath(fill)
-        var x = 0f
-        while (x <= head) { drawLine(Color.White.copy(alpha = 0.2f), androidx.compose.ui.geometry.Offset(x, 0f), androidx.compose.ui.geometry.Offset(x, h), 0.7.dp.toPx()); x += cell }
-        var y = 0f
-        while (y <= h) { drawLine(Color.White.copy(alpha = 0.2f), androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(head, y), 0.7.dp.toPx()); y += cell }
-        drawRect(Brush.verticalGradient(listOf(Color(0xB35D4AAE), Color.Transparent), startY = 0f, endY = h * 0.3f), size = androidx.compose.ui.geometry.Size(head, h))
-        drawContext.canvas.restore()
-        drawPath(
-            fill,
-            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.45f), Color.White.copy(alpha = 0.1f), Color.White.copy(alpha = 0.5f))),
-            style = stroke(1.dp.toPx()),
-        )
+        if (fraction != null) {
+            for (i in 1..4) {
+                drawRoundRect(
+                    Color(0xFF332673).copy(alpha = 0.1f),
+                    topLeft = androidx.compose.ui.geometry.Offset(1.dp.toPx(), (1 + i).dp.toPx()),
+                    size = androidx.compose.ui.geometry.Size(head, h), cornerRadius = pill,
+                )
+            }
+            drawPath(fill, Brush.verticalGradient(listOf(Color(0xEE8C7BDE), Color(0xEE9E8FEB))))
+            drawContext.canvas.save()
+            drawContext.canvas.clipPath(fill)
+            var x = 0f
+            while (x <= head) { drawLine(Color.White.copy(alpha = 0.2f), androidx.compose.ui.geometry.Offset(x, 0f), androidx.compose.ui.geometry.Offset(x, h), 0.7.dp.toPx()); x += cell }
+            var y = 0f
+            while (y <= h) { drawLine(Color.White.copy(alpha = 0.2f), androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(head, y), 0.7.dp.toPx()); y += cell }
+            drawRect(Brush.verticalGradient(listOf(Color(0xB35D4AAE), Color.Transparent), startY = 0f, endY = h * 0.3f), size = androidx.compose.ui.geometry.Size(head, h))
+            drawContext.canvas.restore()
+            drawPath(
+                fill,
+                Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.45f), Color.White.copy(alpha = 0.1f), Color.White.copy(alpha = 0.5f))),
+                style = stroke(1.dp.toPx()),
+            )
+        }
         // A soft highlight sweeping along: over the fill once there are numbers, over the whole track before.
         val band = h * 4
         val bandLeft = -band + phase * (w + band)

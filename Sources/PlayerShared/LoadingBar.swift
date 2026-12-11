@@ -11,7 +11,7 @@ public struct LoadingBar: View {
     public var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 30)) { context in
             let t = context.date.timeIntervalSinceReferenceDate
-            let shown = fraction.map { min(max($0, 0.04), 1) } ?? 0.04
+            let shown = fraction.map { min(max($0, 0.04), 1) } ?? 0
             let phase = (t / 1.8).truncatingRemainder(dividingBy: 1)
             GeometryReader { geo in
                 let h = geo.size.height
@@ -25,13 +25,16 @@ public struct LoadingBar: View {
                         .overlay(Capsule().strokeBorder(LinearGradient(colors: [.clear, .white.opacity(0.55)], startPoint: .center, endPoint: .bottom), lineWidth: 1))
                         .clipShape(Capsule())
                     // The fill: a deeper violet pane lying on it, the grid showing through, a shadow beneath.
-                    Capsule()
-                        .fill(LinearGradient(colors: [Color(red: 0.55, green: 0.48, blue: 0.87), Color(red: 0.62, green: 0.56, blue: 0.92)], startPoint: .top, endPoint: .bottom).opacity(0.93))
-                        .overlay(Grid(cell: h / 4).stroke(.white.opacity(0.2), lineWidth: 0.7).clipShape(Capsule()))
-                        .overlay(Capsule().strokeBorder(LinearGradient(colors: [Color(red: 0.36, green: 0.29, blue: 0.68).opacity(0.7), .clear], startPoint: .top, endPoint: .init(x: 0.5, y: 0.3)), lineWidth: 3).clipShape(Capsule()))
-                        .overlay(Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.45), .white.opacity(0.1), .white.opacity(0.5)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
-                        .frame(width: head)
-                        .shadow(color: Color(red: 0.2, green: 0.15, blue: 0.45).opacity(0.4), radius: 5, x: 1, y: 3)
+                    // No numbers from the server: no fill, only the shimmer (a fill would pretend to be progress).
+                    if fraction != nil {
+                        Capsule()
+                            .fill(LinearGradient(colors: [Color(red: 0.55, green: 0.48, blue: 0.87), Color(red: 0.62, green: 0.56, blue: 0.92)], startPoint: .top, endPoint: .bottom).opacity(0.93))
+                            .overlay(Grid(cell: h / 4).stroke(.white.opacity(0.2), lineWidth: 0.7).clipShape(Capsule()))
+                            .overlay(Capsule().strokeBorder(LinearGradient(colors: [Color(red: 0.36, green: 0.29, blue: 0.68).opacity(0.7), .clear], startPoint: .top, endPoint: .init(x: 0.5, y: 0.3)), lineWidth: 3).clipShape(Capsule()))
+                            .overlay(Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.45), .white.opacity(0.1), .white.opacity(0.5)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
+                            .frame(width: head)
+                            .shadow(color: Color(red: 0.2, green: 0.15, blue: 0.45).opacity(0.4), radius: 5, x: 1, y: 3)
+                    }
                     // A soft highlight sweeping along: over the fill once there are numbers, over the whole track before.
                     let band = h * 4
                     LinearGradient(colors: [.clear, .white.opacity(fraction == nil ? 0.3 : 0.4), .clear], startPoint: .leading, endPoint: .trailing)
