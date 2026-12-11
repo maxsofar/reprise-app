@@ -35,7 +35,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -395,7 +394,7 @@ fun Spinner(modifier: Modifier = Modifier) {
 
 /**
  * The app icon as a progress bar: a pill track, a lavender gridded fill.
- * [fraction] null: still waiting for numbers, so a short pane glides along the track (no invented progress).
+ * [fraction] null: still waiting for numbers, so an estimate creeps towards 90% (never "done"); the real figure replaces it.
  */
 @Composable
 fun LoadingBar(fraction: Float?, modifier: Modifier = Modifier) {
@@ -410,15 +409,14 @@ fun LoadingBar(fraction: Float?, modifier: Modifier = Modifier) {
         fraction?.coerceIn(0.04f, 1f) ?: 0f,
         androidx.compose.animation.core.tween(600, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "fraction",
     )
-    val shown = if (fraction == null) 0f else smooth
+    val started = androidx.compose.runtime.remember { System.nanoTime() }
     androidx.compose.foundation.Canvas(modifier.height(26.dp)) {
         val h = size.height
         val w = size.width
-        val indeterminate = fraction == null
-        val stub = maxOf(h * 3, w * 0.3f)
-        val eased = phase * phase * (3 - 2 * phase)
-        val head = if (indeterminate) stub else h + (w - h) * shown
-        val fillX = if (indeterminate) -stub + eased * (w + stub) else 0f
+        // phase is read here so the estimate redraws with the shimmer.
+        val estimate = if (phase >= 0f) 0.04f + 0.86f * (1f - kotlin.math.exp(-((System.nanoTime() - started) / 1e9f) / 25f)) else 0f
+        val shown = if (fraction == null) estimate else smooth
+        val head = h + (w - h) * shown
         val pill = androidx.compose.ui.geometry.CornerRadius(h / 2)
         val off = androidx.compose.ui.geometry.Offset.Zero
         val stroke = { px: Float -> androidx.compose.ui.graphics.drawscope.Stroke(px) }
@@ -438,50 +436,43 @@ fun LoadingBar(fraction: Float?, modifier: Modifier = Modifier) {
         drawContext.canvas.restore()
         drawPath(full, Brush.verticalGradient(listOf(Color.Transparent, Color(0x8CFFFFFF)), startY = h * 0.5f, endY = h), style = stroke(1.dp.toPx()))
         // The fill: a deeper violet pane lying on it, the grid showing through, a shadow beneath.
+        for (i in 1..4) {
+            drawRoundRect(
+                Color(0xFF332673).copy(alpha = 0.1f),
+                topLeft = androidx.compose.ui.geometry.Offset(1.dp.toPx(), (1 + i).dp.toPx()),
+                size = androidx.compose.ui.geometry.Size(head, h), cornerRadius = pill,
+            )
+        }
         val fill = androidx.compose.ui.graphics.Path().apply {
             addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, head, h, pill))
         }
+        drawPath(fill, Brush.verticalGradient(listOf(Color(0xEE8C7BDE), Color(0xEE9E8FEB))))
         drawContext.canvas.save()
-        if (indeterminate) drawContext.canvas.clipPath(full)
-        translate(left = fillX) {
-            for (i in 1..4) {
-                drawRoundRect(
-                    Color(0xFF332673).copy(alpha = 0.1f),
-                    topLeft = androidx.compose.ui.geometry.Offset(1.dp.toPx(), (1 + i).dp.toPx()),
-                    size = androidx.compose.ui.geometry.Size(head, h), cornerRadius = pill,
-                )
-            }
-            drawPath(fill, Brush.verticalGradient(listOf(Color(0xEE8C7BDE), Color(0xEE9E8FEB))))
-            drawContext.canvas.save()
-            drawContext.canvas.clipPath(fill)
-            var x = 0f
-            while (x <= head) { drawLine(Color.White.copy(alpha = 0.2f), androidx.compose.ui.geometry.Offset(x, 0f), androidx.compose.ui.geometry.Offset(x, h), 0.7.dp.toPx()); x += cell }
-            var y = 0f
-            while (y <= h) { drawLine(Color.White.copy(alpha = 0.2f), androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(head, y), 0.7.dp.toPx()); y += cell }
-            drawRect(Brush.verticalGradient(listOf(Color(0xB35D4AAE), Color.Transparent), startY = 0f, endY = h * 0.3f), size = androidx.compose.ui.geometry.Size(head, h))
-            drawContext.canvas.restore()
-            drawPath(
-                fill,
-                Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.45f), Color.White.copy(alpha = 0.1f), Color.White.copy(alpha = 0.5f))),
-                style = stroke(1.dp.toPx()),
-            )
-        }
+        drawContext.canvas.clipPath(fill)
+        var x = 0f
+        while (x <= head) { drawLine(Color.White.copy(alpha = 0.2f), androidx.compose.ui.geometry.Offset(x, 0f), androidx.compose.ui.geometry.Offset(x, h), 0.7.dp.toPx()); x += cell }
+        var y = 0f
+        while (y <= h) { drawLine(Color.White.copy(alpha = 0.2f), androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(head, y), 0.7.dp.toPx()); y += cell }
+        drawRect(Brush.verticalGradient(listOf(Color(0xB35D4AAE), Color.Transparent), startY = 0f, endY = h * 0.3f), size = androidx.compose.ui.geometry.Size(head, h))
         drawContext.canvas.restore()
-        // A soft highlight sweeping along the fill once there are numbers.
-        if (fraction != null) {
-            val band = h * 4
-            val bandLeft = -band + phase * (w + band)
-            val clip = fill
-            drawContext.canvas.save()
-            drawContext.canvas.clipPath(clip)
-            drawRect(
-                Brush.horizontalGradient(
-                    listOf(Color.Transparent, Color.White.copy(alpha = 0.4f), Color.Transparent),
-                    startX = bandLeft, endX = bandLeft + band,
-                ),
-                topLeft = androidx.compose.ui.geometry.Offset(bandLeft, 0f), size = androidx.compose.ui.geometry.Size(band, h),
-            )
-            drawContext.canvas.restore()
-        }
+        drawPath(
+            fill,
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.45f), Color.White.copy(alpha = 0.1f), Color.White.copy(alpha = 0.5f))),
+            style = stroke(1.dp.toPx()),
+        )
+        // A soft highlight sweeping along: over the fill.
+        val band = h * 4
+        val bandLeft = -band + phase * (w + band)
+        val clip = fill
+        drawContext.canvas.save()
+        drawContext.canvas.clipPath(clip)
+        drawRect(
+            Brush.horizontalGradient(
+                listOf(Color.Transparent, Color.White.copy(alpha = 0.4f), Color.Transparent),
+                startX = bandLeft, endX = bandLeft + band,
+            ),
+            topLeft = androidx.compose.ui.geometry.Offset(bandLeft, 0f), size = androidx.compose.ui.geometry.Size(band, h),
+        )
+        drawContext.canvas.restore()
     }
 }
