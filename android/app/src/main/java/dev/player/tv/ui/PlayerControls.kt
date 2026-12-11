@@ -417,10 +417,10 @@ fun LoadingBar(fraction: Float?, modifier: Modifier = Modifier) {
         val pill = androidx.compose.ui.geometry.CornerRadius(h / 2)
         val off = androidx.compose.ui.geometry.Offset.Zero
         val stroke = { px: Float -> androidx.compose.ui.graphics.drawscope.Stroke(px) }
-        // The track is cut into the panel: darker than it, shaded along the top edge, a faint lip below.
-        drawRoundRect(Color.Black.copy(alpha = 0.38f), size = size, cornerRadius = pill)
+        // The track is cut into the panel: a deeper violet of the fill's own, shaded along the top edge, a faint lip below.
+        drawRoundRect(Color(0xFF403573), size = size, cornerRadius = pill)
         drawRoundRect(
-            Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.65f), Color.White.copy(alpha = 0.14f))),
+            Brush.verticalGradient(listOf(Color(0xE6211A45), Color(0x4D9E8FEE))),
             topLeft = off, size = size, cornerRadius = pill, style = stroke(1.5.dp.toPx()),
         )
         // The fill is a pane of glass resting in it: lit from above, its own shadow on the track.

@@ -18,9 +18,9 @@ public struct LoadingBar: View {
                 let width = geo.size.width
                 let head = h + (width - h) * shown
                 ZStack(alignment: .leading) {
-                    // The track is cut into the panel: darker than it, shaded along the top edge, a faint lip below.
-                    Capsule().fill(.black.opacity(0.38))
-                    Capsule().strokeBorder(LinearGradient(colors: [.black.opacity(0.65), .white.opacity(0.14)], startPoint: .top, endPoint: .bottom), lineWidth: 1.5)
+                    // The track is cut into the panel: a deeper violet of the fill's own, shaded along the top edge, a faint lip below.
+                    Capsule().fill(Color(red: 0.25, green: 0.21, blue: 0.45))
+                    Capsule().strokeBorder(LinearGradient(colors: [Color(red: 0.13, green: 0.10, blue: 0.27).opacity(0.9), Color(red: 0.62, green: 0.56, blue: 0.93).opacity(0.3)], startPoint: .top, endPoint: .bottom), lineWidth: 1.5)
                     // The fill is a pane of glass resting in it: lit from above, its own shadow on the track.
                     Capsule()
                         .fill(LinearGradient(colors: [Color(red: 0.74, green: 0.69, blue: 0.98), lavender, Color(red: 0.50, green: 0.43, blue: 0.84)], startPoint: .top, endPoint: .bottom))
