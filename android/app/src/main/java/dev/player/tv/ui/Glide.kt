@@ -59,6 +59,7 @@ class Glider internal constructor(private val saved: MutableFloatState, private 
     val end: Float get() = (content - viewport).coerceAtLeast(0).toFloat()
 
     private var target = 0f
+    private var hasTarget = false
     private var chased = 0f
     private var velocity = 0f
     private var job: Job? = null
@@ -75,8 +76,19 @@ class Glider internal constructor(private val saved: MutableFloatState, private 
     /** Where a section sits on the page, so [glideTo] can find it. */
     fun section(key: Any): Modifier = Modifier.onPlaced { tops[key] = it.positionInParent().y }
 
+    /**
+     * The page grew or shrank (rows that fill in late, like a film's Information and Languages):
+     * glide again toward the last place asked for, which may now be further down than the old foot
+     * allowed, so what arrived late isn't left half off the screen.
+     */
+    internal fun contentChanged(height: Int) {
+        content = height
+        if (hasTarget) go(target)
+    }
+
     private fun go(to: Float) {
         target = to
+        hasTarget = true
         if (job?.isActive == true) return // already moving: just bend toward the new spot
         // Already there (the last row, when the page is at its end): nothing to do, not a nudge.
         if (abs(target.coerceIn(0f, end) - offset) < 0.5f) return
@@ -145,7 +157,7 @@ fun GlidePage(
             Modifier
                 .fillMaxWidth()
                 .wrapContentHeight(Alignment.Top, unbounded = true)
-                .onSizeChanged { glider.content = it.height }
+                .onSizeChanged { glider.contentChanged(it.height) }
                 .graphicsLayer { translationY = -glider.offset.coerceIn(0f, glider.end) },
             verticalArrangement = verticalArrangement,
             content = content,
