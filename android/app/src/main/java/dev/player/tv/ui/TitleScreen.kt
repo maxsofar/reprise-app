@@ -482,7 +482,8 @@ private fun TitleScreen(
                     }
 
                     Column(
-                        glider.section("about").onFocusChanged { if (it.hasFocus) glider.glideTo("about", sectionTopPx) }
+                        // The last section: all the way down, so Information and Languages below the card show in full.
+                        glider.section("about").onFocusChanged { if (it.hasFocus) glider.glideToEnd() }
                             .padding(bottom = 60.dp),
                         verticalArrangement = Arrangement.spacedBy(28.dp),
                     ) {
