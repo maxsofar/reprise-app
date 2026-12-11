@@ -17,6 +17,11 @@ public struct LoadingBar: View {
                 let h = geo.size.height
                 let width = geo.size.width
                 let head = h + (width - h) * shown
+                // No numbers from the server yet: no invented progress, a short pane just glides along the track.
+                let sw = max(h * 3, width * 0.3)
+                let ease = phase * phase * (3 - 2 * phase)
+                let fillWidth = fraction == nil ? sw : head
+                let fillX = fraction == nil ? -sw + ease * (width + sw) : 0
                 ZStack(alignment: .leading) {
                     // The track: pale violet with the grid, cut into the surface (shaded along its top edge).
                     Capsule().fill(Color(red: 0.79, green: 0.75, blue: 0.96))
@@ -25,23 +30,27 @@ public struct LoadingBar: View {
                         .overlay(Capsule().strokeBorder(LinearGradient(colors: [.clear, .white.opacity(0.55)], startPoint: .center, endPoint: .bottom), lineWidth: 1))
                         .clipShape(Capsule())
                     // The fill: a deeper violet pane lying on it, the grid showing through, a shadow beneath.
-                    // No numbers from the server: no fill, only the shimmer (a fill would pretend to be progress).
-                    if fraction != nil {
+                    ZStack(alignment: .leading) {
                         Capsule()
                             .fill(LinearGradient(colors: [Color(red: 0.55, green: 0.48, blue: 0.87), Color(red: 0.62, green: 0.56, blue: 0.92)], startPoint: .top, endPoint: .bottom).opacity(0.93))
                             .overlay(Grid(cell: h / 4).stroke(.white.opacity(0.2), lineWidth: 0.7).clipShape(Capsule()))
                             .overlay(Capsule().strokeBorder(LinearGradient(colors: [Color(red: 0.36, green: 0.29, blue: 0.68).opacity(0.7), .clear], startPoint: .top, endPoint: .init(x: 0.5, y: 0.3)), lineWidth: 3).clipShape(Capsule()))
                             .overlay(Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.45), .white.opacity(0.1), .white.opacity(0.5)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
-                            .frame(width: head)
+                            .frame(width: fillWidth)
                             .shadow(color: Color(red: 0.2, green: 0.15, blue: 0.45).opacity(0.4), radius: 5, x: 1, y: 3)
+                            .offset(x: fillX)
                     }
-                    // A soft highlight sweeping along: over the fill once there are numbers, over the whole track before.
-                    let band = h * 4
-                    LinearGradient(colors: [.clear, .white.opacity(fraction == nil ? 0.3 : 0.4), .clear], startPoint: .leading, endPoint: .trailing)
-                        .frame(width: band)
-                        .offset(x: -band + phase * (width + band))
-                        .frame(width: fraction == nil ? width : head, alignment: .leading)
-                        .clipShape(Capsule())
+                    .frame(width: width, alignment: .leading)
+                    .mask { if fraction == nil { Capsule() } else { Rectangle().padding(-30) } }
+                    // A soft highlight sweeping along the fill once there are numbers.
+                    if fraction != nil {
+                        let band = h * 4
+                        LinearGradient(colors: [.clear, .white.opacity(0.4), .clear], startPoint: .leading, endPoint: .trailing)
+                            .frame(width: band)
+                            .offset(x: -band + phase * (width + band))
+                            .frame(width: head, alignment: .leading)
+                            .clipShape(Capsule())
+                    }
                 }
                 .animation(.easeOut(duration: 0.6), value: fraction)
             }
