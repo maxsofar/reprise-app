@@ -390,3 +390,49 @@ fun Spinner(modifier: Modifier = Modifier) {
         modifier = modifier,
     )
 }
+
+
+/**
+ * The app icon as a progress bar: a pill track, a lavender gridded fill.
+ * [fraction] null: still waiting for numbers, so it breathes.
+ */
+@Composable
+fun LoadingBar(fraction: Float?, modifier: Modifier = Modifier) {
+    val breathe by androidx.compose.animation.core.rememberInfiniteTransition(label = "breathe").animateFloat(
+        initialValue = 0.12f, targetValue = 0.32f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween(1400, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+            androidx.compose.animation.core.RepeatMode.Reverse,
+        ),
+        label = "breathe",
+    )
+    val smooth by androidx.compose.animation.core.animateFloatAsState(
+        fraction?.coerceIn(0.04f, 1f) ?: 0f,
+        androidx.compose.animation.core.tween(600, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "fraction",
+    )
+    val shown = if (fraction == null) breathe else smooth
+    val lavender = Color(0xFF9E8FEE)
+    androidx.compose.foundation.Canvas(modifier.height(22.dp)) {
+        val h = size.height
+        val w = size.width
+        val head = h + (w - h) * shown
+        val pill = androidx.compose.ui.geometry.CornerRadius(h / 2)
+        drawRoundRect(Color.White.copy(alpha = 0.12f), size = size, cornerRadius = pill)
+        drawRoundRect(Color.White.copy(alpha = 0.1f), size = size, cornerRadius = pill, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+        val fill = androidx.compose.ui.graphics.Path().apply {
+            addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, head, h, pill))
+        }
+        drawPath(fill, lavender)
+        drawContext.canvas.save()
+        drawContext.canvas.clipPath(fill)
+        run {
+            val cell = h / 4
+            var x = 0f
+            while (x <= head) { drawLine(Color.White.copy(alpha = 0.22f), androidx.compose.ui.geometry.Offset(x, 0f), androidx.compose.ui.geometry.Offset(x, h), 0.6.dp.toPx()); x += cell }
+            var y = 0f
+            while (y <= h) { drawLine(Color.White.copy(alpha = 0.22f), androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(head, y), 0.6.dp.toPx()); y += cell }
+        }
+        drawContext.canvas.restore()
+        drawPath(fill, Color.White.copy(alpha = 0.35f), style = androidx.compose.ui.graphics.drawscope.Stroke(0.8.dp.toPx()))
+    }
+}

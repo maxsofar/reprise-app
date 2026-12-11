@@ -57,7 +57,7 @@ private struct PlayerContent: View {
             switch controller.phase {
             case .connecting:
                 VStack(spacing: 10) {
-                    ProgressView().controlSize(.large)
+                    LoadingBar(fraction: controller.loadFraction).frame(width: 260)
                     Text(controller.engineStatus ?? "Opening stream…").font(.headline)
                     if let status = controller.serverStatus, !status.isEmpty {
                         Text(status).font(.callout).foregroundStyle(.secondary)

@@ -208,6 +208,8 @@ class PlayerActivity : ComponentActivity() {
 
     private var phase by mutableStateOf<Phase>(Phase.Connecting)
     private var serverStatus by mutableStateOf<String?>(null)
+    /** How much of the start-up buffer the server has, 0..1; null until it reports. */
+    private var loadFraction by mutableStateOf<Float?>(null)
     private var resumeNotice by mutableStateOf<String?>(null)
     private var mediaInfo by mutableStateOf<String?>(null)
     /** Our controls (Media3's own are off): nothing, the bar alone, or the whole overlay. */
@@ -877,6 +879,7 @@ class PlayerActivity : ComponentActivity() {
         phase = Phase.Playing
         statusJob?.cancel()
         serverStatus = null
+        loadFraction = null
         val p = player ?: return
         mediaInfo = describeMedia(p)
         pendingResume?.let { resume ->
@@ -938,7 +941,12 @@ class PlayerActivity : ComponentActivity() {
     private fun pollServerStatus(client: TorrServerClient, hash: String) {
         statusJob = lifecycleScope.launch {
             while (isActive) {
-                runCatching { client.get(hash) }.getOrNull()?.let { serverStatus = describe(it) }
+                runCatching { client.get(hash) }.getOrNull()?.let { t ->
+                    serverStatus = describe(t)
+                    val pre = t.preloadedBytes
+                    val size = t.preloadSize
+                    if (pre != null && size != null && size > 0) loadFraction = (pre.toFloat() / size).coerceIn(0f, 1f)
+                }
                 delay(1_500)
             }
         }
@@ -1266,7 +1274,7 @@ class PlayerActivity : ComponentActivity() {
                         .background(Color(0xE61C1F26), RoundedCornerShape(24.dp)).padding(horizontal = 28.dp, vertical = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Spinner(Modifier.size(40.dp))
+                    LoadingBar(loadFraction, Modifier.fillMaxWidth().padding(vertical = 8.dp))
                     Text("Opening stream…", style = MaterialTheme.typography.titleLarge, color = Color.White, modifier = Modifier.padding(top = 8.dp))
                     Text(request.fileName, color = AppColors.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp)
                     serverStatus?.takeIf { it.isNotEmpty() }?.let { Text(it, color = AppColors.secondaryText, fontSize = 13.sp, textAlign = TextAlign.Center) }
@@ -1276,6 +1284,7 @@ class PlayerActivity : ComponentActivity() {
                     ) { Text("Cancel", color = Color.White, fontWeight = FontWeight.SemiBold) }
                 } else Panel(Modifier.align(Alignment.Center)) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LoadingBar(loadFraction, Modifier.width(360.dp).padding(bottom = 6.dp))
                         Text("Opening stream…", style = MaterialTheme.typography.titleLarge, color = Color.White)
                         Text(request.fileName, color = AppColors.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         serverStatus?.takeIf { it.isNotEmpty() }?.let { Text(it, color = AppColors.secondaryText) }

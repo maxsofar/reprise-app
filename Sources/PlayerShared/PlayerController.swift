@@ -20,6 +20,8 @@ public final class PlayerController {
 
     public private(set) var phase: Phase = .connecting
     public private(set) var serverStatus: String?
+    /// How much of the start-up buffer the server has, 0...1; nil until it reports.
+    public private(set) var loadFraction: Double?
     public private(set) var resumeNotice: String?
     public private(set) var streamURL: URL?
     /// Set while the remux engine prepares the file, and describing what it found.
@@ -442,6 +444,7 @@ public final class PlayerController {
             phase = .playing
             statusTask?.cancel()
             serverStatus = nil
+            loadFraction = nil
             if mediaInfo != nil {
                 showMediaInfo = true
                 Task { [weak self] in
@@ -501,6 +504,9 @@ public final class PlayerController {
             while !Task.isCancelled {
                 if let torrent = try? await client.get(hash: hash) {
                     self?.serverStatus = Self.describe(torrent)
+                    if let pre = torrent.preloadedBytes, let size = torrent.preloadSize, size > 0 {
+                        self?.loadFraction = min(1, Double(pre) / Double(size))
+                    }
                 }
                 try? await Task.sleep(for: .seconds(1.5))
             }
