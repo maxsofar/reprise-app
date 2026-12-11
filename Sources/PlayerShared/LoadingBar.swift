@@ -18,23 +18,23 @@ public struct LoadingBar: View {
                 let width = geo.size.width
                 let head = h + (width - h) * shown
                 ZStack(alignment: .leading) {
-                    // The track is cut into the panel: a deeper violet of the fill's own, shaded along the top edge, a faint lip below.
-                    Capsule().fill(Color(red: 0.25, green: 0.21, blue: 0.45))
-                    Capsule().strokeBorder(LinearGradient(colors: [Color(red: 0.13, green: 0.10, blue: 0.27).opacity(0.9), Color(red: 0.62, green: 0.56, blue: 0.93).opacity(0.3)], startPoint: .top, endPoint: .bottom), lineWidth: 1.5)
-                    // The fill is a pane of glass resting in it: lit from above, its own shadow on the track.
+                    // The track: pale violet with the grid, cut into the surface (shaded along its top edge).
+                    Capsule().fill(Color(red: 0.79, green: 0.75, blue: 0.96))
+                        .overlay(Grid(cell: h / 4).stroke(Color(red: 0.5, green: 0.43, blue: 0.82).opacity(0.32), lineWidth: 0.7).clipShape(Capsule()))
+                        .overlay(Capsule().strokeBorder(LinearGradient(colors: [Color(red: 0.38, green: 0.31, blue: 0.7).opacity(0.75), .clear], startPoint: .top, endPoint: .center), lineWidth: 3))
+                        .overlay(Capsule().strokeBorder(LinearGradient(colors: [.clear, .white.opacity(0.55)], startPoint: .center, endPoint: .bottom), lineWidth: 1))
+                        .clipShape(Capsule())
+                    // The fill: a deeper violet pane lying on it, the grid showing through, a shadow beneath.
                     Capsule()
-                        .fill(LinearGradient(colors: [Color(red: 0.74, green: 0.69, blue: 0.98), lavender, Color(red: 0.50, green: 0.43, blue: 0.84)], startPoint: .top, endPoint: .bottom))
-                        .overlay(Grid(cell: h / 4).stroke(.white.opacity(0.2), lineWidth: 0.6).clipShape(Capsule()))
-                        .overlay(alignment: .top) {
-                            Capsule().fill(LinearGradient(colors: [.white.opacity(0.5), .white.opacity(0)], startPoint: .top, endPoint: .bottom))
-                                .frame(height: h * 0.45).padding(.horizontal, h * 0.2).padding(.top, 1.5)
-                        }
-                        .overlay(Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.85), .white.opacity(0.15), .white.opacity(0.4)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
+                        .fill(LinearGradient(colors: [Color(red: 0.55, green: 0.48, blue: 0.87), Color(red: 0.62, green: 0.56, blue: 0.92)], startPoint: .top, endPoint: .bottom).opacity(0.93))
+                        .overlay(Grid(cell: h / 4).stroke(.white.opacity(0.2), lineWidth: 0.7).clipShape(Capsule()))
+                        .overlay(Capsule().strokeBorder(LinearGradient(colors: [Color(red: 0.36, green: 0.29, blue: 0.68).opacity(0.7), .clear], startPoint: .top, endPoint: .init(x: 0.5, y: 0.3)), lineWidth: 3).clipShape(Capsule()))
+                        .overlay(Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.45), .white.opacity(0.1), .white.opacity(0.5)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
                         .frame(width: head)
-                        .shadow(color: .black.opacity(0.45), radius: 6, x: 2, y: 3)
+                        .shadow(color: Color(red: 0.2, green: 0.15, blue: 0.45).opacity(0.4), radius: 5, x: 1, y: 3)
                     // A soft highlight sweeping along: over the fill once there are numbers, over the whole track before.
                     let band = h * 4
-                    LinearGradient(colors: [.clear, .white.opacity(fraction == nil ? 0.2 : 0.4), .clear], startPoint: .leading, endPoint: .trailing)
+                    LinearGradient(colors: [.clear, .white.opacity(fraction == nil ? 0.3 : 0.4), .clear], startPoint: .leading, endPoint: .trailing)
                         .frame(width: band)
                         .offset(x: -band + phase * (width + band))
                         .frame(width: fraction == nil ? width : head, alignment: .leading)

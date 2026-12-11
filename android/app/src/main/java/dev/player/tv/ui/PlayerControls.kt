@@ -417,43 +417,44 @@ fun LoadingBar(fraction: Float?, modifier: Modifier = Modifier) {
         val pill = androidx.compose.ui.geometry.CornerRadius(h / 2)
         val off = androidx.compose.ui.geometry.Offset.Zero
         val stroke = { px: Float -> androidx.compose.ui.graphics.drawscope.Stroke(px) }
-        // The track is cut into the panel: a deeper violet of the fill's own, shaded along the top edge, a faint lip below.
-        drawRoundRect(Color(0xFF403573), size = size, cornerRadius = pill)
-        drawRoundRect(
-            Brush.verticalGradient(listOf(Color(0xE6211A45), Color(0x4D9E8FEE))),
-            topLeft = off, size = size, cornerRadius = pill, style = stroke(1.5.dp.toPx()),
-        )
-        // The fill is a pane of glass resting in it: lit from above, its own shadow on the track.
+        val full = androidx.compose.ui.graphics.Path().apply {
+            addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, w, h, pill))
+        }
+        val cell = h / 4
+        // The track: pale violet with the grid, cut into the surface (shaded along its top edge).
+        drawPath(full, Color(0xFFC9BFF5))
+        drawContext.canvas.save()
+        drawContext.canvas.clipPath(full)
+        var gx = 0f
+        while (gx <= w) { drawLine(Color(0x52806DD1), androidx.compose.ui.geometry.Offset(gx, 0f), androidx.compose.ui.geometry.Offset(gx, h), 0.7.dp.toPx()); gx += cell }
+        var gy = 0f
+        while (gy <= h) { drawLine(Color(0x52806DD1), androidx.compose.ui.geometry.Offset(0f, gy), androidx.compose.ui.geometry.Offset(w, gy), 0.7.dp.toPx()); gy += cell }
+        drawRect(Brush.verticalGradient(listOf(Color(0xBF5F4FB3), Color.Transparent), startY = 0f, endY = h * 0.35f), size = size)
+        drawContext.canvas.restore()
+        drawPath(full, Brush.verticalGradient(listOf(Color.Transparent, Color(0x8CFFFFFF)), startY = h * 0.5f, endY = h), style = stroke(1.dp.toPx()))
+        // The fill: a deeper violet pane lying on it, the grid showing through, a shadow beneath.
         for (i in 1..4) {
             drawRoundRect(
-                Color.Black.copy(alpha = 0.1f),
-                topLeft = androidx.compose.ui.geometry.Offset(1.5.dp.toPx(), (1 + i).dp.toPx()),
+                Color(0xFF332673).copy(alpha = 0.1f),
+                topLeft = androidx.compose.ui.geometry.Offset(1.dp.toPx(), (1 + i).dp.toPx()),
                 size = androidx.compose.ui.geometry.Size(head, h), cornerRadius = pill,
             )
         }
         val fill = androidx.compose.ui.graphics.Path().apply {
             addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, head, h, pill))
         }
-        drawPath(fill, Brush.verticalGradient(listOf(Color(0xFFBDB0FA), Color(0xFF9E8FEE), Color(0xFF806FD6))))
+        drawPath(fill, Brush.verticalGradient(listOf(Color(0xEE8C7BDE), Color(0xEE9E8FEB))))
         drawContext.canvas.save()
         drawContext.canvas.clipPath(fill)
-        val cell = h / 4
         var x = 0f
-        while (x <= head) { drawLine(Color.White.copy(alpha = 0.2f), androidx.compose.ui.geometry.Offset(x, 0f), androidx.compose.ui.geometry.Offset(x, h), 0.6.dp.toPx()); x += cell }
+        while (x <= head) { drawLine(Color.White.copy(alpha = 0.2f), androidx.compose.ui.geometry.Offset(x, 0f), androidx.compose.ui.geometry.Offset(x, h), 0.7.dp.toPx()); x += cell }
         var y = 0f
-        while (y <= h) { drawLine(Color.White.copy(alpha = 0.2f), androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(head, y), 0.6.dp.toPx()); y += cell }
-        // The light along the top.
-        val glossH = h * 0.45f
-        drawRoundRect(
-            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.5f), Color.Transparent), startY = 1.5.dp.toPx(), endY = 1.5.dp.toPx() + glossH),
-            topLeft = androidx.compose.ui.geometry.Offset(h * 0.2f, 1.5.dp.toPx()),
-            size = androidx.compose.ui.geometry.Size((head - h * 0.4f).coerceAtLeast(0f), glossH),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(glossH / 2),
-        )
+        while (y <= h) { drawLine(Color.White.copy(alpha = 0.2f), androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(head, y), 0.7.dp.toPx()); y += cell }
+        drawRect(Brush.verticalGradient(listOf(Color(0xB35D4AAE), Color.Transparent), startY = 0f, endY = h * 0.3f), size = androidx.compose.ui.geometry.Size(head, h))
         drawContext.canvas.restore()
         drawPath(
             fill,
-            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.85f), Color.White.copy(alpha = 0.15f), Color.White.copy(alpha = 0.4f))),
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.45f), Color.White.copy(alpha = 0.1f), Color.White.copy(alpha = 0.5f))),
             style = stroke(1.dp.toPx()),
         )
         // A soft highlight sweeping along: over the fill once there are numbers, over the whole track before.
