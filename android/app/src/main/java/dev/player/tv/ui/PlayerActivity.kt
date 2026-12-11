@@ -405,7 +405,7 @@ class PlayerActivity : ComponentActivity() {
         val renderers = PlayerRenderersFactory(this).setEnableDecoderFallback(true)
 
         val p = ExoPlayer.Builder(this, renderers)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource, BaseLayerExtractorsFactory()))
             .setLoadControl(loadControl)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .build()
