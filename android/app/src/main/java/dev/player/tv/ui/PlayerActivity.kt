@@ -1283,11 +1283,12 @@ class PlayerActivity : ComponentActivity() {
                             .clickable { if (!handleBack()) finish() }.padding(horizontal = 28.dp, vertical = 10.dp),
                     ) { Text("Cancel", color = Color.White, fontWeight = FontWeight.SemiBold) }
                 } else Panel(Modifier.align(Alignment.Center)) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    // A fixed width: the speed text changes every moment, and a panel sized to it kept twitching.
+                    Column(Modifier.width(440.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         LoadingBar(loadFraction, Modifier.width(360.dp).padding(bottom = 6.dp))
                         Text("Opening stream…", style = MaterialTheme.typography.titleLarge, color = Color.White)
                         Text(request.fileName, color = AppColors.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        serverStatus?.takeIf { it.isNotEmpty() }?.let { Text(it, color = AppColors.secondaryText) }
+                        serverStatus?.takeIf { it.isNotEmpty() }?.let { Text(it, color = AppColors.secondaryText, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                         Text("Press Back to cancel", style = MaterialTheme.typography.bodySmall, color = AppColors.secondaryText)
                     }
                 }
