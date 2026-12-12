@@ -1,9 +1,12 @@
-﻿# Builds the native Windows app (WinUI 3, in windows/). The run's artifact is a zip of the self-contained app:
-# unzip it anywhere and run Reprise.exe (Actions в†’ Windows native app в†’ the run в†’ Artifacts).
+# Builds the native Windows app (WinUI 3, in windows/) into per-user installers, with mpv bundled.
+# Actions → Windows native app → the run → Artifacts: Reprise-Setup-x64 and Reprise-Setup-arm64.
 name: Windows native app
 
 on:
   workflow_dispatch:
+  # Runs on the pull request itself, so it can be tried before it is merged (a manual run needs the file on main first).
+  pull_request:
+    paths: ["windows/**", ".github/workflows/windows-native.yml"]
   push:
     branches: [main]
     paths: ["windows/**", ".github/workflows/windows-native.yml"]
