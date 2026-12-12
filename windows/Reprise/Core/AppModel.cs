@@ -3,7 +3,7 @@ using System.Diagnostics;
 namespace Reprise.Core;
 
 /// <summary>The app's state and actions, the same as the Compose app's Model: library, progress, playing, sync.</summary>
-public sealed class AppModel
+public sealed partial class AppModel
 {
     public Settings Settings { get; } = new();
     private readonly ProgressRepository store = new(Path.Combine(Settings.AppDir, "progress"));
@@ -25,11 +25,12 @@ public sealed class AppModel
 
     public TorrServerConfig? Config =>
         TorrServerConfig.NormalizedUrl(Settings["server"]) is { } url ? new TorrServerConfig(url, Settings["username"], Settings["password"]) : null;
-    private TorrServerClient? Client => Config is { } c ? new TorrServerClient(c) : null;
+    internal TorrServerClient? Client => Config is { } c ? new TorrServerClient(c) : null;
 
     public AppModel()
     {
         store.StateChanged += Notify;
+        Extras.Changed += Notify;
         store.Changed += () => _ = ReloadProgress();
     }
 
@@ -105,6 +106,12 @@ public sealed class AppModel
 
     public Torrent? TorrentOf(UpNextItem item) =>
         item.Source is MediaSource.TorrentItem s ? Torrents.FirstOrDefault(t => t.Hash == s.Hash.ToLowerInvariant()) : null;
+
+    public async Task RemoveRecord(string key)
+    {
+        await store.Remove(key);
+        await ReloadProgress();
+    }
 
     public async Task Forget(UpNextItem item)
     {

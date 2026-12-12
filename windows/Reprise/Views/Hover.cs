@@ -1,17 +1,23 @@
-using System.Numerics;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 
 namespace Reprise.Views;
 
-/// <summary>Cards grow a little under the pointer, as they do on the Mac and the TV.</summary>
+/// <summary>Cards light up under the pointer the way Windows 11 list items do: a soft fill and a hairline, no zoom.</summary>
 public static class Hover
 {
-    public static void Attach(FrameworkElement element, float scale = 1.035f)
+    public static void Attach(FrameworkElement element, float scale = 1f)
     {
-        element.ScaleTransition = new Vector3Transition { Duration = TimeSpan.FromMilliseconds(160) };
-        element.SizeChanged += (_, _) => element.CenterPoint = new Vector3((float)element.ActualWidth / 2, (float)element.ActualHeight / 2, 0);
-        element.PointerEntered += (_, _) => element.Scale = new Vector3(scale, scale, 1);
-        element.PointerExited += (_, _) => element.Scale = Vector3.One;
-        element.PointerCanceled += (_, _) => element.Scale = Vector3.One;
+        if (element is not UserControl { Content: StackPanel panel }) return;
+        panel.CornerRadius = new CornerRadius(8);
+        panel.Padding = new Thickness(6);
+        void On() { panel.Background = (Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"]; }
+        void Off() { panel.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent); }
+        element.PointerEntered += (_, _) => On();
+        element.PointerExited += (_, _) => Off();
+        element.PointerCanceled += (_, _) => Off();
+        Off();
     }
 }
+

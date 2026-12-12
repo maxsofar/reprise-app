@@ -99,3 +99,17 @@ public sealed class TorrServerClient(TorrServerConfig config)
         }
     }
 }
+
+public static class TorrServerClientExtensions
+{
+    /// <summary>Removes a torrent (and its cached data) from the server; watch progress is kept.</summary>
+    public static async Task Remove(this TorrServerClient c, string hash)
+    {
+        try
+        {
+            var h = c.StreamHeaders.ToDictionary(k => k.Key, k => k.Value);
+            await Net.Send($"{c.Config.BaseUrl}/torrents", "POST", new JsonObject { ["action"] = "rem", ["hash"] = hash }.ToJsonString(), h, 60_000);
+        }
+        catch (HttpFailure e) { throw new TorrServerException($"TorrServer returned HTTP {e.Code}"); }
+    }
+}

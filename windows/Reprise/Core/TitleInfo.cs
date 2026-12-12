@@ -9,7 +9,7 @@ namespace Reprise.Core;
 /// </summary>
 public sealed record TitleInfo(
     string Title, string? OriginalTitle = null, int? Year = null, string? Overview = null, double? Rating = null,
-    string? PosterUrl = null, string? BackdropUrl = null, bool IsSeries = false, int? Seasons = null)
+    string? PosterUrl = null, string? BackdropUrl = null, bool IsSeries = false, int? Seasons = null, int? TmdbId = null)
 {
     public string? CardBackdropUrl => BackdropUrl?.Replace("/w1280/", "/w780/");
     public string? HeroBackdropUrl => BackdropUrl?.Replace("/w1280/", "/original/");
@@ -58,7 +58,8 @@ public sealed record TitleInfo(
             TmdbImage(Text(m, "poster_path"), "w342") ?? ImageUrl(poster),
             TmdbImage(Text(m, "backdrop_path"), "w1280"),
             isSeries,
-            m.ContainsKey("number_of_seasons") ? m.Int("number_of_seasons") : null);
+            m.ContainsKey("number_of_seasons") ? m.Int("number_of_seasons") : null,
+            m.Int("id") is var tid && tid > 0 && (Text(m, "source") ?? "tmdb") == "tmdb" ? tid : null);
     }
 
     private static string? TmdbImage(string? path, string size) =>

@@ -3,38 +3,15 @@
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:local="using:Reprise.Views"
       NavigationCacheMode="Required">
-    <ScrollViewer x:Name="Scroller" Margin="0,48,0,0" VerticalScrollBarVisibility="Auto">
-        <StackPanel Padding="36,12,36,48" Spacing="30">
-            <StackPanel x:Name="ContinueSection" Spacing="14" Visibility="Collapsed">
-                <TextBlock Text="Continue Watching" Style="{StaticResource SectionTitle}" />
-                <ScrollViewer HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto" VerticalScrollMode="Disabled"
-                              VerticalScrollBarVisibility="Disabled" Margin="-12,-8,-12,0">
-                    <ItemsControl x:Name="ContinueList" Padding="12,8,12,16">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="20" /></ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType="local:ContinueItem">
-                                <local:ContinueCard Item="{x:Bind}" />
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </ScrollViewer>
-            </StackPanel>
-
-            <StackPanel Spacing="14">
-                <TextBlock x:Name="LibraryTitle" Text="Library" Style="{StaticResource SectionTitle}" />
-                <ProgressBar x:Name="LoadingBar" IsIndeterminate="True" Visibility="Collapsed" />
-                <ItemsRepeater x:Name="Library">
-                    <ItemsRepeater.Layout>
-                        <UniformGridLayout MinItemWidth="150" MinItemHeight="278" MinColumnSpacing="20" MinRowSpacing="14" ItemsStretch="None" />
-                    </ItemsRepeater.Layout>
-                    <ItemsRepeater.ItemTemplate>
-                        <DataTemplate x:DataType="local:PosterItem">
-                            <local:PosterCard Item="{x:Bind}" />
-                        </DataTemplate>
-                    </ItemsRepeater.ItemTemplate>
-                </ItemsRepeater>
+    <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto">
+        <StackPanel Spacing="34" Padding="0,0,0,48">
+            <local:HeroCarousel x:Name="Hero" />
+            <StackPanel x:Name="Shelves" Spacing="30" />
+            <ProgressBar x:Name="LoadingBar" IsIndeterminate="True" Visibility="Collapsed" Margin="36,0" />
+            <StackPanel x:Name="EmptyState" Margin="36,40" Spacing="8" Visibility="Collapsed">
+                <TextBlock Text="Your library is empty" Style="{StaticResource SectionTitle}" />
+                <TextBlock Opacity="0.65" TextWrapping="Wrap" MaxWidth="520"
+                           Text="Add torrents from Lampa or TorrServer's web page, and they'll show up here with their artwork." />
             </StackPanel>
         </StackPanel>
     </ScrollViewer>

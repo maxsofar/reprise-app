@@ -1,8 +1,8 @@
-using Microsoft.UI;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Navigation;
 using Reprise.Views;
 using Windows.Graphics;
 
@@ -11,20 +11,22 @@ namespace Reprise;
 public sealed partial class MainWindow : Window
 {
     public IntPtr Handle { get; }
+    private bool syncingSelection;
 
     public MainWindow()
     {
-        try { InitializeComponent(); } catch (Exception ex) { System.IO.File.AppendAllText(System.IO.Path.Combine(Core.Settings.AppDir, "crash.log"), "init: " + ex + "\n"); throw; }
+        try { InitializeComponent(); }
+        catch (Exception ex) { System.IO.File.AppendAllText(System.IO.Path.Combine(Core.Settings.AppDir, "crash.log"), "init: " + ex + "\n"); throw; }
         Handle = WinRT.Interop.WindowNative.GetWindowHandle(this);
         Title = "Reprise";
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
         AppWindow.TitleBar.PreferredTheme = TitleBarTheme.Dark;
         AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "Reprise.ico"));
-        AppWindow.Resize(new SizeInt32(1280, 840));
+        AppWindow.Resize(new SizeInt32(1360, 860));
 
         Closed += (_, _) => App.Model.Close();
-        ContentFrame.Navigated += (_, _) => AppTitleBar.IsBackButtonVisible = ContentFrame.CanGoBack;
+        ContentFrame.Navigated += Frame_Navigated;
         var escape = new KeyboardAccelerator { Key = Windows.System.VirtualKey.Escape };
         escape.Invoked += (_, e) => { GoBack(); e.Handled = true; };
         Root.KeyboardAccelerators.Add(escape);
@@ -35,7 +37,6 @@ public sealed partial class MainWindow : Window
         App.Model.Changed += () => DispatcherQueue.TryEnqueue(Sync);
         ContentFrame.Navigate(App.Model.Config == null ? typeof(SetupPage) : typeof(HomePage));
         ContentFrame.BackStack.Clear();
-        AppTitleBar.IsBackButtonVisible = false;
         Sync();
     }
 
@@ -55,6 +56,32 @@ public sealed partial class MainWindow : Window
         RefreshButton.IsEnabled = !m.Loading && m.Config != null;
     }
 
+    private void Frame_Navigated(object sender, NavigationEventArgs e)
+    {
+        var setup = e.SourcePageType == typeof(SetupPage);
+        Nav.IsPaneVisible = !setup;
+        SearchBox.Visibility = setup ? Visibility.Collapsed : Visibility.Visible;
+        AppTitleBar.IsBackButtonVisible = ContentFrame.CanGoBack;
+        syncingSelection = true;
+        Nav.SelectedItem = e.SourcePageType == typeof(HomePage) ? Nav.MenuItems[0]
+            : e.SourcePageType == typeof(BrowsePage) ? Nav.MenuItems[(string?)e.Parameter == "movies" ? 2 : 1]
+            : e.SourcePageType == typeof(SettingsPage) ? Nav.SettingsItem
+            : null;
+        syncingSelection = false;
+    }
+
+    private void Nav_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
+    {
+        if (syncingSelection) return;
+        if (args.IsSettingsSelected) { if (ContentFrame.Content is not SettingsPage) Navigate(typeof(SettingsPage)); return; }
+        switch ((args.SelectedItem as NavigationViewItem)?.Tag as string)
+        {
+            case "home" when ContentFrame.Content is not HomePage: Navigate(typeof(HomePage)); break;
+            case "shows": Navigate(typeof(BrowsePage), "shows"); break;
+            case "movies": Navigate(typeof(BrowsePage), "movies"); break;
+        }
+    }
+
     public void Navigate(Type page, object? parameter = null) => ContentFrame.Navigate(page, parameter);
 
     /// <summary>The first screen, with nothing behind it to go back to.</summary>
@@ -71,14 +98,20 @@ public sealed partial class MainWindow : Window
     }
 
     private void AppTitleBar_BackRequested(TitleBar sender, object args) => GoBack();
-
+    private void AppTitleBar_PaneToggle(TitleBar sender, object args) => Nav.IsPaneOpen = !Nav.IsPaneOpen;
     private void Banner_Closed(InfoBar sender, object args) { App.Model.Message = null; shownMessage = null; }
-
     private async void Refresh_Click(object sender, RoutedEventArgs e) => await App.Model.Refresh();
 
-    private void Settings_Click(object sender, RoutedEventArgs e)
+    private void Search_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
     {
-        if (ContentFrame.Content is not SettingsPage) Navigate(typeof(SettingsPage));
+        if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
+        if (ContentFrame.Content is SearchPage page) page.Query = sender.Text;
+        else if (sender.Text.Trim().Length > 0) Navigate(typeof(SearchPage), sender.Text);
+    }
+
+    private void Search_Submitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
+    {
+        if (ContentFrame.Content is SearchPage page) page.Query = args.QueryText;
+        else Navigate(typeof(SearchPage), args.QueryText);
     }
 }
-

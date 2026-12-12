@@ -70,3 +70,25 @@ public static class Release
         return minutes >= 60 ? $"{minutes / 60} h {minutes % 60} min left" : $"{minutes} min left";
     }
 }
+
+public static class Quality
+{
+    private static readonly Regex K4 = new(@"2160p|\b4K\b|\bUHD\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex HD = new(@"1080[pi]", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex DV = new(@"dolby[ ._-]?vision|(?<![a-z])DV(?![a-z])|(?<![a-z])DVP[5-8](?!\d)|\bDoVi\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex HDR10P = new(@"HDR10\+|HDR10Plus", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex HDR = new(@"(?<![a-z])HDR", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex Atmos = new("atmos", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>"4K", "Dolby Vision", "HDR10+", "Atmos", from the release and file names.</summary>
+    public static List<string> Badges(IEnumerable<string> names)
+    {
+        var text = string.Join(" ", names);
+        var b = new List<string>();
+        if (K4.IsMatch(text)) b.Add("4K"); else if (HD.IsMatch(text)) b.Add("HD");
+        if (DV.IsMatch(text)) b.Add("Dolby Vision");
+        if (HDR10P.IsMatch(text)) b.Add("HDR10+"); else if (HDR.IsMatch(text)) b.Add("HDR");
+        if (Atmos.IsMatch(text)) b.Add("Atmos");
+        return b;
+    }
+}
