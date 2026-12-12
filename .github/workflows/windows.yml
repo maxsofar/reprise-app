@@ -1,0 +1,38 @@
+# Builds the Windows installer. The .msi is the run's artifact (Actions → Windows app → the run → Artifacts).
+# Optional repository secrets GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET switch on Google Drive sync.
+name: Windows app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["desktop/**", "android/core/**", ".github/workflows/windows.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  msi:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build the installer
+        working-directory: desktop
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+        run: ./gradlew.bat packageMsi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Reprise-windows
+          path: desktop/build/compose/binaries/main/msi/*.msi
+          if-no-files-found: error

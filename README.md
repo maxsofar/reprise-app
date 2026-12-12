@@ -77,6 +77,7 @@ with TMDB artwork), then point an app at the address it prints (`10.0.2.2:8090` 
 | `Sources/RemuxEngine` | Repackages MKV into HLS with fragmented MP4 (fMP4) on the fly, for AVPlayer: native HDR10, Dolby Vision and Atmos, no re-encoding |
 | `Sources/PlayerShared` | App state and player logic shared by the Mac and iPad apps |
 | `Sources/PlayerMac` | SwiftUI macOS app: library, settings, player windows (AVPlayer) |
+| `desktop/` | Windows app (first version): Compose Desktop on the Android app's shared code, playing in mpv |
 | `iPad/` | iPadOS app (Xcode project using this package) |
 | `android/` | Android app for Google TV, phones and tablets (Kotlin, Compose, Media3); see [android/README.md](android/README.md) |
 | `Frameworks/CFFmpeg.xcframework` | Minimal LGPL FFmpeg for macOS and iPadOS, built by `scripts/build-ffmpeg.sh` (not in git) |
