@@ -150,21 +150,40 @@ public sealed partial class AppModel
         try { player?.Kill(); } catch { }
         var before = await store.Progress(source.Key);
         Process process;
+        Reprise.Views.PlayerPage? page = null;
+        MpvIpc? ipc = null;
         try
         {
             var dot = fileName.LastIndexOf('.');
+            var title = dot > 0 ? fileName[..dot] : fileName;
+            IntPtr? wid = null;
+            string? pipe = null;
+            if (Settings["externalPlayer"] != "1")
+            {
+                page = await App.Main.OpenPlayer(title);
+                wid = await page.SurfaceReady;
+                pipe = "reprise-" + Environment.ProcessId + "-" + Environment.TickCount64;
+            }
             process = await Task.Run(() => Mpv.Start(
-                mpv, client.StreamUrl(source.Hash, source.FileIndex, fileName), dot > 0 ? fileName[..dot] : fileName,
+                mpv, client.StreamUrl(source.Hash, source.FileIndex, fileName), title,
                 before is { IsResumable: true } ? before.ResumePosition : null, client.StreamHeaders,
-                Settings["audioLanguage"], Settings["subtitleLanguage"]));
+                Settings["audioLanguage"], Settings["subtitleLanguage"], wid, pipe));
+            if (pipe != null && page != null)
+            {
+                ipc = await MpvIpc.Connect(pipe);
+                if (ipc != null) { page.Attach(ipc); _ = page.ApplyNight(); }
+            }
         }
         catch (Exception e)
         {
             Message = $"Couldn't start mpv: {e.Message}";
+            App.Main.ClosePlayer();
             Notify();
             return;
         }
         player = process;
+        playerIpc = ipc;
+        stopped = false;
         Playing = fileName;
         Notify();
 
@@ -182,6 +201,7 @@ public sealed partial class AppModel
             await ReloadProgress();
         }
 
+        saveNow = Save;
         await Task.Run(async () =>
         {
             var ticks = 0;
@@ -192,14 +212,38 @@ public sealed partial class AppModel
             }
         });
         await Save();
+        var userStopped = stopped;
         if (ReferenceEquals(player, process))
         {
             player = null;
+            playerIpc = null;
             Playing = null;
             if (process.ExitCode != 0 && saved == null) Message = $"mpv couldn't play it. Details: {Mpv.LogFile}";
+            if (page != null) App.Main.ClosePlayer();
             Notify();
         }
+        ipc?.Dispose();
+
+        // The video played to its end: carry on with the next episode, if there is one.
+        if (!userStopped && process.ExitCode == 0 && saved is { } end && end.Duration > 0 && end.Seconds >= end.Duration - 30
+            && Torrents.FirstOrDefault(t => t.Hash == source.Hash.ToLowerInvariant()) is { } torrent && UpNextFor(torrent) is { IsNextEpisode: true } nextItem)
+            await Play(nextItem);
     }
+
+    /// <summary>The viewer left the player: mpv is asked to quit, so it saves the place on its way out.</summary>
+    public void StopPlayback()
+    {
+        stopped = true;
+        var ipc = playerIpc;
+        var proc = player;
+        if (ipc != null) _ = ipc.Command("quit");
+        if (proc != null) _ = Task.Run(async () => { await Task.Delay(4000); try { if (!proc.HasExited) proc.Kill(); } catch { } });
+    }
+
+    private MpvIpc? playerIpc;
+    private bool stopped;
+    private Func<Task>? saveNow;
+
 
     // Sync
 
@@ -212,8 +256,33 @@ public sealed partial class AppModel
         "folder" => WebDavConfig.NormalizedUrl(Settings["folderUrl"]) is { } folder
             ? new FolderSyncTransport(new WebDavFolder(new WebDavConfig(folder, Settings["folderUser"], Settings["folderPassword"])),
                 $"webdav:{folder}", Settings.DeviceID, Settings.DeviceName) : null,
-        _ => null, // Google Drive sign-in isn't in this app yet
+        "drive" => Settings["driveRefresh"].Length == 0 || !Google.Configured ? null
+            : new FolderSyncTransport(new GoogleDriveFolder(Google, Settings["driveRefresh"]),
+                $"gdrive:{(Settings["driveEmail"].Length == 0 ? "account" : Settings["driveEmail"])}", Settings.DeviceID, Settings.DeviceName),
+        _ => null,
     };
+
+    public GoogleSignIn Google { get; } = new(Keys.GoogleClientId, Keys.GoogleClientSecret);
+
+    /// <summary>Waits for the viewer to finish signing in at google.com/device, then turns Drive sync on.</summary>
+    public async Task FinishDrive(GoogleSignIn.DeviceCode code, CancellationToken ct = default)
+    {
+        var account = await Google.Finish(code, ct);
+        await new FolderSyncTransport(new GoogleDriveFolder(Google, account.RefreshToken), "", Settings.DeviceID, Settings.DeviceName).Check();
+        Settings["driveEmail"] = account.Email ?? "";
+        Settings["driveRefresh"] = account.RefreshToken;
+        Settings["syncKind"] = "drive";
+        await ApplySync();
+    }
+
+    /// <summary>Stops Drive sync and signs this PC out at Google too.</summary>
+    public async Task SignOutDrive()
+    {
+        var refresh = Settings["driveRefresh"];
+        Settings["driveRefresh"] = ""; Settings["driveEmail"] = "";
+        await StopSync();
+        await Google.Revoke(refresh);
+    }
 
     private async Task ApplySync()
     {
@@ -252,7 +321,18 @@ public sealed partial class AppModel
     /// <summary>The app is being left: mpv goes with it, and a write waiting for its turn goes now.</summary>
     public void Close()
     {
-        try { player?.Kill(); } catch { }
+        stopped = true;
+        try
+        {
+            // Quit politely so mpv saves where it was, and give the save a moment; kill it if it hangs.
+            if (player is { HasExited: false } proc)
+            {
+                if (playerIpc != null) _ = playerIpc.Command("quit");
+                if (!proc.WaitForExit(2500)) proc.Kill();
+                try { Task.Run(() => saveNow?.Invoke()).Wait(3000); } catch { }
+            }
+        }
+        catch { }
         store.StopLive();
     }
 }

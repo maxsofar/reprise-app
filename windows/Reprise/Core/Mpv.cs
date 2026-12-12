@@ -29,6 +29,10 @@ mp.register_event("playback-restart", write)
 mp.add_hook("on_unload", 50, write)
 """;
 
+    private const string InputConf = "f script-message reprise-fullscreen\nMBTN_LEFT_DBL script-message reprise-fullscreen\nESC script-message reprise-escape\n";
+    private static readonly string InputFile = Path.Combine(Settings.AppDir, "input.conf");
+    /// <summary>Night mode: quiet speech comes up and loud scenes go down.</summary>
+    public const string NightFilter = "lavfi=[acompressor=threshold=0.06:ratio=5:attack=15:release=300:makeup=5]";
     private static readonly string StatusFile = Path.Combine(Settings.AppDir, "position.txt");
     private static readonly string ScriptFile = Path.Combine(Settings.AppDir, "reprise.lua");
     public static readonly string LogFile = Path.Combine(Settings.AppDir, "mpv.log");
@@ -57,7 +61,7 @@ mp.add_hook("on_unload", 50, write)
     }
 
     public static Process Start(string mpv, string url, string title, double? from, IReadOnlyDictionary<string, string> headers,
-        string audioLanguage, string subtitleLanguage)
+        string audioLanguage, string subtitleLanguage, IntPtr? wid = null, string? pipeName = null)
     {
         try { File.Delete(StatusFile); } catch { }
         File.WriteAllText(ScriptFile, Script);
@@ -65,6 +69,15 @@ mp.add_hook("on_unload", 50, write)
         psi.Environment["REPRISE_STATUS"] = StatusFile;
         var args = psi.ArgumentList;
         args.Add("--force-window=immediate");
+        if (wid is { } w)
+        {
+            // Playing inside the app: mpv draws into the app's video area, keeps its own controls, and our buttons talk to it over the pipe.
+            File.WriteAllText(InputFile, InputConf);
+            args.Add($"--wid={(long)w}");
+            args.Add($"--input-conf={InputFile}");
+            args.Add("--osc=yes");
+        }
+        if (pipeName != null) args.Add($@"--input-ipc-server=\\.\pipe\{pipeName}");
         args.Add($"--force-media-title={title}");
         args.Add($"--script={ScriptFile}");
         // Torrents arrive unevenly: read well ahead.

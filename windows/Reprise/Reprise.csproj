@@ -30,4 +30,28 @@
   <ItemGroup>
     <Content Include="Assets\**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- Google sign-in for Drive sync: from android/local.properties (google.clientId / google.clientSecret) or the environment (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET, as in CI). Never in git. -->
+  <Target Name="GenerateKeys" BeforeTargets="CoreCompile;XamlPreCompile">
+    <PropertyGroup>
+      <LocalProps>$(MSBuildThisFileDirectory)..\..\android\local.properties</LocalProps>
+    </PropertyGroup>
+    <ReadLinesFromFile File="$(LocalProps)" Condition="Exists('$(LocalProps)')">
+      <Output TaskParameter="Lines" ItemName="LocalProp" />
+    </ReadLinesFromFile>
+    <ItemGroup>
+      <IdLine Include="@(LocalProp)" Condition="$([System.String]::new('%(Identity)').StartsWith('google.clientId='))" />
+      <SecretLine Include="@(LocalProp)" Condition="$([System.String]::new('%(Identity)').StartsWith('google.clientSecret='))" />
+    </ItemGroup>
+    <PropertyGroup>
+      <KeyId>$(GOOGLE_CLIENT_ID)</KeyId>
+      <KeySecret>$(GOOGLE_CLIENT_SECRET)</KeySecret>
+      <KeyId Condition="'$(KeyId)' == '' And '@(IdLine)' != ''">$([System.String]::new('@(IdLine)').Substring(16).Trim())</KeyId>
+      <KeySecret Condition="'$(KeySecret)' == '' And '@(SecretLine)' != ''">$([System.String]::new('@(SecretLine)').Substring(20).Trim())</KeySecret>
+      <KeysFile>$(IntermediateOutputPath)Keys.g.cs</KeysFile>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(KeysFile)" Overwrite="true" WriteOnlyWhenDifferent="true"
+                      Lines="namespace Reprise.Core { internal static class Keys { public const string GoogleClientId = &quot;$(KeyId)&quot;%3B public const string GoogleClientSecret = &quot;$(KeySecret)&quot;%3B } }" />
+    <ItemGroup><Compile Include="$(KeysFile)" /></ItemGroup>
+  </Target>
+
 </Project>

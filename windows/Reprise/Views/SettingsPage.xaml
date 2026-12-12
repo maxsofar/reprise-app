@@ -24,6 +24,7 @@
                         <Button Grid.Column="1" VerticalAlignment="Bottom" Click="Browse_Click">Choose…</Button>
                     </Grid>
                     <HyperlinkButton NavigateUri="https://mpv.io/installation/" Padding="0">How to install mpv</HyperlinkButton>
+                    <CheckBox x:Name="External" Content="Play in a separate mpv window instead of inside the app" Click="External_Click" />
                     <TextBox x:Name="Audio" Header="Preferred audio language (for example en or ru)" TextChanged="Audio_Changed" />
                     <TextBox x:Name="Subtitles" Header="Preferred subtitle language (empty: none)" TextChanged="Subtitles_Changed" />
                 </StackPanel>
@@ -37,6 +38,7 @@
                         <RadioButton Tag="off" Content="Off" />
                         <RadioButton Tag="server" Content="Sync server" />
                         <RadioButton Tag="folder" Content="WebDAV folder" />
+                        <RadioButton Tag="drive" Content="Google Drive" />
                     </RadioButtons>
                     <StackPanel x:Name="ServerFields" Spacing="12" Visibility="Collapsed">
                         <TextBox x:Name="SyncAddress" Header="Sync server address" PlaceholderText="192.168.1.10:8095" />
@@ -49,8 +51,19 @@
                         <PasswordBox x:Name="FolderPassword" Header="Password" />
                         <Button Style="{StaticResource AccentButtonStyle}" Click="SaveFolder_Click">Save</Button>
                     </StackPanel>
+                    <StackPanel x:Name="DriveFields" Spacing="12" Visibility="Collapsed">
+                        <TextBlock x:Name="DriveStatus" TextWrapping="Wrap" FontSize="13" Opacity="0.8" />
+                        <StackPanel x:Name="DriveCodeBox" Spacing="6" Visibility="Collapsed">
+                            <TextBlock Text="On any device, open google.com/device and enter:" FontSize="13" Opacity="0.8" />
+                            <TextBlock x:Name="DriveCode" FontSize="32" FontWeight="Bold" IsTextSelectionEnabled="True" />
+                            <ProgressBar IsIndeterminate="True" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button x:Name="DriveSignIn" Style="{StaticResource AccentButtonStyle}" Click="DriveSignIn_Click">Sign in with Google</Button>
+                            <Button x:Name="DriveSignOut" Click="DriveSignOut_Click" Visibility="Collapsed">Sign out</Button>
+                        </StackPanel>
+                    </StackPanel>
                     <TextBlock x:Name="SyncError" Foreground="#FF8A80" TextWrapping="Wrap" Visibility="Collapsed" />
-                    <TextBlock Text="Google Drive sign-in isn't in this version of the Windows app yet." FontSize="12" Opacity="0.5" />
                 </StackPanel>
             </Border>
 

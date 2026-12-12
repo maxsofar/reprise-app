@@ -26,6 +26,10 @@ jobs:
 
       - name: Publish
         working-directory: windows/Reprise
+        # Optional repository secrets switch on Google Drive sync (never in git).
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
         # A rising version, like the Compose app's installer. Self-contained: no .NET or Windows App SDK to install first.
         run: >
           dotnet publish Reprise.csproj -c Release -r win-${{ matrix.arch }} -p:Platform=${{ matrix.arch }}
@@ -41,3 +45,4 @@ jobs:
           name: Reprise-Setup-${{ matrix.arch }}
           path: windows/output/Reprise-Setup-${{ matrix.arch }}.exe
           if-no-files-found: error
+

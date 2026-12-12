@@ -15,12 +15,13 @@ public sealed partial class SettingsPage : Page
         MpvPath.Text = s["mpv"];
         Audio.Text = s["audioLanguage"];
         Subtitles.Text = s["subtitleLanguage"];
+        External.IsChecked = s["externalPlayer"] == "1";
         SyncAddress.Text = s["syncAddress"];
         SyncToken.Password = s["syncToken"];
         FolderUrl.Text = s["folderUrl"];
         FolderUser.Text = s["folderUser"];
         FolderPassword.Password = s["folderPassword"];
-        SyncKind.SelectedIndex = App.Model.SyncKind switch { "server" => 1, "folder" => 2, _ => 0 };
+        SyncKind.SelectedIndex = App.Model.SyncKind switch { "server" => 1, "folder" => 2, "drive" => 3, _ => 0 };
         Form.Connected += () => App.Main.Reset(typeof(HomePage));
         About.Text = $"Reprise for Windows {typeof(App).Assembly.GetName().Version?.ToString(3)} · settings and progress in {Settings.AppDir}";
         ready = true;
@@ -75,6 +76,8 @@ public sealed partial class SettingsPage : Page
     {
         ServerFields.Visibility = Kind == "server" ? Visibility.Visible : Visibility.Collapsed;
         FolderFields.Visibility = Kind == "folder" ? Visibility.Visible : Visibility.Collapsed;
+        DriveFields.Visibility = Kind == "drive" ? Visibility.Visible : Visibility.Collapsed;
+        ShowDrive();
         SyncError.Visibility = Visibility.Collapsed;
     }
 
@@ -100,4 +103,46 @@ public sealed partial class SettingsPage : Page
 
     private async void SaveServer_Click(object sender, RoutedEventArgs e) => await Run(() => App.Model.SetSyncServer(SyncAddress.Text, SyncToken.Password));
     private async void SaveFolder_Click(object sender, RoutedEventArgs e) => await Run(() => App.Model.SetSyncFolder(FolderUrl.Text, FolderUser.Text, FolderPassword.Password));
+
+    private void External_Click(object sender, RoutedEventArgs e) => App.Model.Settings["externalPlayer"] = External.IsChecked == true ? "1" : "";
+
+    private CancellationTokenSource? driveWait;
+
+    private void ShowDrive()
+    {
+        var m = App.Model;
+        var signedIn = m.SyncKind == "drive";
+        DriveSignOut.Visibility = signedIn ? Visibility.Visible : Visibility.Collapsed;
+        DriveSignIn.Visibility = signedIn ? Visibility.Collapsed : Visibility.Visible;
+        DriveSignIn.IsEnabled = m.Google.Configured && driveWait == null;
+        DriveStatus.Text = !m.Google.Configured ? "This build has no Google sign-in keys, so Google Drive isn't available. Use a build made with them."
+            : signedIn ? "Signed in" + (m.Settings["driveEmail"].Length > 0 ? " as " + m.Settings["driveEmail"] : "") + ". Your place syncs through the “Reprise Sync” folder in your Drive."
+            : "Sign in to sync your place through a “Reprise Sync” folder in your Google Drive. The app sees only files it makes itself.";
+    }
+
+    private async void DriveSignIn_Click(object sender, RoutedEventArgs e)
+    {
+        SyncError.Visibility = Visibility.Collapsed;
+        driveWait = new CancellationTokenSource();
+        var cts = driveWait;
+        DriveSignIn.IsEnabled = false;
+        try
+        {
+            var code = await App.Model.Google.Start();
+            DriveCode.Text = code.UserCode;
+            DriveCodeBox.Visibility = Visibility.Visible;
+            await Windows.System.Launcher.LaunchUriAsync(new Uri(code.Url));
+            await App.Model.FinishDrive(code, cts.Token);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { SyncError.Text = ex.Message; SyncError.Visibility = Visibility.Visible; }
+        finally { driveWait = null; DriveCodeBox.Visibility = Visibility.Collapsed; ShowDrive(); ShowStatus(); }
+    }
+
+    private async void DriveSignOut_Click(object sender, RoutedEventArgs e)
+    {
+        await Run(App.Model.SignOutDrive);
+        SyncKind.SelectedIndex = 0;
+        ShowDrive();
+    }
 }

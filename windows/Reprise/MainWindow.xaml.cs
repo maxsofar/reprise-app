@@ -58,7 +58,7 @@ public sealed partial class MainWindow : Window
 
     private void Frame_Navigated(object sender, NavigationEventArgs e)
     {
-        var setup = e.SourcePageType == typeof(SetupPage);
+        var setup = e.SourcePageType == typeof(SetupPage) || e.SourcePageType == typeof(PlayerPage);
         Nav.IsPaneVisible = !setup;
         SearchBox.Visibility = setup ? Visibility.Collapsed : Visibility.Visible;
         AppTitleBar.IsBackButtonVisible = ContentFrame.CanGoBack;
@@ -80,6 +80,30 @@ public sealed partial class MainWindow : Window
             case "shows": Navigate(typeof(BrowsePage), "shows"); break;
             case "movies": Navigate(typeof(BrowsePage), "movies"); break;
         }
+    }
+
+    public async Task<PlayerPage> OpenPlayer(string title)
+    {
+        if (ContentFrame.Content is not PlayerPage) ContentFrame.Navigate(typeof(PlayerPage));
+        var page = (PlayerPage)ContentFrame.Content;
+        page.SetTitle(title);
+        await page.SurfaceReady;
+        return page;
+    }
+
+    /// <summary>The video ended or stopped: leave the player if it's still showing.</summary>
+    public void ClosePlayer()
+    {
+        if (ContentFrame.Content is PlayerPage { Fullscreen: true } page) SetFullscreen(false);
+        if (ContentFrame.Content is PlayerPage) GoBack();
+    }
+
+    public void SetFullscreen(bool on)
+    {
+        AppWindow.SetPresenter(on ? AppWindowPresenterKind.FullScreen : AppWindowPresenterKind.Default);
+        AppTitleBar.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+        Nav.IsPaneVisible = !on;
+        Root.RowDefinitions[0].Height = new GridLength(on ? 0 : 48);
     }
 
     public void Navigate(Type page, object? parameter = null) => ContentFrame.Navigate(page, parameter);
