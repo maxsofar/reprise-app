@@ -14,3 +14,8 @@ You can rebuild the apps with your own build of FFmpeg: run that script, then `s
 ## Manrope (Android app)
 
 The Manrope font is licensed under the SIL Open Font License 1.1, see `assets/fonts/Manrope-OFL.txt`.
+
+## mpv (Windows installer)
+
+The native Windows app's installer bundles **mpv**, built for Windows (https://github.com/shinchiro/mpv-winbuild-cmake), and drives it as a separate program.
+mpv is free software under the GNU GPL v2 or later (https://mpv.io); its source is at https://github.com/mpv-player/mpv. The bundled build includes FFmpeg and other libraries under their own licences.
