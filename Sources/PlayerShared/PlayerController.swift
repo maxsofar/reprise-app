@@ -216,6 +216,14 @@ public final class PlayerController {
     public private(set) var selectedSubtitle: Int?
     public private(set) var isPaused = false
 
+    /// The picture subtitle on screen now, and the video's size to place it by.
+    public private(set) var subtitlePicture: BitmapSubtitleEvent?
+    public private(set) var videoSize: CGSize = .zero
+    /// The chosen picture track (PGS, VobSub): these are listed after AVFoundation's own.
+    private var pictureTrack: Int?
+    private var textSubtitleCount = 0
+    private var pictureTask: Task<Void, Never>?
+
     private var audioGroup: AVMediaSelectionGroup?
     private var legibleGroup: AVMediaSelectionGroup?
     /// Chosen in this show (now or in an earlier episode); saved with the progress.
@@ -233,6 +241,10 @@ public final class PlayerController {
             guard !stopped else { return }
             audioTracks = Self.items(audioGroup, labels: mediaInfo?.audio)
             subtitleTracks = Self.items(legibleGroup, labels: mediaInfo?.subtitles)
+            textSubtitleCount = subtitleTracks.count
+            subtitleTracks += (mediaInfo?.bitmapSubtitles ?? []).enumerated().map { i, l in
+                TrackItem(id: textSubtitleCount + i, name: l.name, title: l.title, language: l.language, isForced: l.isForced)
+            }
 
             let remembered = TrackPick.remembered(for: request.source, in: model.progressRecords)
             audioPick = remembered.audio
@@ -282,9 +294,33 @@ public final class PlayerController {
     }
 
     private func select(subtitle i: Int?) {
-        guard let group = legibleGroup else { return }
-        player.currentItem?.select(i.flatMap { group.options.indices.contains($0) ? group.options[$0] : nil }, in: group)
+        show(pictureTrack: i.flatMap { $0 >= textSubtitleCount ? $0 - textSubtitleCount : nil })
         selectedSubtitle = i
+        // A picture track turns AVFoundation's own subtitles off.
+        if let group = legibleGroup {
+            player.currentItem?.select(i.flatMap { group.options.indices.contains($0) ? group.options[$0] : nil }, in: group)
+        }
+    }
+
+    private func show(pictureTrack track: Int?) {
+        guard track != pictureTrack else { return }
+        pictureTrack = track
+        pictureTask?.cancel()
+        subtitlePicture = nil
+        remux?.showBitmapTrack(track)
+        guard track != nil else { return }
+        pictureTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, let remux = self.remux else { return }
+                let now = self.player.currentTime().seconds
+                let picture = now.isFinite ? remux.bitmapSubtitle(at: now) : nil
+                if picture?.time != self.subtitlePicture?.time {
+                    self.videoSize = self.player.currentItem?.presentationSize ?? .zero
+                    self.subtitlePicture = picture
+                }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+        }
     }
 
     private func readSelection(of item: AVPlayerItem) {
@@ -293,7 +329,12 @@ public final class PlayerController {
             selectedAudio = selection.selectedMediaOption(in: group).flatMap { group.options.firstIndex(of: $0) }
         }
         if let group = legibleGroup {
-            selectedSubtitle = selection.selectedMediaOption(in: group).flatMap { group.options.firstIndex(of: $0) }
+            if let text = selection.selectedMediaOption(in: group).flatMap({ group.options.firstIndex(of: $0) }) {
+                show(pictureTrack: nil)
+                selectedSubtitle = text
+            } else {
+                selectedSubtitle = pictureTrack.map { textSubtitleCount + $0 }
+            }
         }
     }
 
@@ -407,6 +448,7 @@ public final class PlayerController {
         stopped = true
         saveProgress(force: true)
         statusTask?.cancel()
+        pictureTask?.cancel()
         remux?.close()
         remux = nil
         player.pause()

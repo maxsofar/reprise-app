@@ -5,7 +5,8 @@
 #
 # Only what the remux engine needs is enabled: Matroska/MP4/AVI/TS demuxing, the MP4 muxer
 # (init segments), HTTP/file input, a few parsers and audio decoders for stream probing, plus
-# DTS/TrueHD decoders, libswresample and the AC-3 encoder to convert audio Apple can't play.
+# DTS/TrueHD decoders, libswresample and the AC-3 encoder to convert audio Apple can't play, and
+# the PGS/VobSub decoders for picture subtitles (drawn over the video).
 # Video is never re-encoded. No GPL or non-free parts.
 #
 #   scripts/build-ffmpeg.sh [path/to/ffmpeg-X.Y.Z.tar.xz]
@@ -31,7 +32,7 @@ CONFIG=(
     --enable-demuxer=matroska,mov,avi,mpegts,flv
     --enable-muxer=mp4,mov
     --enable-parser=h264,hevc,av1,aac,ac3,mpegaudio,flac,vp9,dca,mlp
-    --enable-decoder=aac,ac3,eac3,flac,alac,mp3,dca,truehd,mlp
+    --enable-decoder=aac,ac3,eac3,flac,alac,mp3,dca,truehd,mlp,pgssub,dvdsub
     --enable-encoder=ac3
     --enable-bsf=extract_extradata
 )

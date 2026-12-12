@@ -50,7 +50,7 @@ private struct PlayerContent: View {
 
     var body: some View {
         ZStack {
-            AVPlayerViewRepresentable(player: controller.player)
+            AVPlayerViewRepresentable(controller: controller)
                 // Hide the empty transport bar behind the error message.
                 .opacity(isFailed ? 0 : 1)
 
@@ -161,7 +161,8 @@ struct ExternalPlayer {
 
 /// AVKit's native view: system controls, full screen, PiP, and HDR/EDR output on capable displays.
 struct AVPlayerViewRepresentable: NSViewRepresentable {
-    let player: AVPlayer
+    let controller: PlayerController
+    private var player: AVPlayer { controller.player }
 
     func makeNSView(context: Context) -> AVPlayerView {
         let view = AVPlayerView()
@@ -169,6 +170,14 @@ struct AVPlayerViewRepresentable: NSViewRepresentable {
         view.controlsStyle = .floating
         view.showsFullScreenToggleButton = true
         view.allowsPictureInPicturePlayback = true
+        // In the player view's own overlay, so picture subtitles stay with the video in full screen.
+        if let overlay = view.contentOverlayView {
+            let host = NSHostingView(rootView: BitmapSubtitleOverlay(controller: controller))
+            host.sizingOptions = []
+            host.frame = overlay.bounds
+            host.autoresizingMask = [.width, .height]
+            overlay.addSubview(host)
+        }
         return view
     }
 

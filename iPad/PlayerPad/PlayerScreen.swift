@@ -55,7 +55,7 @@ private struct PlayerContent: View {
 
     var body: some View {
         ZStack {
-            PlayerViewController(player: controller.player, title: controller.request.fileName,
+            PlayerViewController(controller: controller, title: controller.request.fileName,
                                  subtitle: controller.request.collectionTitle,
                                  isPlaying: controller.phase == .playing)
                 .ignoresSafeArea()
@@ -157,7 +157,8 @@ private struct FailureView: View {
 
 /// AVPlayerViewController embedded full screen, with the system transport controls.
 private struct PlayerViewController: UIViewControllerRepresentable {
-    let player: AVPlayer
+    let controller: PlayerController
+    private var player: AVPlayer { controller.player }
     let title: String
     let subtitle: String?
     /// Changes when the item becomes ready, so its metadata gets set.
@@ -170,6 +171,16 @@ private struct PlayerViewController: UIViewControllerRepresentable {
         vc.canStartPictureInPictureAutomaticallyFromInline = true
         vc.updatesNowPlayingInfoCenter = true
         vc.delegate = context.coordinator
+        // In the player's own overlay, so picture subtitles sit between the video and the controls.
+        if let overlay = vc.contentOverlayView {
+            let host = UIHostingController(rootView: BitmapSubtitleOverlay(controller: controller).ignoresSafeArea())
+            host.view.backgroundColor = .clear
+            host.view.isUserInteractionEnabled = false
+            host.view.frame = overlay.bounds
+            host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            overlay.addSubview(host.view)
+            context.coordinator.overlay = host
+        }
         return vc
     }
 
@@ -198,6 +209,7 @@ private struct PlayerViewController: UIViewControllerRepresentable {
     }
 
     final class Coordinator: NSObject, AVPlayerViewControllerDelegate {
+        var overlay: UIViewController?
         // Keep the player screen up while PiP runs, so playback can come back to it.
         nonisolated func playerViewControllerShouldAutomaticallyDismissAtPictureInPictureStart(_ playerViewController: AVPlayerViewController) -> Bool {
             false

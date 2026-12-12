@@ -12,7 +12,8 @@ public struct MediaInfoBadge: View {
             Text(info.headline).font(.callout.weight(.semibold))
             let tracks = [
                 info.audioTracks.isEmpty ? nil : "\(info.audioTracks.count) audio",
-                info.subtitleTracks.isEmpty ? nil : "\(info.subtitleTracks.count) subtitle",
+                info.subtitleTracks.isEmpty && info.bitmapSubtitles.isEmpty
+                    ? nil : "\(info.subtitleTracks.count + info.bitmapSubtitles.count) subtitle",
             ].compactMap { $0 }
             if !tracks.isEmpty {
                 Text(tracks.joined(separator: " · ") + " tracks · choose in the player's menus")

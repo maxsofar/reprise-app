@@ -27,6 +27,8 @@ public struct MediaSummary: Sendable {
     public let segmentCount: Int
     public var audio: [TrackLabel] = []
     public var subtitles: [TrackLabel] = []
+    /// Picture subtitles (PGS, VobSub): not in the playlist; see ``RemuxSession/bitmapEvents(track:)``.
+    public var bitmapSubtitles: [TrackLabel] = []
 
     public var headline: String {
         ([video, resolution, dolbyVision ?? dynamicRange]).joined(separator: " · ")
@@ -60,6 +62,13 @@ public final class RemuxSession: @unchecked Sendable {
     private var audioTracks: [Int: TrackInfo] = [:]
     private var transcoders: [Int: AudioTranscoder] = [:]
     private var videoFrameDuration: Int64 = 1
+    /// Picture subtitle packets of the segments built lately (demux queue only). Every track's are
+    /// kept, so switching tracks works for what is already buffered.
+    private var bitmapPackets: [Int: [DemuxedPacket]] = [:]
+    private var bitmapDecoder: (stream: Int32, decoder: BitmapSubtitleDecoder)?
+    private var bitmapDecoded: [Int: [BitmapSubtitleEvent]] = [:]
+    private let shownLock = NSLock()
+    private var shownEvents: [BitmapSubtitleEvent] = []
 
     /// Opens the stream, reads its index and first segment, and starts the local server.
     public static func open(url: URL, headers: [String: String] = [:]) async throws -> RemuxSession {
@@ -162,6 +171,7 @@ public final class RemuxSession: @unchecked Sendable {
         mediaPlaylist = Playlists.media(segments: d.segments)
         subtitlePlaylist = Playlists.media(segments: d.segments, subtitles: true)
 
+        keepBitmapPackets(segment: 0, packets: first)
         let fragments = try makeFragments(segment: 0, packets: first)
         firstSegment = fragments
 
@@ -181,6 +191,7 @@ public final class RemuxSession: @unchecked Sendable {
             segmentCount: d.segments.count,
             audio: Playlists.labels(renditions.map(\.track), name: Playlists.audioName),
             subtitles: Playlists.labels(subtitleRenditions.map(\.track), name: Playlists.subtitleName))
+        summary.bitmapSubtitles = Playlists.labels(d.bitmapSubtitles, name: Playlists.subtitleName)
     }
 
     private var firstSegment: [String: Data]?
@@ -190,7 +201,63 @@ public final class RemuxSession: @unchecked Sendable {
             firstSegment = nil
             return cached
         }
-        return try makeFragments(segment: i, packets: demuxer.readSegment(i))
+        let packets = try demuxer.readSegment(i)
+        keepBitmapPackets(segment: i, packets: packets)
+        return try makeFragments(segment: i, packets: packets)
+    }
+
+    // MARK: Picture subtitles
+
+    /// Segments of picture subtitle packets kept: a few minutes, well past what the player buffers.
+    private static let bitmapSegmentsKept = 60
+
+    private func keepBitmapPackets(segment i: Int, packets: [DemuxedPacket]) {
+        let indices = Set(demuxer.bitmapSubtitles.map(\.streamIndex))
+        guard !indices.isEmpty else { return }
+        bitmapPackets[i] = packets.filter { indices.contains($0.streamIndex) }
+        decodeBitmapSegment(i)
+        while bitmapPackets.count > Self.bitmapSegmentsKept,
+              let farthest = bitmapPackets.keys.max(by: { abs($0 - i) < abs($1 - i) }) {
+            bitmapPackets[farthest] = nil
+            bitmapDecoded[farthest] = nil
+        }
+        if bitmapDecoder != nil { publishBitmapEvents() }
+    }
+
+    /// Shows picture track `track` (its position in ``MediaSummary/bitmapSubtitles``), or none.
+    /// What is already buffered is decoded right away; the rest as it is read.
+    public func showBitmapTrack(_ track: Int?) {
+        shownLock.withLock { shownEvents = [] }
+        queue.async { [self] in
+            bitmapDecoder = nil
+            bitmapDecoded = [:]
+            guard let track, demuxer.bitmapSubtitles.indices.contains(track) else { return }
+            let info = demuxer.bitmapSubtitles[track]
+            guard let decoder = BitmapSubtitleDecoder(stream: demuxer.stream(info.streamIndex)) else { return }
+            bitmapDecoder = (info.streamIndex, decoder)
+            for i in bitmapPackets.keys.sorted() { decodeBitmapSegment(i) }
+            publishBitmapEvents()
+        }
+    }
+
+    /// What the shown track has on screen at `time` seconds; nil for nothing.
+    public func bitmapSubtitle(at time: Double) -> BitmapSubtitleEvent? {
+        shownLock.withLock {
+            // A display set stays until the next one; the cap covers a clearing one that was skipped over.
+            guard let event = shownEvents.last(where: { $0.time <= time }),
+                  !event.pictures.isEmpty, time - event.time < 15 else { return nil }
+            return event
+        }
+    }
+
+    private func decodeBitmapSegment(_ i: Int) {
+        guard let (stream, decoder) = bitmapDecoder else { return }
+        bitmapDecoded[i] = bitmapPackets[i, default: []].filter { $0.streamIndex == stream }.compactMap { decoder.decode($0) }
+    }
+
+    private func publishBitmapEvents() {
+        let events = bitmapDecoded.values.flatMap { $0 }.sorted { $0.time < $1.time }
+        shownLock.withLock { shownEvents = events }
     }
 
     // MARK: Packets → fragments

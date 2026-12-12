@@ -92,7 +92,9 @@ final class Demuxer {
     let subtitles: [TrackInfo]
     /// Audio tracks that can't be played even after conversion, reported to the UI.
     let skippedAudio: [String]
-    /// Bitmap subtitles (PGS, VobSub) that can't become WebVTT.
+    /// Picture subtitles (PGS, VobSub): no WebVTT for them; decoded and drawn over the video.
+    let bitmapSubtitles: [TrackInfo]
+    /// Subtitle formats that can't be shown.
     let skippedSubtitles: [String]
     private(set) var segments: [SegmentPlan] = []
 
@@ -102,6 +104,9 @@ final class Demuxer {
     private var lastAudioPts: [Int32: Int64] = [:]
 
     static let supportedVideo: Set<UInt32> = [AV_CODEC_ID_H264.rawValue, AV_CODEC_ID_HEVC.rawValue, AV_CODEC_ID_AV1.rawValue]
+    static let bitmapSubtitleCodecs: Set<UInt32> = [
+        AV_CODEC_ID_HDMV_PGS_SUBTITLE.rawValue, AV_CODEC_ID_DVD_SUBTITLE.rawValue,
+    ]
     static let supportedSubtitles: Set<UInt32> = [
         AV_CODEC_ID_SUBRIP.rawValue, AV_CODEC_ID_TEXT.rawValue, AV_CODEC_ID_ASS.rawValue,
         AV_CODEC_ID_SSA.rawValue, AV_CODEC_ID_WEBVTT.rawValue, AV_CODEC_ID_MOV_TEXT.rawValue,
@@ -164,6 +169,7 @@ final class Demuxer {
             var subtitles: [TrackInfo] = []
             var skipped: [String] = []
             var skippedSubs: [String] = []
+            var bitmaps: [TrackInfo] = []
             for i in 0..<Int(ctx.pointee.nb_streams) {
                 guard let st = ctx.pointee.streams[i] else { continue }
                 let par = st.pointee.codecpar.pointee
@@ -188,6 +194,8 @@ final class Demuxer {
                     let info = Self.trackInfo(st, kind: .subtitle)
                     if Self.supportedSubtitles.contains(par.codec_id.rawValue) {
                         subtitles.append(info)
+                    } else if Self.bitmapSubtitleCodecs.contains(par.codec_id.rawValue), avcodec_find_decoder(par.codec_id) != nil {
+                        bitmaps.append(info)
                     } else {
                         skippedSubs.append([info.language, info.title, info.codecName.uppercased()].compactMap { $0 }.joined(separator: " · "))
                     }
@@ -198,6 +206,7 @@ final class Demuxer {
             self.audio = audio
             self.skippedAudio = skipped
             self.subtitles = subtitles
+            self.bitmapSubtitles = bitmaps
             self.skippedSubtitles = skippedSubs
             self.segments = try planSegments(targetSeconds: targetSegmentSeconds)
         } catch {
@@ -306,8 +315,8 @@ final class Demuxer {
         let seg = segments[index]
         let isLast = index == segments.count - 1
         let audioIndices = Set(audio.map(\.streamIndex))
-        let subtitleIndices = Set(subtitles.map(\.streamIndex))
-        let audioTB = Dictionary(uniqueKeysWithValues: (audio + subtitles).map { ($0.streamIndex, $0.timeBase) })
+        let subtitleIndices = Set((subtitles + bitmapSubtitles).map(\.streamIndex))
+        let audioTB = Dictionary(uniqueKeysWithValues: (audio + subtitles + bitmapSubtitles).map { ($0.streamIndex, $0.timeBase) })
 
         // Audio cut-off in each audio stream's own time base.
         func inAudioTB(_ v: Int64, _ s: Int32) -> Int64 { av_rescale_q(v, video.timeBase, audioTB[s]!) }
