@@ -53,6 +53,7 @@ dependencies {
     implementation(compose.material3)
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.10.2")
     implementation("org.json:json:20250517")
+    implementation("net.java.dev.jna:jna:5.17.0") // colours the Windows title bar
 }
 
 compose.desktop {
@@ -63,7 +64,7 @@ compose.desktop {
             packageName = "Reprise"
             packageVersion = (project.findProperty("versionName") as String?) ?: "1.0.0"
             description = "Home video player"
-            modules("java.naming", "jdk.crypto.ec")
+            modules("java.naming", "jdk.crypto.ec", "jdk.unsupported")
             windows {
                 menu = true
                 shortcut = true

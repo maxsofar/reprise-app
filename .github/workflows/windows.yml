@@ -29,7 +29,8 @@ jobs:
         env:
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
-        run: ./gradlew.bat packageMsi
+        # A rising version, so a newer installer upgrades the one already installed (the MSI's upgrade code is fixed).
+        run: ./gradlew.bat packageMsi -PversionName=1.0.${{ github.run_number }}
 
       - uses: actions/upload-artifact@v4
         with:

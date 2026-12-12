@@ -49,6 +49,7 @@ import dev.player.tv.data.UpNextItem
 import dev.player.tv.data.formatTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.awt.Desktop
 import java.awt.FileDialog
@@ -76,6 +77,11 @@ fun main() = application {
             if (it.type == KeyEventType.KeyDown && it.key == Key.Escape && screen != Screen.Home) { screen = Screen.Home; true } else false
         },
     ) {
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            // The native window may take a moment to exist.
+            repeat(20) { if (window.windowHandle == 0L) delay(100) }
+            darkTitleBar(window.windowHandle)
+        }
         MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF9E8FEB), background = Color.Black, surface = Color.Black)) {
             Surface(Modifier.fillMaxSize(), color = Color.Black, contentColor = Color.White) {
                 Column {
