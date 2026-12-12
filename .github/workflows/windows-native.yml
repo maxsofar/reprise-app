@@ -1,0 +1,42 @@
+# Builds the native Windows app (WinUI 3, in windows/). The run's artifact is a zip of the self-contained app:
+# unzip it anywhere and run Reprise.exe (Actions → Windows native app → the run → Artifacts).
+name: Windows native app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["windows/**", ".github/workflows/windows-native.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        arch: [x64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Publish
+        working-directory: windows/Reprise
+        # A rising version, like the Compose app's installer. Self-contained: no .NET or Windows App SDK to install first.
+        run: >
+          dotnet publish Reprise.csproj -c Release -r win-${{ matrix.arch }} -p:Platform=${{ matrix.arch }}
+          -p:Version=1.0.${{ github.run_number }} -o ../publish-${{ matrix.arch }}
+
+      - name: Zip
+        shell: pwsh
+        run: Compress-Archive -Path windows/publish-${{ matrix.arch }}/* -DestinationPath Reprise-windows-native-${{ matrix.arch }}.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Reprise-windows-native-${{ matrix.arch }}
+          path: Reprise-windows-native-${{ matrix.arch }}.zip
+          if-no-files-found: error

@@ -1,0 +1,60 @@
+<Page x:Class="Reprise.Views.SettingsPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:local="using:Reprise.Views">
+    <ScrollViewer Margin="0,48,0,0">
+        <StackPanel MaxWidth="640" HorizontalAlignment="Left" Margin="36,12,36,48" Spacing="14">
+            <TextBlock Text="Settings" FontSize="32" FontWeight="SemiBold" Margin="0,0,0,6" />
+
+            <TextBlock Text="TorrServer" Style="{StaticResource SectionTitle}" Margin="0,8,0,0" />
+            <Border Style="{StaticResource CardBorder}">
+                <local:ServerForm x:Name="Form" />
+            </Border>
+
+            <TextBlock Text="Player" Style="{StaticResource SectionTitle}" Margin="0,16,0,0" />
+            <Border Style="{StaticResource CardBorder}">
+                <StackPanel Spacing="12">
+                    <TextBlock x:Name="MpvStatus" Opacity="0.7" TextWrapping="Wrap" FontSize="13" />
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="MpvPath" Header="mpv program" PlaceholderText="Found automatically when empty" TextChanged="MpvPath_Changed" />
+                        <Button Grid.Column="1" VerticalAlignment="Bottom" Click="Browse_Click">Choose…</Button>
+                    </Grid>
+                    <HyperlinkButton NavigateUri="https://mpv.io/installation/" Padding="0">How to install mpv</HyperlinkButton>
+                    <TextBox x:Name="Audio" Header="Preferred audio language (for example en or ru)" TextChanged="Audio_Changed" />
+                    <TextBox x:Name="Subtitles" Header="Preferred subtitle language (empty: none)" TextChanged="Subtitles_Changed" />
+                </StackPanel>
+            </Border>
+
+            <TextBlock Text="Progress sync" Style="{StaticResource SectionTitle}" Margin="0,16,0,0" />
+            <Border Style="{StaticResource CardBorder}">
+                <StackPanel Spacing="12">
+                    <TextBlock x:Name="SyncStatus" Opacity="0.7" TextWrapping="Wrap" FontSize="13" />
+                    <RadioButtons x:Name="SyncKind" SelectionChanged="SyncKind_Changed" MaxColumns="4">
+                        <RadioButton Tag="off" Content="Off" />
+                        <RadioButton Tag="server" Content="Sync server" />
+                        <RadioButton Tag="folder" Content="WebDAV folder" />
+                    </RadioButtons>
+                    <StackPanel x:Name="ServerFields" Spacing="12" Visibility="Collapsed">
+                        <TextBox x:Name="SyncAddress" Header="Sync server address" PlaceholderText="192.168.1.10:8095" />
+                        <PasswordBox x:Name="SyncToken" Header="Token" />
+                        <Button Style="{StaticResource AccentButtonStyle}" Click="SaveServer_Click">Save</Button>
+                    </StackPanel>
+                    <StackPanel x:Name="FolderFields" Spacing="12" Visibility="Collapsed">
+                        <TextBox x:Name="FolderUrl" Header="Folder address" />
+                        <TextBox x:Name="FolderUser" Header="Username" />
+                        <PasswordBox x:Name="FolderPassword" Header="Password" />
+                        <Button Style="{StaticResource AccentButtonStyle}" Click="SaveFolder_Click">Save</Button>
+                    </StackPanel>
+                    <TextBlock x:Name="SyncError" Foreground="#FF8A80" TextWrapping="Wrap" Visibility="Collapsed" />
+                    <TextBlock Text="Google Drive sign-in isn't in this version of the Windows app yet." FontSize="12" Opacity="0.5" />
+                </StackPanel>
+            </Border>
+
+            <TextBlock x:Name="About" FontSize="12" Opacity="0.45" Margin="0,16,0,0" />
+        </StackPanel>
+    </ScrollViewer>
+</Page>
