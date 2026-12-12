@@ -85,6 +85,8 @@ class NightModeProcessor : BaseAudioProcessor() {
         if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT) inputAudioFormat else AudioProcessor.AudioFormat.NOT_SET
 
     override fun queueInput(inputBuffer: ByteBuffer) {
+        // With nothing in, the "new" output buffer is the empty one that came in, and copying it onto itself throws.
+        if (!inputBuffer.hasRemaining()) return
         val output = replaceOutputBuffer(inputBuffer.remaining())
         if (NightMode.on) {
             val c = compressor ?: NightCompressor(inputAudioFormat.sampleRate, inputAudioFormat.channelCount).also { compressor = it }

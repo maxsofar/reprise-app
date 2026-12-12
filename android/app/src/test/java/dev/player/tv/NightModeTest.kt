@@ -1,6 +1,9 @@
 package dev.player.tv
 
+import androidx.media3.common.C
+import androidx.media3.common.audio.AudioProcessor
 import dev.player.tv.ui.NightCompressor
+import dev.player.tv.ui.NightModeProcessor
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.ByteBuffer
@@ -22,6 +25,16 @@ class NightModeTest {
         output.position(output.limit() / 2)
         while (output.hasRemaining()) peak = maxOf(peak, abs(output.short.toInt()))
         return peak / 32768f
+    }
+
+    /** The player hands over an empty chunk now and then; that once ended playback ("The source buffer is this buffer"). */
+    @Test
+    fun emptyInputIsNothingToDo() {
+        val processor = NightModeProcessor()
+        processor.configure(AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_16BIT))
+        processor.flush(AudioProcessor.StreamMetadata.DEFAULT)
+        processor.queueInput(AudioProcessor.EMPTY_BUFFER)
+        assertTrue(!processor.output.hasRemaining())
     }
 
     @Test
