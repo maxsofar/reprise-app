@@ -98,6 +98,32 @@ public sealed partial class MainWindow : Window
         if (ContentFrame.Content is PlayerPage) GoBack();
     }
 
+    private Windows.Graphics.SizeInt32 sizeBeforeMini;
+
+    /// <summary>A small borderless window that stays on top of the others, with the video in it (Windows' picture-in-picture). <paramref name="dragBar"/> moves it.</summary>
+    public void SetMini(bool on, UIElement? dragBar = null)
+    {
+        if (on) sizeBeforeMini = AppWindow.Size;
+        if (on)
+        {
+            var p = OverlappedPresenter.Create();
+            p.IsAlwaysOnTop = true;
+            p.SetBorderAndTitleBar(true, false);
+            AppWindow.SetPresenter(p);
+            AppWindow.Resize(new SizeInt32(560, 330));
+            if (dragBar != null) SetTitleBar(dragBar);
+        }
+        else
+        {
+            AppWindow.SetPresenter(AppWindowPresenterKind.Default);
+            SetTitleBar(AppTitleBar);
+            if (sizeBeforeMini.Width > 0) AppWindow.Resize(sizeBeforeMini);
+        }
+        AppTitleBar.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+        Nav.IsPaneVisible = !on;
+        Root.RowDefinitions[0].Height = new GridLength(on ? 0 : 48);
+    }
+
     public void SetFullscreen(bool on)
     {
         AppWindow.SetPresenter(on ? AppWindowPresenterKind.FullScreen : AppWindowPresenterKind.Default);
@@ -118,8 +144,10 @@ public sealed partial class MainWindow : Window
 
     public void GoBack()
     {
+        if (ContentFrame.Content is PlayerPage player) player.Leave();
         if (ContentFrame.CanGoBack) ContentFrame.GoBack();
     }
+
 
     private void AppTitleBar_BackRequested(TitleBar sender, object args) => GoBack();
     private void AppTitleBar_PaneToggle(TitleBar sender, object args) => Nav.IsPaneOpen = !Nav.IsPaneOpen;

@@ -46,6 +46,7 @@ mp.add_hook("on_unload", 50, write)
         var usual = new[]
         {
             AppContext.BaseDirectory,
+            Path.Combine(AppContext.BaseDirectory, "mpv"),
             programs is null ? null : Path.Combine(programs, "mpv"),
             programs is null ? null : Path.Combine(programs, "MPV Player"),
             local is null ? null : Path.Combine(local, "Programs", "mpv"),

@@ -27,8 +27,22 @@
                 <ToggleButton x:Name="NightButton" Padding="10,6" Click="Night_Click" ToolTipService.ToolTip="Night mode: quiet speech up, loud scenes down">
                     <StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE708;" FontSize="14" /><TextBlock Text="Night mode" /></StackPanel>
                 </ToggleButton>
+                <Button Style="{StaticResource SubtleButtonStyle}" Padding="10,6" Click="Mini_Click" ToolTipService.ToolTip="Mini player: a small window on top of the others">
+                    <FontIcon Glyph="&#xEE40;" FontSize="14" />
+                </Button>
                 <Button Style="{StaticResource SubtleButtonStyle}" Padding="10,6" Click="Full_Click" ToolTipService.ToolTip="Full screen (F)">
                     <FontIcon Glyph="&#xE740;" FontSize="14" />
+                </Button>
+            </StackPanel>
+        </Grid>
+        <Grid x:Name="MiniBar" Visibility="Collapsed" Height="32" Background="#E60C0D10" Padding="10,0,2,0">
+            <TextBlock x:Name="MiniTitle" VerticalAlignment="Center" FontSize="12" Opacity="0.7" TextTrimming="CharacterEllipsis" Margin="0,0,80,0" />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Style="{StaticResource SubtleButtonStyle}" Width="38" Height="32" Padding="0" Click="Mini_Click" ToolTipService.ToolTip="Back to the full window">
+                    <FontIcon Glyph="&#xE73F;" FontSize="12" />
+                </Button>
+                <Button Style="{StaticResource SubtleButtonStyle}" Width="38" Height="32" Padding="0" Click="Back_Click" ToolTipService.ToolTip="Close the video">
+                    <FontIcon Glyph="&#xE711;" FontSize="12" />
                 </Button>
             </StackPanel>
         </Grid>

@@ -13,8 +13,8 @@ public sealed partial class SettingsPage : Page
         InitializeComponent();
         var s = App.Model.Settings;
         MpvPath.Text = s["mpv"];
-        Audio.Text = s["audioLanguage"];
-        Subtitles.Text = s["subtitleLanguage"];
+        Fill(AudioList, s["audioLanguage"], "Automatic");
+        Fill(SubsList, s["subtitleLanguage"], "Off");
         External.IsChecked = s["externalPlayer"] == "1";
         SyncAddress.Text = s["syncAddress"];
         SyncToken.Password = s["syncToken"];
@@ -55,8 +55,6 @@ public sealed partial class SettingsPage : Page
         UpdateMpv();
     }
 
-    private void Audio_Changed(object sender, TextChangedEventArgs e) { if (ready) App.Model.Settings["audioLanguage"] = Audio.Text.Trim(); }
-    private void Subtitles_Changed(object sender, TextChangedEventArgs e) { if (ready) App.Model.Settings["subtitleLanguage"] = Subtitles.Text.Trim(); }
 
     private async void Browse_Click(object sender, RoutedEventArgs e)
     {
@@ -104,6 +102,27 @@ public sealed partial class SettingsPage : Page
     private async void SaveServer_Click(object sender, RoutedEventArgs e) => await Run(() => App.Model.SetSyncServer(SyncAddress.Text, SyncToken.Password));
     private async void SaveFolder_Click(object sender, RoutedEventArgs e) => await Run(() => App.Model.SetSyncFolder(FolderUrl.Text, FolderUser.Text, FolderPassword.Password));
 
+
+    private static readonly string[] LanguageCodes = { "en", "ru", "uk", "be", "kk", "de", "fr", "es", "it", "pt", "pl", "cs", "nl", "sv", "fi", "tr", "he", "ar", "ja", "ko", "zh", "hi" };
+
+    private sealed record Choice(string Code, string Name) { public override string ToString() => Name; }
+
+    private static string LanguageName(string code)
+    {
+        try { var n = System.Globalization.CultureInfo.GetCultureInfo(code).DisplayName; return char.ToUpper(n[0]) + n[1..]; } catch { return code; }
+    }
+
+    private static void Fill(ListView list, string current, string none)
+    {
+        var items = new List<Choice> { new("", none) };
+        items.AddRange(LanguageCodes.Select(c => new Choice(c, LanguageName(c))));
+        list.ItemsSource = items;
+        list.SelectedItem = items.FirstOrDefault(i => i.Code == current.Trim().ToLowerInvariant()) ?? items[0];
+        if (list.SelectedItem != null) list.ScrollIntoView(list.SelectedItem, ScrollIntoViewAlignment.Leading);
+    }
+
+    private void AudioList_Changed(object sender, SelectionChangedEventArgs e) { if (ready && AudioList.SelectedItem is Choice c) App.Model.Settings["audioLanguage"] = c.Code; }
+    private void SubsList_Changed(object sender, SelectionChangedEventArgs e) { if (ready && SubsList.SelectedItem is Choice c) App.Model.Settings["subtitleLanguage"] = c.Code; }
     private void External_Click(object sender, RoutedEventArgs e) => App.Model.Settings["externalPlayer"] = External.IsChecked == true ? "1" : "";
 
     private CancellationTokenSource? driveWait;

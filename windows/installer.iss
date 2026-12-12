@@ -45,3 +45,10 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 [Run]
 Filename: "{app}\Reprise.exe"; Description: "Start Reprise"; Flags: nowait postinstall skipifsilent
 
+
+; mpv is bundled when its folder is given: iscc /DMpvDir=C:\path\to\mpv  (mpv.exe and its DLLs); the app looks in {app}\mpv first.
+#ifdef MpvDir
+[Files]
+Source: "{#MpvDir}\mpv.exe"; DestDir: "{app}\mpv"; Flags: ignoreversion
+Source: "{#MpvDir}\*.dll"; DestDir: "{app}\mpv"; Flags: ignoreversion skipifsourcedoesntexist
+#endif

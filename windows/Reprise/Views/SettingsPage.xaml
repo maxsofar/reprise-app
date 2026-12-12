@@ -25,8 +25,21 @@
                     </Grid>
                     <HyperlinkButton NavigateUri="https://mpv.io/installation/" Padding="0">How to install mpv</HyperlinkButton>
                     <CheckBox x:Name="External" Content="Play in a separate mpv window instead of inside the app" Click="External_Click" />
-                    <TextBox x:Name="Audio" Header="Preferred audio language (for example en or ru)" TextChanged="Audio_Changed" />
-                    <TextBox x:Name="Subtitles" Header="Preferred subtitle language (empty: none)" TextChanged="Subtitles_Changed" />
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="Audio language" FontSize="13" Opacity="0.8" />
+                            <Border BorderBrush="{StaticResource HairlineBrush}" BorderThickness="1" CornerRadius="6">
+                                <ListView x:Name="AudioList" Height="260" SelectionMode="Single" SelectionChanged="AudioList_Changed" />
+                            </Border>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Spacing="6">
+                            <TextBlock Text="Subtitles" FontSize="13" Opacity="0.8" />
+                            <Border BorderBrush="{StaticResource HairlineBrush}" BorderThickness="1" CornerRadius="6">
+                                <ListView x:Name="SubsList" Height="260" SelectionMode="Single" SelectionChanged="SubsList_Changed" />
+                            </Border>
+                        </StackPanel>
+                    </Grid>
                 </StackPanel>
             </Border>
 

@@ -25,15 +25,15 @@ public sealed partial class PlayerPage : Page
         Unloaded += (_, _) => { surface?.Dispose(); surface = null; ipc?.Dispose(); };
     }
 
-    public void SetTitle(string title) => TitleText.Text = title;
+    public void SetTitle(string title) { TitleText.Text = title; MiniTitle.Text = title; }
 
     public void Attach(MpvIpc connection)
     {
         ipc = connection;
         connection.Message += name => DispatcherQueue.TryEnqueue(() =>
         {
-            if (name == "reprise-fullscreen") ToggleFullscreen();
-            else if (name == "reprise-escape" && Fullscreen) ToggleFullscreen();
+            if (name == "reprise-fullscreen") { if (Mini) ToggleMini(); else ToggleFullscreen(); }
+            else if (name == "reprise-escape") { if (Fullscreen) ToggleFullscreen(); else if (Mini) ToggleMini(); }
         });
     }
 
@@ -57,12 +57,28 @@ public sealed partial class PlayerPage : Page
 
     private void Full_Click(object sender, RoutedEventArgs e) => ToggleFullscreen();
 
-    private void Back_Click(object sender, RoutedEventArgs e)
+    public bool Mini { get; private set; }
+
+    private void ToggleMini()
+    {
+        Mini = !Mini;
+        Bar.Visibility = Mini ? Visibility.Collapsed : Visibility.Visible;
+        MiniBar.Visibility = Mini ? Visibility.Visible : Visibility.Collapsed;
+        App.Main.SetMini(Mini, MiniBar);
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, Place);
+    }
+
+    private void Mini_Click(object sender, RoutedEventArgs e) => ToggleMini();
+
+    /// <summary>Leaving the player (by any Back): full screen and the mini window end, and the video stops.</summary>
+    public void Leave()
     {
         if (Fullscreen) ToggleFullscreen();
+        if (Mini) ToggleMini();
         App.Model.StopPlayback();
-        App.Main.GoBack();
     }
+
+    private void Back_Click(object sender, RoutedEventArgs e) => App.Main.GoBack();
 
     private async Task Pick(Button anchor, string type, string off)
     {
