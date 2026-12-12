@@ -1,5 +1,5 @@
-# Builds the native Windows app (WinUI 3, in windows/). The run's artifact is a zip of the self-contained app:
-# unzip it anywhere and run Reprise.exe (Actions → Windows native app → the run → Artifacts).
+﻿# Builds the native Windows app (WinUI 3, in windows/). The run's artifact is a zip of the self-contained app:
+# unzip it anywhere and run Reprise.exe (Actions в†’ Windows native app в†’ the run в†’ Artifacts).
 name: Windows native app
 
 on:
@@ -31,12 +31,13 @@ jobs:
           dotnet publish Reprise.csproj -c Release -r win-${{ matrix.arch }} -p:Platform=${{ matrix.arch }}
           -p:Version=1.0.${{ github.run_number }} -o ../publish-${{ matrix.arch }}
 
-      - name: Zip
+      - name: Installer
         shell: pwsh
-        run: Compress-Archive -Path windows/publish-${{ matrix.arch }}/* -DestinationPath Reprise-windows-native-${{ matrix.arch }}.zip
+        # Inno Setup ships on the windows-latest runner.
+        run: iscc /DAppVersion=1.0.${{ github.run_number }} /DArch=${{ matrix.arch }} windows/installer.iss
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Reprise-windows-native-${{ matrix.arch }}
-          path: Reprise-windows-native-${{ matrix.arch }}.zip
+          name: Reprise-Setup-${{ matrix.arch }}
+          path: windows/output/Reprise-Setup-${{ matrix.arch }}.exe
           if-no-files-found: error

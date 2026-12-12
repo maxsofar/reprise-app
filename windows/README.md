@@ -11,3 +11,7 @@ Build and run (.NET 8 SDK; the Windows App SDK comes from NuGet and is bundled, 
     dotnet run -p:Platform=x64
 
 CI: `.github/workflows/windows-native.yml` publishes a self-contained zip.
+
+## Installer
+
+`iscc /DAppVersion=1.0.1 /DArch=x64 windows/installer.iss` (after `dotnet publish ... -o windows/publish-x64`) builds `windows/output/Reprise-Setup-x64.exe`: a per-user installer with a Start-menu entry and an uninstaller, upgrading in place.
