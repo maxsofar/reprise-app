@@ -70,6 +70,10 @@ mp.add_hook("on_unload", 50, write)
         psi.Environment["REPRISE_STATUS"] = StatusFile;
         var args = psi.ArgumentList;
         args.Add("--force-window=immediate");
+        // 4K HEVC and HDR need the graphics card: hardware decoding, and the renderer that tone-maps HDR for an ordinary screen.
+        args.Add("--hwdec=auto-safe");
+        args.Add("--vo=gpu-next");
+        args.Add("--gpu-api=d3d11");
         if (wid is { } w)
         {
             // Playing inside the app: mpv draws into the app's video area, keeps its own controls, and our buttons talk to it over the pipe.

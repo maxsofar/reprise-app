@@ -108,7 +108,7 @@ public sealed partial class MainWindow : Window
         {
             var p = OverlappedPresenter.Create();
             p.IsAlwaysOnTop = true;
-            p.SetBorderAndTitleBar(true, false);
+            p.SetBorderAndTitleBar(false, false); // no frame and no title bar, like Edge's picture-in-picture
             AppWindow.SetPresenter(p);
             AppWindow.Resize(new SizeInt32(560, 330));
             if (dragBar != null) SetTitleBar(dragBar);

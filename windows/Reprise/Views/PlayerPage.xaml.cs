@@ -17,6 +17,7 @@ public sealed partial class PlayerPage : Page
     public PlayerPage()
     {
         InitializeComponent();
+        StartControls();
         Loaded += (_, _) =>
         {
             try { surface = new PlayerSurface(App.Main.Handle); Place(); ready.TrySetResult(surface.Handle); }
@@ -30,6 +31,7 @@ public sealed partial class PlayerPage : Page
     public void Attach(MpvIpc connection)
     {
         ipc = connection;
+        _ = SyncOsc();
         connection.Message += name => DispatcherQueue.TryEnqueue(() =>
         {
             if (name == "reprise-fullscreen") { if (Mini) ToggleMini(); else ToggleFullscreen(); }
@@ -52,6 +54,7 @@ public sealed partial class PlayerPage : Page
         Fullscreen = !Fullscreen;
         Bar.Visibility = Fullscreen ? Visibility.Collapsed : Visibility.Visible;
         App.Main.SetFullscreen(Fullscreen);
+        _ = SyncOsc();
         DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, Place);
     }
 
@@ -65,6 +68,7 @@ public sealed partial class PlayerPage : Page
         Bar.Visibility = Mini ? Visibility.Collapsed : Visibility.Visible;
         MiniBar.Visibility = Mini ? Visibility.Visible : Visibility.Collapsed;
         App.Main.SetMini(Mini, MiniBar);
+        _ = SyncOsc();
         DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, Place);
     }
 
@@ -120,5 +124,80 @@ public sealed partial class PlayerPage : Page
         if (App.Model.Settings["night"] != "1" || ipc == null) return;
         NightButton.IsChecked = true;
         await ipc.Command("set_property", "af", Mpv.NightFilter);
+    }
+
+    // Controls under the video
+
+    private readonly Microsoft.UI.Xaml.DispatcherTimer ticker = new() { Interval = TimeSpan.FromMilliseconds(500) };
+    private bool seeking, settingControls;
+
+    private void StartControls()
+    {
+        ticker.Tick += async (_, _) => { AutoHide(); await Poll(); };
+        ticker.Start();
+        Seek.AddHandler(UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => seeking = true), true);
+        Seek.AddHandler(UIElement.PointerReleasedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler(async (_, _) =>
+        {
+            seeking = false;
+            if (ipc != null) await ipc.Command("seek", Seek.Value, "absolute");
+        }), true);
+        Seek.AddHandler(UIElement.PointerCaptureLostEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => seeking = false), true);
+        Unloaded += (_, _) => ticker.Stop();
+    }
+
+    private static string Clock(double seconds)
+    {
+        var t = TimeSpan.FromSeconds(Math.Max(0, seconds));
+        return t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes}:{t.Seconds:00}";
+    }
+
+    private async Task Poll()
+    {
+        if (ipc == null) return;
+        var pos = await ipc.Command("get_property", "time-pos");
+        var dur = await ipc.Command("get_property", "duration");
+        var paused = await ipc.Command("get_property", "pause");
+        var vol = await ipc.Command("get_property", "volume");
+        var mute = await ipc.Command("get_property", "mute");
+        settingControls = true;
+        try
+        {
+            if (dur != null) { var d = dur.GetValue<double>(); Seek.Maximum = Math.Max(1, d); Total.Text = Clock(d); }
+            if (pos != null && !seeking) { var p = pos.GetValue<double>(); Seek.Value = p; Elapsed.Text = Clock(p); }
+            if (paused != null) PlayIcon.Glyph = paused.GetValue<bool>() ? "\uE768" : "\uE769";
+            if (vol != null) Volume.Value = vol.GetValue<double>();
+            VolumeIcon.Glyph = mute?.GetValue<bool>() == true || Volume.Value == 0 ? "\uE74F" : "\uE767";
+        }
+        catch { }
+        finally { settingControls = false; }
+    }
+
+    private async void PlayPause_Click(object sender, RoutedEventArgs e) { if (ipc != null) { await ipc.Command("cycle", "pause"); await Poll(); } }
+    private async void Mute_Click(object sender, RoutedEventArgs e) { if (ipc != null) { await ipc.Command("cycle", "mute"); await Poll(); } }
+    private async void Volume_Changed(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+    {
+        if (!settingControls && ipc != null) await ipc.Command("set_property", "volume", e.NewValue);
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool GetCursorPos(out System.Drawing.Point p);
+    private System.Drawing.Point lastCursor;
+    private DateTime lastMove = DateTime.UtcNow;
+
+    /// <summary>The bar is always there in the window; in full screen and the mini window it shows when the mouse moves and hides after a few seconds.</summary>
+    private void AutoHide()
+    {
+        if (!Fullscreen && !Mini) { Controls.Visibility = Visibility.Visible; return; }
+        GetCursorPos(out var p);
+        if (p != lastCursor) { lastCursor = p; lastMove = DateTime.UtcNow; }
+        var show = seeking || DateTime.UtcNow - lastMove < TimeSpan.FromSeconds(3);
+        if ((Controls.Visibility == Visibility.Visible) != show) Controls.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private async Task SyncOsc()
+    {
+        lastMove = DateTime.UtcNow;
+        Controls.Visibility = Visibility.Visible;
+        // mpv's own on-screen controls stay off: this bar does that job.
+        if (ipc != null) await ipc.Command("script-message", "osc-visibility", "never");
     }
 }

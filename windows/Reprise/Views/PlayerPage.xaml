@@ -6,6 +6,7 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <Grid x:Name="Bar" Padding="12,6" ColumnSpacing="8" Background="#0C0D10">
             <Grid.ColumnDefinitions>
@@ -35,17 +36,38 @@
                 </Button>
             </StackPanel>
         </Grid>
-        <Grid x:Name="MiniBar" Visibility="Collapsed" Height="32" Background="#E60C0D10" Padding="10,0,2,0">
-            <TextBlock x:Name="MiniTitle" VerticalAlignment="Center" FontSize="12" Opacity="0.7" TextTrimming="CharacterEllipsis" Margin="0,0,80,0" />
+        <Grid x:Name="MiniBar" Visibility="Collapsed" Height="26" Background="#E60C0D10" Padding="10,0,2,0">
+            <TextBlock x:Name="MiniTitle" VerticalAlignment="Center" FontSize="11" Opacity="0.55" TextTrimming="CharacterEllipsis" Margin="0,0,80,0" />
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button Style="{StaticResource SubtleButtonStyle}" Width="38" Height="32" Padding="0" Click="Mini_Click" ToolTipService.ToolTip="Back to the full window">
+                <Button Style="{StaticResource SubtleButtonStyle}" Width="34" Height="26" Padding="0" Click="Mini_Click" ToolTipService.ToolTip="Back to the full window">
                     <FontIcon Glyph="&#xE73F;" FontSize="12" />
                 </Button>
-                <Button Style="{StaticResource SubtleButtonStyle}" Width="38" Height="32" Padding="0" Click="Back_Click" ToolTipService.ToolTip="Close the video">
+                <Button Style="{StaticResource SubtleButtonStyle}" Width="34" Height="26" Padding="0" Click="Back_Click" ToolTipService.ToolTip="Close the video">
                     <FontIcon Glyph="&#xE711;" FontSize="12" />
                 </Button>
             </StackPanel>
         </Grid>
         <Border x:Name="Surface" Grid.Row="1" Background="Black" SizeChanged="Surface_SizeChanged" />
+        <Grid x:Name="Controls" Grid.Row="2" Padding="16,8" ColumnSpacing="12" Background="#0C0D10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Button x:Name="PlayPause" Style="{StaticResource SubtleButtonStyle}" Width="44" Height="36" Padding="0" Click="PlayPause_Click" ToolTipService.ToolTip="Play / pause (Space)">
+                <FontIcon x:Name="PlayIcon" Glyph="&#xE769;" FontSize="18" />
+            </Button>
+            <TextBlock x:Name="Elapsed" Grid.Column="1" VerticalAlignment="Center" FontSize="13" Opacity="0.8" Text="0:00" MinWidth="48" TextAlignment="Right" />
+            <Slider x:Name="Seek" Grid.Column="2" Minimum="0" Maximum="1" StepFrequency="1" IsThumbToolTipEnabled="False" VerticalAlignment="Center" />
+            <TextBlock x:Name="Total" Grid.Column="3" VerticalAlignment="Center" FontSize="13" Opacity="0.8" Text="0:00" MinWidth="48" />
+            <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="6">
+                <Button x:Name="MuteButton" Style="{StaticResource SubtleButtonStyle}" Width="36" Height="36" Padding="0" Click="Mute_Click">
+                    <FontIcon x:Name="VolumeIcon" Glyph="&#xE767;" FontSize="16" />
+                </Button>
+                <Slider x:Name="Volume" Width="110" Minimum="0" Maximum="100" Value="100" VerticalAlignment="Center" ValueChanged="Volume_Changed" />
+            </StackPanel>
+        </Grid>
     </Grid>
 </Page>
