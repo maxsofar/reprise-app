@@ -1,0 +1,57 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <RootNamespace>Reprise</RootNamespace>
+    <AssemblyName>Reprise</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Platforms>x64;ARM64</Platforms>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+    <UseWinUI>true</UseWinUI>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <SelfContained>true</SelfContained>
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationIcon>Assets\Reprise.ico</ApplicationIcon>
+    <Version>1.0.0</Version>
+    <Product>Reprise</Product>
+    <Company>Reprise</Company>
+    <Description>Reprise for Windows</Description>
+    <DefaultLanguage>en-US</DefaultLanguage>
+    <SatelliteResourceLanguages>en-US</SatelliteResourceLanguages>
+    <UseRidGraph>true</UseRidGraph>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.7.250513003" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="Assets\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <!-- Google sign-in for Drive sync: from android/local.properties (google.clientId / google.clientSecret) or the environment (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET, as in CI). Never in git. -->
+  <Target Name="GenerateKeys" BeforeTargets="CoreCompile;XamlPreCompile">
+    <PropertyGroup>
+      <LocalProps>$(MSBuildThisFileDirectory)..\..\android\local.properties</LocalProps>
+    </PropertyGroup>
+    <ReadLinesFromFile File="$(LocalProps)" Condition="Exists('$(LocalProps)')">
+      <Output TaskParameter="Lines" ItemName="LocalProp" />
+    </ReadLinesFromFile>
+    <ItemGroup>
+      <IdLine Include="@(LocalProp)" Condition="$([System.String]::new('%(Identity)').StartsWith('google.clientId='))" />
+      <SecretLine Include="@(LocalProp)" Condition="$([System.String]::new('%(Identity)').StartsWith('google.clientSecret='))" />
+    </ItemGroup>
+    <PropertyGroup>
+      <KeyId>$(GOOGLE_CLIENT_ID)</KeyId>
+      <KeySecret>$(GOOGLE_CLIENT_SECRET)</KeySecret>
+      <KeyId Condition="'$(KeyId)' == '' And '@(IdLine)' != ''">$([System.String]::new('@(IdLine)').Substring(16).Trim())</KeyId>
+      <KeySecret Condition="'$(KeySecret)' == '' And '@(SecretLine)' != ''">$([System.String]::new('@(SecretLine)').Substring(20).Trim())</KeySecret>
+      <KeysFile>$(IntermediateOutputPath)Keys.g.cs</KeysFile>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(KeysFile)" Overwrite="true" WriteOnlyWhenDifferent="true"
+                      Lines="namespace Reprise.Core { internal static class Keys { public const string GoogleClientId = &quot;$(KeyId)&quot;%3B public const string GoogleClientSecret = &quot;$(KeySecret)&quot;%3B } }" />
+    <ItemGroup><Compile Include="$(KeysFile)" /></ItemGroup>
+  </Target>
+
+</Project>

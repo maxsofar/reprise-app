@@ -1,0 +1,18 @@
+<Page x:Class="Reprise.Views.HomePage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:local="using:Reprise.Views"
+      NavigationCacheMode="Required">
+    <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto">
+        <StackPanel Spacing="34" Padding="0,0,0,48">
+            <local:HeroCarousel x:Name="Hero" />
+            <StackPanel x:Name="Shelves" Spacing="30" />
+            <ProgressBar x:Name="LoadingBar" IsIndeterminate="True" Visibility="Collapsed" Margin="36,0" />
+            <StackPanel x:Name="EmptyState" Margin="36,40" Spacing="8" Visibility="Collapsed">
+                <TextBlock Text="Your library is empty" Style="{StaticResource SectionTitle}" />
+                <TextBlock Opacity="0.65" TextWrapping="Wrap" MaxWidth="520"
+                           Text="Add torrents from Lampa or TorrServer's web page, and they'll show up here with their artwork." />
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

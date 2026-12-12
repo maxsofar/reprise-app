@@ -1,0 +1,26 @@
+<UserControl x:Class="Reprise.Views.Shelf"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid x:Name="Host" Background="Transparent" RowSpacing="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <Grid Margin="36,0">
+            <TextBlock x:Name="Heading" Style="{StaticResource SectionTitle}" />
+            <StackPanel x:Name="HeaderSlot" HorizontalAlignment="Right" Orientation="Horizontal" />
+        </Grid>
+        <ScrollViewer x:Name="Scroller" Grid.Row="1" HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Hidden"
+                      VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled" ViewChanged="Scroller_ViewChanged">
+            <StackPanel x:Name="Items" Orientation="Horizontal" Spacing="20" Padding="36,8,36,16" />
+        </ScrollViewer>
+        <Button x:Name="LeftButton" Grid.Row="1" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="8,0,0,0" Width="40" Height="64"
+                CornerRadius="20" Opacity="0" Visibility="Collapsed" Click="Left_Click" Background="#CC202020">
+            <FontIcon Glyph="&#xE76B;" FontSize="16" />
+        </Button>
+        <Button x:Name="RightButton" Grid.Row="1" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0" Width="40" Height="64"
+                CornerRadius="20" Opacity="0" Visibility="Collapsed" Click="Right_Click" Background="#CC202020">
+            <FontIcon Glyph="&#xE76C;" FontSize="16" />
+        </Button>
+    </Grid>
+</UserControl>

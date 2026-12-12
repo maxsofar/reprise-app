@@ -1,0 +1,62 @@
+# Builds the native Windows app (WinUI 3, in windows/) into per-user installers, with mpv bundled.
+# Actions → Windows native app → the run → Artifacts: Reprise-Setup-x64 and Reprise-Setup-arm64.
+name: Windows native app
+
+on:
+  workflow_dispatch:
+  # Runs on the pull request itself, so it can be tried before it is merged (a manual run needs the file on main first).
+  pull_request:
+    paths: ["windows/**", ".github/workflows/windows-native.yml"]
+  push:
+    branches: [main]
+    paths: ["windows/**", ".github/workflows/windows-native.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        arch: [x64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Publish
+        working-directory: windows/Reprise
+        # Optional repository secrets switch on Google Drive sync (never in git).
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+        # A rising version, like the Compose app's installer. Self-contained: no .NET or Windows App SDK to install first.
+        run: >
+          dotnet publish Reprise.csproj -c Release -r win-${{ matrix.arch }} -p:Platform=${{ matrix.arch }}
+          -p:Version=1.0.${{ github.run_number }} -o ../publish-${{ matrix.arch }}
+
+      - name: mpv
+        shell: pwsh
+        # The installer bundles mpv (the player), so nothing has to be installed first. A public community build of mpv for Windows.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $arch = if ('${{ matrix.arch }}' -eq 'arm64') { 'aarch64' } else { 'x86_64' }
+          gh release download --repo shinchiro/mpv-winbuild-cmake --pattern "mpv-$arch-[0-9]*.7z" --dir mpv-download
+          7z x (Get-ChildItem mpv-download/*.7z).FullName -ompv-bundle -y | Out-Null
+          Get-ChildItem mpv-bundle | Select-Object -First 5
+
+      - name: Installer
+        shell: pwsh
+        # Inno Setup ships on the windows-latest runner.
+        run: iscc /DAppVersion=1.0.${{ github.run_number }} /DArch=${{ matrix.arch }} "/DMpvDir=${{ github.workspace }}\mpv-bundle" windows/installer.iss
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Reprise-Setup-${{ matrix.arch }}
+          path: windows/output/Reprise-Setup-${{ matrix.arch }}.exe
+          if-no-files-found: error
+

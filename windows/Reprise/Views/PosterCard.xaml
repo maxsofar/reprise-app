@@ -1,0 +1,18 @@
+<UserControl x:Class="Reprise.Views.PosterCard"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <StackPanel Width="162" Background="Transparent" Tapped="Card_Tapped">
+        <Border Width="150" Height="225" CornerRadius="10" BorderBrush="{StaticResource HairlineBrush}" BorderThickness="1">
+            <Border.Background>
+                <LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1">
+                    <GradientStop Color="#292929" Offset="0" />
+                    <GradientStop Color="#171717" Offset="1" />
+                </LinearGradientBrush>
+            </Border.Background>
+            <Image x:Name="Poster" Stretch="UniformToFill" />
+        </Border>
+        <TextBlock x:Name="TitleText" Margin="2,8,2,0" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxLines="1" />
+        <TextBlock x:Name="YearText" Margin="2,1,2,0" FontSize="12" Opacity="0.6" />
+    </StackPanel>
+</UserControl>
+

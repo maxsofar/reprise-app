@@ -1,0 +1,91 @@
+<Page x:Class="Reprise.Views.SettingsPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:local="using:Reprise.Views">
+    <ScrollViewer>
+        <StackPanel MaxWidth="640" HorizontalAlignment="Left" Margin="36,12,36,48" Spacing="14">
+            <TextBlock Text="Settings" FontSize="32" FontWeight="SemiBold" Margin="0,0,0,6" />
+
+            <TextBlock Text="TorrServer" Style="{StaticResource SectionTitle}" Margin="0,8,0,0" />
+            <Border Style="{StaticResource CardBorder}">
+                <local:ServerForm x:Name="Form" />
+            </Border>
+
+            <TextBlock Text="Player" Style="{StaticResource SectionTitle}" Margin="0,16,0,0" />
+            <Border Style="{StaticResource CardBorder}">
+                <StackPanel Spacing="12">
+                    <TextBlock x:Name="MpvStatus" Opacity="0.7" TextWrapping="Wrap" FontSize="13" />
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="MpvPath" Header="mpv program" PlaceholderText="Found automatically when empty" TextChanged="MpvPath_Changed" />
+                        <Button Grid.Column="1" VerticalAlignment="Bottom" Click="Browse_Click">Choose…</Button>
+                    </Grid>
+                    <HyperlinkButton NavigateUri="https://mpv.io/installation/" Padding="0">How to install mpv</HyperlinkButton>
+                    <CheckBox x:Name="External" Content="Play in a separate mpv window instead of inside the app" Click="External_Click" />
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="Audio language" FontSize="13" Opacity="0.8" />
+                            <Border BorderBrush="{StaticResource HairlineBrush}" BorderThickness="1" CornerRadius="6">
+                                <ListView x:Name="AudioList" Height="260" SelectionMode="Single" SelectionChanged="AudioList_Changed" />
+                            </Border>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Spacing="6">
+                            <TextBlock Text="Subtitles" FontSize="13" Opacity="0.8" />
+                            <Border BorderBrush="{StaticResource HairlineBrush}" BorderThickness="1" CornerRadius="6">
+                                <ListView x:Name="SubsList" Height="260" SelectionMode="Single" SelectionChanged="SubsList_Changed" />
+                            </Border>
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <TextBlock Text="Progress sync" Style="{StaticResource SectionTitle}" Margin="0,16,0,0" />
+            <Border Style="{StaticResource CardBorder}">
+                <StackPanel Spacing="12">
+                    <TextBlock x:Name="SyncStatus" Opacity="0.7" TextWrapping="Wrap" FontSize="13" />
+                    <RadioButtons x:Name="SyncKind" SelectionChanged="SyncKind_Changed" MaxColumns="4">
+                        <RadioButton Tag="off" Content="Off" />
+                        <RadioButton Tag="server" Content="Sync server" />
+                        <RadioButton Tag="folder" Content="WebDAV folder" />
+                        <RadioButton Tag="drive" Content="Google Drive" />
+                    </RadioButtons>
+                    <StackPanel x:Name="ServerFields" Spacing="12" Visibility="Collapsed">
+                        <TextBox x:Name="SyncAddress" Header="Sync server address" PlaceholderText="192.168.1.10:8095" />
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <Button x:Name="SyncScan" Click="SyncScan_Click">Find on my network</Button>
+                            <ProgressRing x:Name="SyncBusy" Width="18" Height="18" IsActive="False" />
+                        </StackPanel>
+                        <StackPanel x:Name="SyncFound" Spacing="2" />
+                        <PasswordBox x:Name="SyncToken" Header="Token" />
+                        <Button Style="{StaticResource AccentButtonStyle}" Click="SaveServer_Click">Save</Button>
+                    </StackPanel>
+                    <StackPanel x:Name="FolderFields" Spacing="12" Visibility="Collapsed">
+                        <TextBox x:Name="FolderUrl" Header="Folder address" />
+                        <TextBox x:Name="FolderUser" Header="Username" />
+                        <PasswordBox x:Name="FolderPassword" Header="Password" />
+                        <Button Style="{StaticResource AccentButtonStyle}" Click="SaveFolder_Click">Save</Button>
+                    </StackPanel>
+                    <StackPanel x:Name="DriveFields" Spacing="12" Visibility="Collapsed">
+                        <TextBlock x:Name="DriveStatus" TextWrapping="Wrap" FontSize="13" Opacity="0.8" />
+                        <StackPanel x:Name="DriveCodeBox" Spacing="6" Visibility="Collapsed">
+                            <TextBlock Text="On any device, open google.com/device and enter:" FontSize="13" Opacity="0.8" />
+                            <TextBlock x:Name="DriveCode" FontSize="32" FontWeight="Bold" IsTextSelectionEnabled="True" />
+                            <ProgressBar IsIndeterminate="True" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button x:Name="DriveSignIn" Style="{StaticResource AccentButtonStyle}" Click="DriveSignIn_Click">Sign in with Google</Button>
+                            <Button x:Name="DriveSignOut" Click="DriveSignOut_Click" Visibility="Collapsed">Sign out</Button>
+                        </StackPanel>
+                    </StackPanel>
+                    <TextBlock x:Name="SyncError" Foreground="#FF8A80" TextWrapping="Wrap" Visibility="Collapsed" />
+                </StackPanel>
+            </Border>
+
+            <TextBlock x:Name="About" FontSize="12" Opacity="0.45" Margin="0,16,0,0" />
+        </StackPanel>
+    </ScrollViewer>
+</Page>
