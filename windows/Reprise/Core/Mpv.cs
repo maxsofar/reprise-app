@@ -65,7 +65,7 @@ mp.add_hook("on_unload", 50, write)
         string audioLanguage, string subtitleLanguage, IntPtr? wid = null, string? pipeName = null)
     {
         try { File.Delete(StatusFile); } catch { }
-        File.WriteAllText(ScriptFile, Script);
+        WriteIfChanged(ScriptFile, Script);
         var psi = new ProcessStartInfo(mpv) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
         psi.Environment["REPRISE_STATUS"] = StatusFile;
         var args = psi.ArgumentList;
@@ -73,7 +73,7 @@ mp.add_hook("on_unload", 50, write)
         if (wid is { } w)
         {
             // Playing inside the app: mpv draws into the app's video area, keeps its own controls, and our buttons talk to it over the pipe.
-            File.WriteAllText(InputFile, InputConf);
+            WriteIfChanged(InputFile, InputConf);
             args.Add($"--wid={(long)w}");
             args.Add($"--input-conf={InputFile}");
             args.Add("--osc=yes");
@@ -91,11 +91,20 @@ mp.add_hook("on_unload", 50, write)
         if (subtitleLanguage.Length > 0) args.Add($"--slang={subtitleLanguage}");
         args.Add(url);
         var p = Process.Start(psi)!;
-        var log = new StreamWriter(LogFile, false, Encoding.UTF8) { AutoFlush = true };
-        void Pipe(StreamReader r) => Task.Run(async () => { string? l; while ((l = await r.ReadLineAsync()) != null) lock (log) log.WriteLine(l); });
-        Pipe(p.StandardOutput);
-        Pipe(p.StandardError);
+        var log = new StreamWriter(new FileStream(LogFile, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete), Encoding.UTF8) { AutoFlush = true };
+        p.EnableRaisingEvents = true;
+        p.Exited += (_, _) => { Thread.Sleep(300); lock (log) log.Dispose(); };
+        void PipeSafe(StreamReader r) => Task.Run(async () => { try { string? l; while ((l = await r.ReadLineAsync()) != null) lock (log) { try { log.WriteLine(l); } catch { } } } catch { } });
+        PipeSafe(p.StandardOutput);
+        PipeSafe(p.StandardError);
         return p;
+    }
+
+    /// <summary>The helper files are only rewritten when they changed, so a still-running mpv holding them never blocks a new start.</summary>
+    private static void WriteIfChanged(string path, string text)
+    {
+        try { if (File.Exists(path) && File.ReadAllText(path) == text) return; File.WriteAllText(path, text); }
+        catch (IOException) { }
     }
 
     public static Position? ReadPosition()

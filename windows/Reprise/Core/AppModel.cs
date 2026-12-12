@@ -147,7 +147,13 @@ public sealed partial class AppModel
             Notify();
             return;
         }
-        try { player?.Kill(); } catch { }
+        if (player is { } old)
+        {
+            // One video at a time: the earlier mpv is asked to quit (it saves its place) and given time to finish before the next starts.
+            StopPlayback();
+            for (var i = 0; i < 60 && ReferenceEquals(player, old); i++) await Task.Delay(100);
+            if (ReferenceEquals(player, old)) { try { old.Kill(); } catch { } player = null; }
+        }
         var before = await store.Progress(source.Key);
         Process process;
         Reprise.Views.PlayerPage? page = null;

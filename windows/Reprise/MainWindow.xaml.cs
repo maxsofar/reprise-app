@@ -28,7 +28,7 @@ public sealed partial class MainWindow : Window
         Closed += (_, _) => App.Model.Close();
         ContentFrame.Navigated += Frame_Navigated;
         var escape = new KeyboardAccelerator { Key = Windows.System.VirtualKey.Escape };
-        escape.Invoked += (_, e) => { GoBack(); e.Handled = true; };
+        escape.Invoked += (_, e) => { if (ContentFrame.Content is PlayerPage p) p.EscapePressed(); else GoBack(); e.Handled = true; };
         Root.KeyboardAccelerators.Add(escape);
         var mouseBack = new KeyboardAccelerator { Key = Windows.System.VirtualKey.GoBack };
         mouseBack.Invoked += (_, e) => { GoBack(); e.Handled = true; };

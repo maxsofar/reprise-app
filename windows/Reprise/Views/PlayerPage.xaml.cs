@@ -70,6 +70,9 @@ public sealed partial class PlayerPage : Page
 
     private void Mini_Click(object sender, RoutedEventArgs e) => ToggleMini();
 
+    /// <summary>Esc leaves full screen or the mini window; it never stops the video.</summary>
+    public void EscapePressed() { if (Fullscreen) ToggleFullscreen(); else if (Mini) ToggleMini(); }
+
     /// <summary>Leaving the player (by any Back): full screen and the mini window end, and the video stops.</summary>
     public void Leave()
     {
