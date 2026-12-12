@@ -35,10 +35,21 @@ jobs:
           dotnet publish Reprise.csproj -c Release -r win-${{ matrix.arch }} -p:Platform=${{ matrix.arch }}
           -p:Version=1.0.${{ github.run_number }} -o ../publish-${{ matrix.arch }}
 
+      - name: mpv
+        shell: pwsh
+        # The installer bundles mpv (the player), so nothing has to be installed first. A public community build of mpv for Windows.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $arch = if ('${{ matrix.arch }}' -eq 'arm64') { 'aarch64' } else { 'x86_64' }
+          gh release download --repo shinchiro/mpv-winbuild-cmake --pattern "mpv-$arch-[0-9]*.7z" --dir mpv-download
+          7z x (Get-ChildItem mpv-download/*.7z).FullName -ompv-bundle -y | Out-Null
+          Get-ChildItem mpv-bundle | Select-Object -First 5
+
       - name: Installer
         shell: pwsh
         # Inno Setup ships on the windows-latest runner.
-        run: iscc /DAppVersion=1.0.${{ github.run_number }} /DArch=${{ matrix.arch }} windows/installer.iss
+        run: iscc /DAppVersion=1.0.${{ github.run_number }} /DArch=${{ matrix.arch }} "/DMpvDir=${{ github.workspace }}\mpv-bundle" windows/installer.iss
 
       - uses: actions/upload-artifact@v4
         with:
