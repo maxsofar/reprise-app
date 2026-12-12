@@ -22,11 +22,17 @@ val appDir: File = run {
 class Settings(private val file: File = File(appDir, "settings.json")) {
     private val json = runCatching { JSONObject(file.readText()) }.getOrElse { JSONObject() }
 
-    operator fun get(key: String): String = json.optString(key, "")
+    // Compose watches this copy, so screens that read a setting redraw when it changes.
+    private val observed = androidx.compose.runtime.mutableStateMapOf<String, String>().also { map ->
+        json.keys().forEach { map[it] = json.optString(it, "") }
+    }
+
+    operator fun get(key: String): String = observed[key] ?: ""
 
     @Synchronized
     operator fun set(key: String, value: String) {
         json.put(key, value)
+        observed[key] = value
         file.writeText(json.toString(2))
     }
 

@@ -339,7 +339,7 @@ private fun PlayerSettings(model: Model) {
         OutlinedButton(onClick = {
             val dialog = FileDialog(null as Frame?, "Choose mpv", FileDialog.LOAD)
             dialog.isVisible = true
-            dialog.file?.let { mpv = dialog.directory + it; model.settings["mpv"] = mpv }
+            dialog.file?.let { mpv = dialog.directory + it; model.settings["mpv"] = mpv; model.message = null }
         }) { Text("Choose mpv…") }
         TextButton(onClick = { runCatching { Desktop.getDesktop().browse(URI("https://mpv.io/installation/")) } }) { Text("How to install") }
     }
