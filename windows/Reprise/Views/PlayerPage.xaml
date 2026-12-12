@@ -36,17 +36,6 @@
                 </Button>
             </StackPanel>
         </Grid>
-        <Grid x:Name="MiniBar" Visibility="Collapsed" Height="26" Background="#E60C0D10" Padding="10,0,2,0">
-            <TextBlock x:Name="MiniTitle" VerticalAlignment="Center" FontSize="11" Opacity="0.55" TextTrimming="CharacterEllipsis" Margin="0,0,80,0" />
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button Style="{StaticResource SubtleButtonStyle}" Width="34" Height="26" Padding="0" Click="Mini_Click" ToolTipService.ToolTip="Back to the full window">
-                    <FontIcon Glyph="&#xE73F;" FontSize="12" />
-                </Button>
-                <Button Style="{StaticResource SubtleButtonStyle}" Width="34" Height="26" Padding="0" Click="Back_Click" ToolTipService.ToolTip="Close the video">
-                    <FontIcon Glyph="&#xE711;" FontSize="12" />
-                </Button>
-            </StackPanel>
-        </Grid>
         <Border x:Name="Surface" Grid.Row="1" Background="Black" SizeChanged="Surface_SizeChanged" />
         <Grid x:Name="Controls" Grid.Row="2" Padding="16,8" ColumnSpacing="12" Background="#0C0D10">
             <Grid.ColumnDefinitions>
@@ -56,13 +45,23 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
+            <StackPanel Orientation="Horizontal" Spacing="2">
+            <Button Style="{StaticResource SubtleButtonStyle}" Width="44" Height="36" Padding="0" Click="Back10_Click" ToolTipService.ToolTip="Back 10 seconds (Left)">
+                <StackPanel Orientation="Horizontal" Spacing="2"><FontIcon Glyph="&#xE7A7;" FontSize="14" /><TextBlock Text="10" FontSize="11" VerticalAlignment="Center" /></StackPanel>
+            </Button>
             <Button x:Name="PlayPause" Style="{StaticResource SubtleButtonStyle}" Width="44" Height="36" Padding="0" Click="PlayPause_Click" ToolTipService.ToolTip="Play / pause (Space)">
                 <FontIcon x:Name="PlayIcon" Glyph="&#xE769;" FontSize="18" />
             </Button>
+            <Button Style="{StaticResource SubtleButtonStyle}" Width="44" Height="36" Padding="0" Click="Fwd10_Click" ToolTipService.ToolTip="Forward 10 seconds (Right)">
+                <StackPanel Orientation="Horizontal" Spacing="2"><TextBlock Text="10" FontSize="11" VerticalAlignment="Center" /><FontIcon Glyph="&#xE7A6;" FontSize="14" /></StackPanel>
+            </Button>
+            </StackPanel>
             <TextBlock x:Name="Elapsed" Grid.Column="1" VerticalAlignment="Center" FontSize="13" Opacity="0.8" Text="0:00" MinWidth="48" TextAlignment="Right" />
             <Slider x:Name="Seek" Grid.Column="2" Minimum="0" Maximum="1" StepFrequency="1" IsThumbToolTipEnabled="False" VerticalAlignment="Center" />
             <TextBlock x:Name="Total" Grid.Column="3" VerticalAlignment="Center" FontSize="13" Opacity="0.8" Text="0:00" MinWidth="48" />
             <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="6">
+                <Button x:Name="MiniRestore" Visibility="Collapsed" Style="{StaticResource SubtleButtonStyle}" Width="36" Height="36" Padding="0" Click="Mini_Click" ToolTipService.ToolTip="Back to the full window"><FontIcon Glyph="&#xE73F;" FontSize="14" /></Button>
+                <Button x:Name="MiniClose" Visibility="Collapsed" Style="{StaticResource SubtleButtonStyle}" Width="36" Height="36" Padding="0" Click="Back_Click" ToolTipService.ToolTip="Close the video"><FontIcon Glyph="&#xE711;" FontSize="14" /></Button>
                 <Button x:Name="MuteButton" Style="{StaticResource SubtleButtonStyle}" Width="36" Height="36" Padding="0" Click="Mute_Click">
                     <FontIcon x:Name="VolumeIcon" Glyph="&#xE767;" FontSize="16" />
                 </Button>

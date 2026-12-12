@@ -26,7 +26,7 @@ public sealed partial class PlayerPage : Page
         Unloaded += (_, _) => { surface?.Dispose(); surface = null; ipc?.Dispose(); };
     }
 
-    public void SetTitle(string title) { TitleText.Text = title; MiniTitle.Text = title; }
+    public void SetTitle(string title) => TitleText.Text = title;
 
     public void Attach(MpvIpc connection)
     {
@@ -36,6 +36,8 @@ public sealed partial class PlayerPage : Page
         {
             if (name == "reprise-fullscreen") { if (Mini) ToggleMini(); else ToggleFullscreen(); }
             else if (name == "reprise-escape") { if (Fullscreen) ToggleFullscreen(); else if (Mini) ToggleMini(); }
+            else if (name == "reprise-down" && Mini) DragWindow();
+            else if (name == "reprise-up" && !Mini) _ = TogglePause();
         });
     }
 
@@ -66,8 +68,8 @@ public sealed partial class PlayerPage : Page
     {
         Mini = !Mini;
         Bar.Visibility = Mini ? Visibility.Collapsed : Visibility.Visible;
-        MiniBar.Visibility = Mini ? Visibility.Visible : Visibility.Collapsed;
-        App.Main.SetMini(Mini, MiniBar);
+        MiniRestore.Visibility = MiniClose.Visibility = Mini ? Visibility.Visible : Visibility.Collapsed;
+        App.Main.SetMini(Mini);
         _ = SyncOsc();
         DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, Place);
     }
@@ -172,6 +174,21 @@ public sealed partial class PlayerPage : Page
         finally { settingControls = false; }
     }
 
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr SendMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
+
+    /// <summary>In the mini window the video itself is the handle: press and drag moves the window, a plain click pauses.</summary>
+    private void DragWindow()
+    {
+        GetCursorPos(out var before);
+        SendMessageW(App.Main.Handle, 0x00A1 /* WM_NCLBUTTONDOWN */, (IntPtr)2 /* HTCAPTION */, IntPtr.Zero);
+        GetCursorPos(out var after);
+        if (before == after) _ = TogglePause();
+    }
+
+    private async Task TogglePause() { if (ipc != null) { await ipc.Command("cycle", "pause"); await Poll(); } }
+    private async void Back10_Click(object sender, RoutedEventArgs e) { if (ipc != null) { await ipc.Command("seek", -10); await Poll(); } }
+    private async void Fwd10_Click(object sender, RoutedEventArgs e) { if (ipc != null) { await ipc.Command("seek", 10); await Poll(); } }
     private async void PlayPause_Click(object sender, RoutedEventArgs e) { if (ipc != null) { await ipc.Command("cycle", "pause"); await Poll(); } }
     private async void Mute_Click(object sender, RoutedEventArgs e) { if (ipc != null) { await ipc.Command("cycle", "mute"); await Poll(); } }
     private async void Volume_Changed(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)

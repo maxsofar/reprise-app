@@ -27,6 +27,33 @@ public static class ServerDiscovery
         try { await Task.WhenAll(tasks); } catch (OperationCanceledException) { }
     }
 
+    public const int SyncPort = 8095;
+
+    /// <summary>Finds the sync service the same way: its /v1/health answers {"ok": true, "seq": N}.</summary>
+    public static async Task ScanSync(Action<string> found, CancellationToken ct = default)
+    {
+        using var gate = new SemaphoreSlim(64);
+        using var http = new HttpClient(new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromMilliseconds(1200) }) { Timeout = TimeSpan.FromMilliseconds(1800) };
+        var tasks = CandidateHosts().Select(async host =>
+        {
+            await gate.WaitAsync(ct);
+            try
+            {
+                var body = await http.GetStringAsync($"http://{host}:{SyncPort}/v1/health", ct);
+                if (IsSyncHealth(body)) found($"{host}:{SyncPort}");
+            }
+            catch { }
+            finally { gate.Release(); }
+        }).ToList();
+        try { await Task.WhenAll(tasks); } catch (OperationCanceledException) { }
+    }
+
+    public static bool IsSyncHealth(string body)
+    {
+        try { return System.Text.Json.Nodes.JsonNode.Parse(body) is System.Text.Json.Nodes.JsonObject o && o["ok"]?.GetValue<bool>() == true && o["seq"] is not null; }
+        catch { return false; }
+    }
+
     /// <summary>TorrServer's /echo answers with its bare version ("MatriX.152"); HTML or JSON is something else.</summary>
     public static string? ParseEcho(string body)
     {

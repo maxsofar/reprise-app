@@ -100,8 +100,8 @@ public sealed partial class MainWindow : Window
 
     private Windows.Graphics.SizeInt32 sizeBeforeMini;
 
-    /// <summary>A small borderless window that stays on top of the others, with the video in it (Windows' picture-in-picture). <paramref name="dragBar"/> moves it.</summary>
-    public void SetMini(bool on, UIElement? dragBar = null)
+    /// <summary>A small borderless window that stays on top of the others, with the video in it (Windows' picture-in-picture)..</summary>
+    public void SetMini(bool on)
     {
         if (on) sizeBeforeMini = AppWindow.Size;
         if (on)
@@ -111,7 +111,6 @@ public sealed partial class MainWindow : Window
             p.SetBorderAndTitleBar(false, false); // no frame and no title bar, like Edge's picture-in-picture
             AppWindow.SetPresenter(p);
             AppWindow.Resize(new SizeInt32(560, 330));
-            if (dragBar != null) SetTitleBar(dragBar);
         }
         else
         {

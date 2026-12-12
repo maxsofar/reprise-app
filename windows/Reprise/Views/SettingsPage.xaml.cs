@@ -75,6 +75,8 @@ public sealed partial class SettingsPage : Page
         ServerFields.Visibility = Kind == "server" ? Visibility.Visible : Visibility.Collapsed;
         FolderFields.Visibility = Kind == "folder" ? Visibility.Visible : Visibility.Collapsed;
         DriveFields.Visibility = Kind == "drive" ? Visibility.Visible : Visibility.Collapsed;
+        // Like the Mac app: with no address yet, look for the sync service on the network by itself.
+        if (Kind == "server" && !syncScanned && SyncAddress.Text.Trim().Length == 0) { syncScanned = true; _ = ScanSyncServers(true); }
         ShowDrive();
         SyncError.Visibility = Visibility.Collapsed;
     }
@@ -123,6 +125,30 @@ public sealed partial class SettingsPage : Page
 
     private void AudioList_Changed(object sender, SelectionChangedEventArgs e) { if (ready && AudioList.SelectedItem is Choice c) App.Model.Settings["audioLanguage"] = c.Code; }
     private void SubsList_Changed(object sender, SelectionChangedEventArgs e) { if (ready && SubsList.SelectedItem is Choice c) App.Model.Settings["subtitleLanguage"] = c.Code; }
+
+    private bool syncScanned;
+
+    private async Task ScanSyncServers(bool quiet)
+    {
+        SyncScan.IsEnabled = false; SyncBusy.IsActive = true; SyncFound.Children.Clear();
+        var any = false;
+        try
+        {
+            await Task.Run(() => ServerDiscovery.ScanSync(a => DispatcherQueue.TryEnqueue(() =>
+            {
+                any = true;
+                var link = new HyperlinkButton { Content = a, Padding = new Thickness(0, 2, 0, 2) };
+                link.Click += (_, _) => { SyncAddress.Text = a; };
+                SyncFound.Children.Add(link);
+                // A single hit on an empty field is just filled in.
+                if (SyncAddress.Text.Trim().Length == 0 && SyncFound.Children.Count == 1) SyncAddress.Text = a;
+            })));
+            if (!any && !quiet) { SyncError.Text = "No sync server found on this network. Type its address instead."; SyncError.Visibility = Visibility.Visible; }
+        }
+        finally { SyncBusy.IsActive = false; SyncScan.IsEnabled = true; }
+    }
+
+    private async void SyncScan_Click(object sender, RoutedEventArgs e) { SyncError.Visibility = Visibility.Collapsed; await ScanSyncServers(false); }
     private void External_Click(object sender, RoutedEventArgs e) => App.Model.Settings["externalPlayer"] = External.IsChecked == true ? "1" : "";
 
     private CancellationTokenSource? driveWait;

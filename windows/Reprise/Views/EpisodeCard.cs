@@ -49,16 +49,31 @@ public sealed class EpisodeCard : UserControl
         frame.Children.Add(new Image { Stretch = Stretch.UniformToFill, Source = Pic.Of(tmdb?.StillUrl ?? torrent.Info.CardBackdropUrl ?? torrent.Info.PosterUrl, 640) });
         if (kind == WatchKind.InProgress && record != null)
         {
-            var track = new Grid { Height = 4, Margin = new Thickness(10, 0, 10, 10), VerticalAlignment = VerticalAlignment.Bottom };
-            track.Children.Add(new Border { CornerRadius = new CornerRadius(2), Background = Ui.Brush(0x40, 255, 255, 255) });
-            var fill = new Border { CornerRadius = new CornerRadius(2), Background = Ui.Brush(255, 255, 255, 255), HorizontalAlignment = HorizontalAlignment.Left, Width = 4 };
-            track.SizeChanged += (_, _) => fill.Width = Math.Max(4, track.ActualWidth * record.Fraction);
+            // A dark fade under a clear accent bar, so how far you are reads on any picture.
+            frame.Children.Add(new Border { Height = 44, VerticalAlignment = VerticalAlignment.Bottom, IsHitTestVisible = false,
+                Background = new LinearGradientBrush(new GradientStopCollection
+                {
+                    new GradientStop { Color = ColorHelper.FromArgb(0x00, 0, 0, 0), Offset = 0 },
+                    new GradientStop { Color = ColorHelper.FromArgb(0xB0, 0, 0, 0), Offset = 1 },
+                }, 90) });
+            var track = new Grid { Height = 5, Margin = new Thickness(10, 0, 10, 10), VerticalAlignment = VerticalAlignment.Bottom };
+            track.Children.Add(new Border { CornerRadius = new CornerRadius(3), Background = Ui.Brush(0x55, 255, 255, 255) });
+            var fill = new Border { CornerRadius = new CornerRadius(3), Background = Ui.Brush(255, 0x9E, 0x8F, 0xEB), HorizontalAlignment = HorizontalAlignment.Left, Width = 5 };
+            track.SizeChanged += (_, _) => fill.Width = Math.Max(5, track.ActualWidth * record.Fraction);
             track.Children.Add(fill);
             frame.Children.Add(track);
         }
         if (kind == WatchKind.Watched)
-            frame.Children.Add(new FontIcon { Glyph = "\uE73E", FontSize = 14, Foreground = Ui.Brush(255, 255, 255, 255), Margin = new Thickness(0, 10, 10, 0),
-                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top });
+        {
+            // Seen: the picture is dimmed and a check sits in the corner.
+            frame.Children.Add(new Border { Background = Ui.Brush(0x80, 0, 0, 0), IsHitTestVisible = false });
+            frame.Children.Add(new Border
+            {
+                Width = 28, Height = 28, CornerRadius = new CornerRadius(14), Background = Ui.Brush(255, 0x9E, 0x8F, 0xEB), Margin = new Thickness(0, 10, 10, 0),
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+                Child = new FontIcon { Glyph = "\uE73E", FontSize = 14, Foreground = Ui.Brush(255, 0, 0, 0) },
+            });
+        }
 
         var caption = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 4, 0, 0) };
         caption.Children.Add(Ui.Text(number is { } nn ? $"EPISODE {nn.Episode}" : "VIDEO", 11, FontWeights.SemiBold, 0.6, 1));
@@ -71,7 +86,9 @@ public sealed class EpisodeCard : UserControl
         stack.Children.Add(caption);
         stack.Children.Add(Ui.Text(tmdb?.Name ?? CleanName(file), 15, FontWeights.SemiBold, 1, 1));
         if (tmdb?.Overview is { } ov) stack.Children.Add(Ui.Text(ov, 12, null, 0.6, 3));
-        stack.Children.Add(Ui.Text(Detail(kind, record, tmdb, file), 12, null, 0.45, 1));
+        var detail = Ui.Text(Detail(kind, record, tmdb, file), 12, kind == WatchKind.InProgress ? Microsoft.UI.Text.FontWeights.SemiBold : null, kind == WatchKind.Unwatched ? 0.45 : 1, 1);
+        if (kind != WatchKind.Unwatched) detail.Foreground = Ui.Brush(255, 0xB8, 0xAD, 0xF5);
+        stack.Children.Add(detail);
         Content = stack;
 
         Hover.Attach(this, 1.025f);
@@ -88,6 +105,7 @@ public sealed class EpisodeCard : UserControl
 
     private static string Detail(WatchKind kind, PlaybackProgress? record, TmdbEpisode? tmdb, TorrentFile file)
     {
+        if (kind == WatchKind.Watched) return "Watched";
         if (kind == WatchKind.InProgress && record != null) return Release.TimeLeft(record.Duration - record.Position);
         var parts = new List<string>();
         if (tmdb?.Runtime is { } r) parts.Add(TitleFacts.Duration(r));

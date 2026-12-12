@@ -27,6 +27,12 @@ end
 mp.add_periodic_timer(2, write)
 mp.register_event("playback-restart", write)
 mp.add_hook("on_unload", 50, write)
+
+-- The app decides what a click does (pause, or drag the mini window): tell it about presses and releases.
+mp.add_forced_key_binding("MBTN_LEFT", "reprise-click", function(e)
+    if e.event == "down" then mp.commandv("script-message", "reprise-down")
+    elseif e.event == "up" then mp.commandv("script-message", "reprise-up") end
+end, {complex = true})
 """;
 
     private const string InputConf = "f script-message reprise-fullscreen\nMBTN_LEFT_DBL script-message reprise-fullscreen\nESC script-message reprise-escape\n";
@@ -72,6 +78,7 @@ mp.add_hook("on_unload", 50, write)
         args.Add("--force-window=immediate");
         // 4K HEVC and HDR need the graphics card: hardware decoding, and the renderer that tone-maps HDR for an ordinary screen.
         args.Add("--hwdec=auto-safe");
+        args.Add("--cursor-autohide=2000");
         args.Add("--vo=gpu-next");
         args.Add("--gpu-api=d3d11");
         if (wid is { } w)

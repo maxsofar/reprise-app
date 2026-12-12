@@ -55,6 +55,11 @@
                     </RadioButtons>
                     <StackPanel x:Name="ServerFields" Spacing="12" Visibility="Collapsed">
                         <TextBox x:Name="SyncAddress" Header="Sync server address" PlaceholderText="192.168.1.10:8095" />
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <Button x:Name="SyncScan" Click="SyncScan_Click">Find on my network</Button>
+                            <ProgressRing x:Name="SyncBusy" Width="18" Height="18" IsActive="False" />
+                        </StackPanel>
+                        <StackPanel x:Name="SyncFound" Spacing="2" />
                         <PasswordBox x:Name="SyncToken" Header="Token" />
                         <Button Style="{StaticResource AccentButtonStyle}" Click="SaveServer_Click">Save</Button>
                     </StackPanel>
