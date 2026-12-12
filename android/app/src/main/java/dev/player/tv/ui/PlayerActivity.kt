@@ -239,6 +239,7 @@ class PlayerActivity : ComponentActivity() {
     private var popup by mutableStateOf<Popup?>(null)
     private val episodesOpen get() = popup == Popup.Episodes
     private var streamUrl: String? = null
+    private var renderers: PlayerRenderersFactory? = null
 
     private var pendingResume: PlaybackProgress? = null
     /** The episode after this one, saved with the progress. Looked up once playing if the request didn't know it. */
@@ -402,7 +403,10 @@ class PlayerActivity : ComponentActivity() {
             .setTargetBufferBytes(minOf(192L * 1024 * 1024, Runtime.getRuntime().maxMemory() / 3).toInt())
             .setPrioritizeTimeOverSizeThresholds(false)
             .build()
-        val renderers = PlayerRenderersFactory(this).setEnableDecoderFallback(true)
+        NightMode.load(this)
+        val renderers = PlayerRenderersFactory(this)
+        renderers.setEnableDecoderFallback(true)
+        this.renderers = renderers
 
         val p = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource, BaseLayerExtractorsFactory()))
@@ -659,6 +663,19 @@ class PlayerActivity : ComponentActivity() {
         val src = request.source as? MediaSource.TorrentItem
         val path = src?.let { model.torrent(it.hash) }?.let { model.files(it) }?.firstOrNull { it.id == src.fileIndex }?.path
         return dev.player.tv.data.Release.episodeNumber(path ?: request.fileName)
+    }
+
+    /** The Audio menu's first row (a remux can list dozens of tracks under it). */
+    private fun nightModeChoice() = TrackChoice("Night mode", "Clearer speech, softer loud scenes", NightMode.on) {
+        val turnOn = !NightMode.on
+        val passing = renderers?.nightSink?.passingThrough == true
+        NightMode.set(this, turnOn)
+        // Undecoded sound has to be set up again to be decoded (or passed on again).
+        val p = player
+        if (p != null && (turnOn == passing)) {
+            p.stop()
+            p.prepare()
+        }
     }
 
     private val speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
@@ -1263,7 +1280,7 @@ class PlayerActivity : ComponentActivity() {
                     )
                 }
                 Popup.Subtitles -> if (touchMode) TouchChoiceSheet("Subtitles", null, trackChoices(C.TRACK_TYPE_TEXT)) { closeChoice() } else ChoicePopup("Subtitles", null, trackChoices(C.TRACK_TYPE_TEXT)) { closeChoice() }
-                Popup.Audio -> if (touchMode) TouchChoiceSheet("Audio", player?.audioFormat?.let(::audioName), trackChoices(C.TRACK_TYPE_AUDIO)) { closeChoice() } else ChoicePopup("Audio", player?.audioFormat?.let(::audioName), trackChoices(C.TRACK_TYPE_AUDIO)) { closeChoice() }
+                Popup.Audio -> if (touchMode) TouchChoiceSheet("Audio", player?.audioFormat?.let(::audioName), listOf(nightModeChoice()) + trackChoices(C.TRACK_TYPE_AUDIO)) { closeChoice() } else ChoicePopup("Audio", player?.audioFormat?.let(::audioName), listOf(nightModeChoice()) + trackChoices(C.TRACK_TYPE_AUDIO)) { closeChoice() }
                 Popup.Speed -> if (touchMode) TouchChoiceSheet("Speed", null, speedChoices()) { closeChoice() } else ChoicePopup("Speed", null, speedChoices()) { closeChoice() }
                 Popup.Episodes, null -> {}
             }

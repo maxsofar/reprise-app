@@ -9,6 +9,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
@@ -20,6 +21,19 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
  */
 @OptIn(UnstableApi::class)
 class PlayerRenderersFactory(context: Context) : DefaultRenderersFactory(context) {
+    /** Set once the player is built. */
+    var nightSink: NightModeSink? = null
+        private set
+
+    override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
+        NightModeSink(
+            DefaultAudioSink.Builder(context)
+                .setEnableFloatOutput(enableFloatOutput)
+                .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                .setAudioProcessors(arrayOf(NightModeProcessor()))
+                .build()
+        ).also { nightSink = it }
+
     override fun buildAudioRenderers(
         context: Context,
         extensionRendererMode: Int,
