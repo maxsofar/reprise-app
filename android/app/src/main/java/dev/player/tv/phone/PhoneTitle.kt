@@ -65,6 +65,8 @@ import androidx.compose.material3.Text
 import dev.player.tv.AppModel
 import dev.player.tv.PlayRequest
 import dev.player.tv.data.CastMember
+import dev.player.tv.data.CatalogEntry
+import dev.player.tv.label
 import dev.player.tv.data.MediaSource
 import dev.player.tv.data.Release
 import dev.player.tv.data.Torrent
@@ -146,11 +148,19 @@ fun PhoneTitle(model: AppModel, hash: String, onBack: () -> Unit, onPlay: (PlayR
     val loading = releases.any { it.hash in model.loadingDetails }
     val hasList = videos.size > 1 || isShow
 
+    // Where it plays from: TorrServer or the online catalog. Online-only titles have no choice.
+    val source = if (!CatalogEntry.isCatalogHash(torrent.hash) && info.tmdbId != null && model.catalogClient != null) {
+        val online = model.onlineFor(torrent)
+        if (online != null && model.usesOnline(torrent)) "Online · ${online.label} ▾" else "Torrent ▾"
+    } else null
+    var choosingSource by remember(torrent.hash) { mutableStateOf(false) }
+    if (choosingSource) PhoneSourceSheet(model, torrent) { choosingSource = false }
+
     var sheet by remember { mutableStateOf<TmdbTitle?>(null) }
     sheet?.let { t -> PhoneRelatedSheet(model, t, onDismiss = { sheet = null }, onAdded = { hash -> sheet = null; onOpen(hash) }) }
 
     LazyColumn(Modifier.fillMaxSize().navigationBarsPadding()) {
-        item { Hero(model, torrent, extras, action?.let { it.label }, wide, gutter, onBack, onPlay = { action?.let { a -> onPlay(a.request) } }, loading = loading, hasAction = action != null) }
+        item { Hero(model, torrent, extras, action?.let { it.label }, wide, gutter, onBack, onPlay = { action?.let { a -> onPlay(a.request) } }, loading = loading, hasAction = action != null, source = source, onSource = { choosingSource = true }) }
 
         if (hasList) {
             item {
@@ -202,6 +212,8 @@ private fun Hero(
     onPlay: () -> Unit,
     loading: Boolean,
     hasAction: Boolean,
+    source: String?,
+    onSource: () -> Unit,
 ) {
     val info = torrent.info
     var more by remember(info.title) { mutableStateOf(false) }
@@ -245,6 +257,13 @@ private fun Hero(
                 }
             } else {
                 Text(if (loading) "Getting the file list from peers…" else "No video files found.", color = Color.White.copy(alpha = 0.6f), fontSize = 15.sp)
+            }
+            source?.let {
+                Box(
+                    Modifier.padding(top = 10.dp).then(if (wide) Modifier.widthIn(max = 360.dp) else Modifier).fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.14f)).clickable(onClick = onSource).padding(vertical = 12.dp, horizontal = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text(it, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
             info.overview?.takeIf { it.isNotBlank() }?.let {
                 Column(Modifier.then(if (wide) Modifier.widthIn(max = 720.dp) else Modifier).padding(top = 16.dp).clickable { more = !more }) {

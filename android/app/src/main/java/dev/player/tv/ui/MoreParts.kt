@@ -307,11 +307,18 @@ internal fun TmdbPosterTile(item: TmdbTitle, onClick: () -> Unit) {
  * Filmix…) in one of its voices. A popup menu over the page; the providers are asked when it
  * opens, all at once, and each shows its voices as they come.
  */
+internal class SourceRow(val label: String, val detail: String?, val current: Boolean, val choose: () -> Unit)
+
+/** One provider's voices; [looking] while it hasn't answered yet. */
+internal class SourceGroup(val name: String, val rows: List<SourceRow>, val looking: Boolean)
+
+internal class SourceChoices(val torrent: SourceRow, val groups: List<SourceGroup>, val note: String?)
+
+/** What "Play From" offers for a title, and what choosing does: the TV's menu and the touch one show the same. */
 @Composable
-internal fun SourceMenu(model: AppModel, torrent: Torrent, onDismiss: () -> Unit) {
+internal fun rememberSourceChoices(model: AppModel, torrent: Torrent, onDone: () -> Unit): SourceChoices {
     val title = remember(torrent.hash) { model.tmdbTitle(torrent) }
     val scope = rememberCoroutineScope()
-    val currentFocus = remember { FocusRequester() }
     val online = model.onlineFor(torrent)
     val usesOnline = model.usesOnline(torrent)
     // Saved before there were providers: from Rezka, the server's own.
@@ -322,8 +329,6 @@ internal fun SourceMenu(model: AppModel, torrent: Torrent, onDismiss: () -> Unit
     var problem by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
-        withFrameNanos { }
-        runCatching { currentFocus.requestFocus() }
         try {
             if (title == null) throw IllegalStateException("This title has no TMDB record to look it up by.")
             val list = model.catalogSources(title).ifEmpty { listOfNotNull(savedSource) }
@@ -346,14 +351,14 @@ internal fun SourceMenu(model: AppModel, torrent: Torrent, onDismiss: () -> Unit
         (v.name == online.voice || isOnlyVoice(v.name) && isOnlyVoice(online.voice))
     fun choose(src: CatalogSource, v: CatalogOption) {
         if (saving != null) return
-        if (isSaved(src, v)) { model.setUsesOnline(torrent, true); onDismiss(); return }
+        if (isSaved(src, v)) { model.setUsesOnline(torrent, true); onDone(); return }
         if (title == null) return
         saving = src.id + "/" + v.name
         scope.launch {
             try {
                 model.addToLibrary(title, v, found[src.id]?.isSeries ?: torrent.info.isSeries, src)
                 model.setUsesOnline(torrent, true)
-                onDismiss()
+                onDone()
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 problem = e.message ?: "Couldn't save it."
@@ -367,6 +372,48 @@ internal fun SourceMenu(model: AppModel, torrent: Torrent, onDismiss: () -> Unit
         savedSource?.let(::add)
         sources.orEmpty().filter { it.id != savedSource?.id }.forEach(::add)
     }
+    val groups = shown.mapNotNull { src ->
+        val voices = buildList {
+            if (online != null && savedSource?.id == src.id) add(CatalogOption(online.ref, online.voice, true))
+            found[src.id]?.voices.orEmpty().filter { !isSaved(src, it) }.forEach(::add)
+        }
+        val done = asked[src.id] == true
+        // A provider that hasn't got it goes once it has answered.
+        if (voices.isEmpty() && done) return@mapNotNull null
+        SourceGroup(src.name, voices.map { v ->
+            SourceRow(
+                if (isOnlyVoice(v.name)) "Only Voice" else v.name,
+                when { saving == src.id + "/" + v.name -> "Saving…"; isSaved(src, v) -> "Saved"; else -> null },
+                current = usesOnline && isSaved(src, v),
+            ) { choose(src, v) }
+        }, looking = !done)
+    }
+    val note = when {
+        problem != null -> problem
+        sources == null -> "Looking in the catalog…"
+        sources!!.all { asked[it.id] == true } && shown.none { found[it.id]?.voices?.isNotEmpty() == true } && online == null ->
+            "None of the catalog's providers has this one."
+        else -> null
+    }
+    val plain = SourceRow("Torrent", "TorrServer", current = !usesOnline || online == null) {
+        model.setUsesOnline(torrent, false); onDone()
+    }
+    return SourceChoices(plain, groups, note)
+}
+
+@Composable
+internal fun SourceMenu(model: AppModel, torrent: Torrent, onDismiss: () -> Unit) {
+    val choices = rememberSourceChoices(model, torrent, onDismiss)
+    val currentFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        runCatching { currentFocus.requestFocus() }
+    }
+    @Composable
+    fun Choice(row: SourceRow) = MenuRow(
+        row.label, row.detail, checked = row.current,
+        modifier = if (row.current) Modifier.focusRequester(currentFocus) else Modifier, onClick = row.choose,
+    )
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(
@@ -376,38 +423,13 @@ internal fun SourceMenu(model: AppModel, torrent: Torrent, onDismiss: () -> Unit
             ) {
                 Text("Play From", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White,
                     modifier = Modifier.padding(start = 18.dp, bottom = 8.dp))
-                val torrentCurrent = !usesOnline || online == null
-                MenuRow("Torrent", "TorrServer", checked = torrentCurrent,
-                    modifier = if (torrentCurrent) Modifier.focusRequester(currentFocus) else Modifier) {
-                    model.setUsesOnline(torrent, false); onDismiss()
+                Choice(choices.torrent)
+                choices.groups.forEach { group ->
+                    MenuHeading(group.name)
+                    group.rows.forEach { Choice(it) }
+                    if (group.looking) MenuNote("Looking…")
                 }
-                shown.forEach { src ->
-                    val match = found[src.id]
-                    val voices = buildList {
-                        if (online != null && savedSource?.id == src.id) add(CatalogOption(online.ref, online.voice, true))
-                        match?.voices.orEmpty().filter { !isSaved(src, it) }.forEach(::add)
-                    }
-                    val done = asked[src.id] == true
-                    // A provider that hasn't got it goes once it has answered.
-                    if (voices.isEmpty() && done) return@forEach
-                    MenuHeading(src.name)
-                    voices.forEach { v ->
-                        val current = usesOnline && isSaved(src, v)
-                        MenuRow(
-                            if (isOnlyVoice(v.name)) "Only Voice" else v.name,
-                            when { saving == src.id + "/" + v.name -> "Saving…"; isSaved(src, v) -> "Saved"; else -> null },
-                            checked = current,
-                            modifier = if (current) Modifier.focusRequester(currentFocus) else Modifier,
-                        ) { choose(src, v) }
-                    }
-                    if (!done) MenuNote("Looking…")
-                }
-                when {
-                    problem != null -> MenuNote(problem!!)
-                    sources == null -> MenuNote("Looking in the catalog…")
-                    sources!!.all { asked[it.id] == true } && shown.none { found[it.id]?.voices?.isNotEmpty() == true } && online == null ->
-                        MenuNote("None of the catalog's providers has this one.")
-                }
+                choices.note?.let { MenuNote(it) }
             }
         }
     }
