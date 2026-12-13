@@ -4,8 +4,10 @@ import androidx.media3.common.C
 import androidx.media3.common.ColorInfo
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.ParserException
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.avi.AviExtractor
 import androidx.media3.extractor.Extractor
 import androidx.media3.extractor.ExtractorInput
 import androidx.media3.extractor.ExtractorOutput
@@ -29,14 +31,19 @@ class BaseLayerExtractorsFactory(private val flags: Int = 0) : ExtractorsFactory
 private const val MAX_RESYNC_BYTES = 256L * 1024 * 1024
 
 @UnstableApi
-private class BaseLayerExtractor(private val inner: Extractor) : Extractor {
+internal class BaseLayerExtractor(private val inner: Extractor) : Extractor {
+    private val isAvi = inner.underlyingImplementation is AviExtractor
     override fun sniff(input: ExtractorInput) = inner.sniff(input)
     override fun init(output: ExtractorOutput) = inner.init(BaseLayerOutput(output))
     override fun read(input: ExtractorInput, seekPosition: PositionHolder): Int {
+        if (isAvi && skipRecordList(input)) return Extractor.RESULT_CONTINUE
         try {
             return inner.read(input, seekPosition)
         } catch (e: Exception) {
             if (e is InterruptedException || e is java.util.concurrent.CancellationException) throw e
+            // A network error (a slow torrent timing out) is no damage: the player asks again from the same place.
+            // Skipping ahead for one ran off the end of the file, and the server answered HTTP 416.
+            if (e is java.io.IOException && e !is ParserException) throw e
             // A damaged stretch (a release with a run of zero bytes in the middle of the film): the MKV reader
             // gives up on it, so go on from the next cluster, as ffmpeg does; a few seconds are lost, not the film.
             if (!resync(input)) throw e
@@ -73,6 +80,26 @@ private class BaseLayerExtractor(private val inner: Extractor) : Extractor {
     override fun seek(position: Long, timeUs: Long) = inner.seek(position, timeUs)
     override fun release() = inner.release()
     override fun getUnderlyingImplementation(): Extractor = inner.underlyingImplementation
+}
+
+/**
+ * Some AVIs bundle picture and sound into "rec " lists. Media3's reader steps only 8 of the 12 bytes of such a
+ * header, takes what follows for a length and jumps far past the end of the file (the server then answers HTTP
+ * 416). So the header is stepped over here; true if [input] was at one.
+ */
+@UnstableApi
+internal fun skipRecordList(input: ExtractorInput): Boolean {
+    // Chunks start on even positions.
+    val padding = (input.position and 1).toInt()
+    if (input.length != C.LENGTH_UNSET.toLong() && input.length - input.position < padding + 12) return false
+    val header = ByteArray(padding + 12)
+    input.resetPeekPosition()
+    val there = input.peekFully(header, 0, header.size, true)
+    input.resetPeekPosition()
+    fun at(offset: Int, word: String) = word.indices.all { header[padding + offset + it] == word[it].code.toByte() }
+    if (!there || !at(0, "LIST") || !at(8, "rec ")) return false
+    input.skipFully(header.size)
+    return true
 }
 
 @UnstableApi
