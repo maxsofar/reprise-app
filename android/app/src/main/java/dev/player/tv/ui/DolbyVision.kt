@@ -8,6 +8,7 @@ import androidx.media3.common.ParserException
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.avi.AviExtractor
+import androidx.media3.extractor.mkv.MatroskaExtractor
 import androidx.media3.extractor.Extractor
 import androidx.media3.extractor.ExtractorInput
 import androidx.media3.extractor.ExtractorOutput
@@ -25,7 +26,7 @@ import androidx.media3.extractor.TrackOutput
 @UnstableApi
 class BaseLayerExtractorsFactory(private val flags: Int = 0) : ExtractorsFactory {
     override fun createExtractors(): Array<Extractor> =
-        DefaultExtractorsFactory().setMatroskaExtractorFlags(flags).createExtractors().map { BaseLayerExtractor(it) as Extractor }.toTypedArray()
+        (listOf(OpenDmlAviExtractor()) + DefaultExtractorsFactory().setMatroskaExtractorFlags(flags).createExtractors()).map { BaseLayerExtractor(it) as Extractor }.toTypedArray()
 }
 
 private const val MAX_RESYNC_BYTES = 256L * 1024 * 1024
@@ -33,6 +34,7 @@ private const val MAX_RESYNC_BYTES = 256L * 1024 * 1024
 @UnstableApi
 internal class BaseLayerExtractor(private val inner: Extractor) : Extractor {
     private val isAvi = inner.underlyingImplementation is AviExtractor
+    private val isMkv = inner.underlyingImplementation is MatroskaExtractor
     override fun sniff(input: ExtractorInput) = inner.sniff(input)
     override fun init(output: ExtractorOutput) = inner.init(BaseLayerOutput(output))
     override fun read(input: ExtractorInput, seekPosition: PositionHolder): Int {
@@ -46,7 +48,7 @@ internal class BaseLayerExtractor(private val inner: Extractor) : Extractor {
             if (e is java.io.IOException && e !is ParserException) throw e
             // A damaged stretch (a release with a run of zero bytes in the middle of the film): the MKV reader
             // gives up on it, so go on from the next cluster, as ffmpeg does; a few seconds are lost, not the film.
-            if (!resync(input)) throw e
+            if (!isMkv || !resync(input)) throw e
             inner.seek(input.position, C.TIME_UNSET)
             return Extractor.RESULT_CONTINUE
         }
