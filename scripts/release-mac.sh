@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds, signs (Developer ID), notarizes and staples the Mac app, then attaches Reprise-<version>-mac.zip to the
-# GitHub release for the tag. Run on your Mac after the Android workflow has made the release:
+# GitHub release for the tag. Run on your Mac after the Release workflow has made the release:
 #
 #   scripts/release-mac.sh v0.3
 #
@@ -21,7 +21,7 @@ IDENTITY="${SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/nul
 xcrun notarytool history --keychain-profile "$PROFILE" >/dev/null 2>&1 \
     || { echo "No notarization profile \"$PROFILE\". Run: xcrun notarytool store-credentials $PROFILE" >&2; exit 1; }
 gh release view "$TAG" >/dev/null 2>&1 \
-    || { echo "No GitHub release for $TAG yet. Push the tag and let the Android workflow finish first." >&2; exit 1; }
+    || { echo "No GitHub release for $TAG yet. Push the tag and let the Release workflow finish first." >&2; exit 1; }
 
 echo "Signing as $IDENTITY"
 VERSION="$VERSION" HARDENED=1 SIGN_IDENTITY="$IDENTITY" "$ROOT/scripts/build-app.sh"

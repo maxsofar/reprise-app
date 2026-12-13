@@ -3,6 +3,12 @@
 name: Windows native app
 
 on:
+  # The release workflow builds the installers through this, with the tag as the version.
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
   workflow_dispatch:
   # Runs on the pull request itself, so it can be tried before it is merged (a manual run needs the file on main first).
   pull_request:
@@ -27,6 +33,15 @@ jobs:
         with:
           dotnet-version: "8.0.x"
 
+      # A release's version from its tag (v0.6 → 0.6.0); otherwise a rising 1.0.<run>.
+      - name: Version
+        shell: pwsh
+        run: |
+          $v = '${{ inputs.version }}'.TrimStart('v')
+          if (-not $v) { $v = '1.0.${{ github.run_number }}' }
+          elseif (($v -split '\.').Count -lt 3) { $v = "$v.0" }
+          "APP_VERSION=$v" >> $env:GITHUB_ENV
+
       - name: Publish
         working-directory: windows/Reprise
         # Optional repository secrets switch on Google Drive sync (never in git).
@@ -36,7 +51,7 @@ jobs:
         # A rising version, like the Compose app's installer. Self-contained: no .NET or Windows App SDK to install first.
         run: >
           dotnet publish Reprise.csproj -c Release -r win-${{ matrix.arch }} -p:Platform=${{ matrix.arch }}
-          -p:Version=1.0.${{ github.run_number }} -o ../publish-${{ matrix.arch }}
+          -p:Version=${{ env.APP_VERSION }} -o ../publish-${{ matrix.arch }}
 
       - name: mpv
         shell: pwsh
@@ -52,7 +67,7 @@ jobs:
       - name: Installer
         shell: pwsh
         # Inno Setup ships on the windows-latest runner.
-        run: iscc /DAppVersion=1.0.${{ github.run_number }} /DArch=${{ matrix.arch }} "/DMpvDir=${{ github.workspace }}\mpv-bundle" windows/installer.iss
+        run: iscc /DAppVersion=${{ env.APP_VERSION }} /DArch=${{ matrix.arch }} "/DMpvDir=${{ github.workspace }}\mpv-bundle" windows/installer.iss
 
       - uses: actions/upload-artifact@v4
         with:

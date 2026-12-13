@@ -140,14 +140,16 @@ It allows only a few read-only paths and caches answers for a day. Change the ad
 `scripts/build-app.sh` signs the Mac app with your Apple Development certificate (or `$SIGN_IDENTITY`), so the
 Keychain keeps trusting it between builds; with no certificate it signs ad hoc and the Keychain asks again each build.
 
-## Releasing the Android app
+## Releasing
 
-Releases are signed APKs on the GitHub Releases page, built by `.github/workflows/android-release.yml`
-when a version tag is pushed:
+One release holds every platform. Pushing a version tag runs `.github/workflows/release.yml`, which publishes the
+signed Android APK and the Windows installers together:
 
 ```bash
-git tag v0.2 && git push origin v0.2
+git tag v0.7 && git push origin v0.7
 ```
+
+Then add the Mac app from your Mac (below). The iPad app isn't distributed; build it from Xcode.
 
 The signing key is a keystore kept out of git (locally `~/.reprise/release.jks`, described by the untracked
 `android/keystore.properties`). Back it up: an app signed with a different key can't update an installed one.
@@ -158,7 +160,7 @@ To build one by hand: `./gradlew :app:assembleRelease -PversionName=0.2 -Pversio
 
 ## Releasing the Mac app
 
-The Mac app isn't built on GitHub (it needs FFmpeg, which is built locally, and your Developer ID). After the Android
+The Mac app isn't built on GitHub (it needs FFmpeg, which is built locally, and your Developer ID). After the Release
 workflow has made the release for a tag, run on your Mac:
 
 ```bash
