@@ -24,8 +24,8 @@ struct PlayerWindow: View {
                 PlayerContent(controller: controller)
             }
         }
-        .navigationTitle(current.fileName)
-        .navigationSubtitle(current.collectionTitle ?? "")
+        .navigationTitle(model.playerTitle(for: current).title)
+        .navigationSubtitle(model.playerTitle(for: current).subtitle ?? "")
         .onAppear {
             if controller == nil { controller = PlayerController(request: request, model: model) }
         }
@@ -87,7 +87,10 @@ private struct PlayerContent: View {
         .animation(.easeInOut, value: controller.nextPrompt == nil)
         .overlay(alignment: .topTrailing) {
             if controller.isPaused, controller.phase == .playing {
-                TrackMenuButton(controller: controller)
+                HStack(spacing: 8) {
+                    TrackMenuButton(controller: controller)
+                    FullScreenButton()
+                }
                     .padding(16)
                     .transition(.opacity)
             }
@@ -110,6 +113,21 @@ private struct PlayerContent: View {
                 }
             }
         }
+    }
+}
+
+/// The window's full screen rather than the player view's own, which would leave the buttons and cards
+/// drawn over the video behind.
+private struct FullScreenButton: View {
+    var body: some View {
+        Button { NSApp.keyWindow?.toggleFullScreen(nil) } label: {
+            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                .padding(.horizontal, 10).padding(.vertical, 7)
+                .background(.regularMaterial, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .help("Full Screen (or double-click the video)")
+        .environment(\.colorScheme, .dark)
     }
 }
 
@@ -168,7 +186,15 @@ struct AVPlayerViewRepresentable: NSViewRepresentable {
         let view = AVPlayerView()
         view.player = player
         view.controlsStyle = .floating
-        view.showsFullScreenToggleButton = true
+        // Full screen is the window's: see FullScreenButton.
+        view.showsFullScreenToggleButton = false
+        let doubleClick = NSClickGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.toggleFullScreen(_:)))
+        doubleClick.numberOfClicksRequired = 2
+        doubleClick.delaysPrimaryMouseButtonEvents = false
+        doubleClick.delegate = context.coordinator
+        view.addGestureRecognizer(doubleClick)
+        context.coordinator.controller = controller
+        context.coordinator.takeArrowKeys(of: view)
         view.allowsPictureInPicturePlayback = true
         // In the player view's own overlay, so picture subtitles stay with the video in full screen.
         if let overlay = view.contentOverlayView {
@@ -183,5 +209,49 @@ struct AVPlayerViewRepresentable: NSViewRepresentable {
 
     func updateNSView(_ view: AVPlayerView, context: Context) {
         if view.player !== player { view.player = player }
+        context.coordinator.controller = controller
+    }
+
+    static func dismantleNSView(_ view: AVPlayerView, coordinator: Coordinator) {
+        coordinator.releaseKeys()
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    @MainActor final class Coordinator: NSObject, NSGestureRecognizerDelegate {
+        weak var controller: PlayerController?
+        private var keys: Any?
+
+        /// Left and right skip ten seconds; the player view would step a single frame.
+        func takeArrowKeys(of view: NSView) {
+            keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self, weak view] event in
+                // 123 and 124 are the left and right arrows.
+                guard let self, let window = view?.window, event.window === window,
+                      event.keyCode == 123 || event.keyCode == 124,
+                      event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]) else { return event }
+                controller?.skip(by: event.keyCode == 123 ? -10 : 10)
+                return nil
+            }
+        }
+
+        func releaseKeys() {
+            if let keys { NSEvent.removeMonitor(keys) }
+            keys = nil
+        }
+
+        @objc func toggleFullScreen(_ recognizer: NSGestureRecognizer) {
+            recognizer.view?.window?.toggleFullScreen(nil)
+        }
+
+        /// Double-clicking the playback controls isn't double-clicking the video.
+        func gestureRecognizer(_ recognizer: NSGestureRecognizer, shouldAttemptToRecognizeWith event: NSEvent) -> Bool {
+            guard let player = recognizer.view, let parent = player.superview else { return true }
+            var view = player.hitTest(parent.convert(event.locationInWindow, from: nil))
+            while let current = view, current !== player {
+                if current is NSControl || current is NSVisualEffectView { return false }
+                view = current.superview
+            }
+            return true
+        }
     }
 }

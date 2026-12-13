@@ -441,6 +441,19 @@ public final class AppModel {
                     next: item.isNextEpisode ? nil : item.record.next)
     }
 
+    /// What the player is titled: the film's or show's name rather than the release's file name.
+    public func playerTitle(for request: PlayRequest) -> (title: String, subtitle: String?) {
+        let file = (request.fileName as NSString).deletingPathExtension
+        guard case let .torrent(hash, _) = request.source,
+              let name = request.collectionTitle, !name.isEmpty else { return (file, request.collectionTitle) }
+        let path = episodePath(source: request.source, fileName: request.fileName)
+        if let n = Torrent.episodeNumber(path) { return (name, "Season \(n.season), Episode \(n.episode)") }
+        // A pack of several films: the file says which one this is.
+        let torrent = details[hash] ?? torrents.first { $0.hash.lowercased() == hash.lowercased() }
+        let videos = torrent.map { files(for: $0).filter(\.isVideo).count } ?? 0
+        return videos > 1 ? (file, name) : (name, nil)
+    }
+
     public func loadDetails(for hash: String) async {
         if LibraryFolders.isHash(hash) { return }
         guard let client, !loadingDetails.contains(hash) else { return }

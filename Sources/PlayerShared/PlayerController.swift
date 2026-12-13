@@ -474,6 +474,16 @@ public final class PlayerController {
 
     public func dismissResumeNotice() { resumeNotice = nil }
 
+    /// Jumps back or ahead, as the arrow keys do.
+    public func skip(by seconds: Double) {
+        guard let item = player.currentItem else { return }
+        var target = max(0, player.currentTime().seconds + seconds)
+        let duration = item.duration.seconds
+        if duration.isFinite { target = min(target, duration) }
+        let slack = CMTime(seconds: 1, preferredTimescale: 600)
+        player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: slack, toleranceAfter: slack)
+    }
+
     /// Writes the current position right away, e.g. when the app moves to the background.
     public func saveNow() { saveProgress(force: true) }
 

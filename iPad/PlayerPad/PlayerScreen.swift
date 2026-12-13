@@ -46,6 +46,7 @@ struct PlayerScreen: View {
 }
 
 private struct PlayerContent: View {
+    @Environment(AppModel.self) private var model
     let controller: PlayerController
     let close: () -> Void
 
@@ -55,8 +56,8 @@ private struct PlayerContent: View {
 
     var body: some View {
         ZStack {
-            PlayerViewController(controller: controller, title: controller.request.fileName,
-                                 subtitle: controller.request.collectionTitle,
+            PlayerViewController(controller: controller, title: model.playerTitle(for: controller.request).title,
+                                 subtitle: model.playerTitle(for: controller.request).subtitle,
                                  isPlaying: controller.phase == .playing)
                 .ignoresSafeArea()
                 .opacity(isFailed ? 0 : 1)
