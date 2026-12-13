@@ -71,6 +71,7 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -207,6 +208,8 @@ class PlayerActivity : ComponentActivity() {
     private var playerView: PlayerView? = null
 
     private var phase by mutableStateOf<Phase>(Phase.Connecting)
+    /** The torrent has had its one second chance after the server turned a request down. */
+    private var rewoken = false
     private var serverStatus by mutableStateOf<String?>(null)
     /** How much of the start-up buffer the server has, 0..1; null until it reports. */
     private var loadFraction by mutableStateOf<Float?>(null)
@@ -886,10 +889,37 @@ class PlayerActivity : ComponentActivity() {
 
         override fun onPlayerError(error: PlaybackException) {
             statusJob?.cancel()
+            if (wakeAndRetry(error)) return
             // The error panel takes over; the transport bar would only sit behind it.
             hideControls()
             phase = Phase.Failed(describe(error))
         }
+    }
+
+    /**
+     * TorrServer can refuse a stream while it's still opening the torrent: wake it, wait for its file list and ask
+     * once more before giving up.
+     */
+    private fun wakeAndRetry(error: PlaybackException): Boolean {
+        val torrent = request.source as? MediaSource.TorrentItem ?: return false
+        val client = model.client ?: return false
+        if (rewoken || error.errorCode != PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS) return false
+        rewoken = true
+        hideControls()
+        phase = Phase.Connecting
+        pollServerStatus(client, torrent.hash)
+        lifecycleScope.launch {
+            try {
+                client.activate(torrent.hash)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                // The second try reports what's wrong.
+            }
+            delay(2_000)
+            // Carries on from where it was.
+            player?.prepare()
+        }
+        return true
     }
 
     private fun onFirstReady() {
@@ -977,7 +1007,12 @@ class PlayerActivity : ComponentActivity() {
     ).joinToString("  ·  ")
 
     private fun describe(error: PlaybackException): String {
-        val cause = generateSequence(error.cause) { it.cause }.lastOrNull()?.message
+        val causes = generateSequence(error.cause) { it.cause }
+        val refused = causes.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()
+        val cause = if (refused == null) causes.lastOrNull()?.message else listOf(
+            "The server answered HTTP ${refused.responseCode}",
+            refused.responseBody.decodeToString().trim().take(120),
+        ).filter { it.isNotEmpty() }.joinToString(": ")
         return "Playback failed: ${error.errorCodeName}${cause?.let { "\n$it" } ?: ""}"
     }
 
