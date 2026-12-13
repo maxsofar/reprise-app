@@ -381,11 +381,7 @@ class ProgressRepository(dir: File) {
     private fun writeAtomically(file: File, text: String) {
         val tmp = File(file.parentFile, file.name + ".tmp")
         tmp.writeText(text)
-        // Windows won't rename over a file that exists (Android and macOS do), so the old one goes first.
-        if (!tmp.renameTo(file)) {
-            file.delete()
-            if (!tmp.renameTo(file)) file.writeText(text)
-        }
+        tmp.renameTo(file)
     }
 
     /** For tests and shutdown. */

@@ -78,7 +78,6 @@ with TMDB artwork), then point an app at the address it prints (`10.0.2.2:8090` 
 | `Sources/PlayerShared` | App state and player logic shared by the Mac and iPad apps |
 | `Sources/PlayerMac` | SwiftUI macOS app: library, settings, player windows (AVPlayer) |
 | `windows/` | Native Windows app (C#, WinUI 3): library, title pages, playback inside the app with mpv, progress sync; see [windows/README.md](windows/README.md) |
-| `desktop/` | Windows app (first version): Compose Desktop on the Android app's shared code, playing in mpv |
 | `iPad/` | iPadOS app (Xcode project using this package) |
 | `android/` | Android app for Google TV, phones and tablets (Kotlin, Compose, Media3); see [android/README.md](android/README.md) |
 | `Frameworks/CFFmpeg.xcframework` | Minimal LGPL FFmpeg for macOS and iPadOS, built by `scripts/build-ffmpeg.sh` (not in git) |
