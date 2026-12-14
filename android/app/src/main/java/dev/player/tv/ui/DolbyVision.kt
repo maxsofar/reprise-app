@@ -1,5 +1,6 @@
 package dev.player.tv.ui
 
+import android.net.Uri
 import androidx.media3.common.C
 import androidx.media3.common.ColorInfo
 import androidx.media3.common.Format
@@ -25,9 +26,19 @@ import androidx.media3.extractor.TrackOutput
  */
 @UnstableApi
 class BaseLayerExtractorsFactory(private val flags: Int = 0) : ExtractorsFactory {
-    override fun createExtractors(): Array<Extractor> =
-        (listOf(OpenDmlAviExtractor()) + aviFirst(DefaultExtractorsFactory().setMatroskaExtractorFlags(flags).createExtractors().toList()))
-            .map { BaseLayerExtractor(it) as Extractor }.toTypedArray()
+    override fun createExtractors(): Array<Extractor> = wrap(defaults().createExtractors())
+
+    /**
+     * The address and the server's headers say what a file is, and Media3 asks that reader first. Without this
+     * override they were dropped, and every file was tried in one fixed order.
+     */
+    override fun createExtractors(uri: Uri, responseHeaders: Map<String, List<String>>): Array<Extractor> =
+        wrap(defaults().createExtractors(uri, responseHeaders))
+
+    private fun defaults() = DefaultExtractorsFactory().setMatroskaExtractorFlags(flags)
+
+    private fun wrap(extractors: Array<Extractor>): Array<Extractor> =
+        (listOf(OpenDmlAviExtractor()) + aviFirst(extractors.toList())).map { BaseLayerExtractor(it) as Extractor }.toTypedArray()
 }
 
 /**
