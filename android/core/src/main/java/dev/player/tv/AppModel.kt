@@ -920,7 +920,7 @@ class AppModel private constructor(context: Context) {
         val client = catalogClient ?: throw IllegalStateException("Set the online catalog in Settings to watch online.")
         val entry = catalogEntry(hash) ?: throw IllegalStateException("This title is no longer in the library.")
         if (catalogRefs[hash] == null) loadCatalogFiles(entry)
-        val ref = catalogRefs[hash]?.get(fileId) ?: throw IllegalStateException("The catalog doesn't have this episode now.")
+        val ref = catalogRefs[hash]?.get(fileId) ?: throw NotInCatalog()
         val r = client.item(ref)
         val best = r.best ?: throw IllegalStateException(r.message ?: "The catalog has no stream for this now.")
         val url = client.resolve(best.url)
@@ -1329,6 +1329,9 @@ class AppModel private constructor(context: Context) {
 }
 
 data class ReleaseLanguages(val audio: List<String>, val subtitles: List<String>)
+
+/** The online version stops short of this episode: a torrent that has it can still play it. */
+class NotInCatalog : IllegalStateException("The catalog doesn't have this episode now.")
 
 /** The catalog's voices for a title; empty when it hasn't got it, with its [message] if any. */
 data class CatalogMatch(

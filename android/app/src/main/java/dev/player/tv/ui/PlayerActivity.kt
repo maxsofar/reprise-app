@@ -1,5 +1,8 @@
 package dev.player.tv.ui
 
+import dev.player.tv.CatalogStream
+import dev.player.tv.NotInCatalog
+import android.widget.Toast
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -344,30 +347,37 @@ class PlayerActivity : ComponentActivity() {
                 next = request.next
                 if (next == null) lifecycleScope.launch { next = model.nextEpisode(source.hash, source.fileIndex) }
             }
-            source is MediaSource.TorrentItem && model.torrent(source.hash)?.let(model::usesOnline) == true -> {
-                // A torrent set to play online: the same episode from its online version.
-                try {
-                    val stream = model.onlineStream(model.torrent(source.hash)!!, request.fileName, source.fileIndex)
-                    url = stream.url
-                    headers = stream.headers
-                    hls = stream.hls
-                } catch (e: Exception) {
-                    if (e is CancellationException) throw e
-                    phase = Phase.Failed(e.message ?: "Couldn't reach the catalog.")
-                    return
-                }
-                if (isFinishing) return
-                next = request.next
-                if (next == null) lifecycleScope.launch { next = model.nextEpisode(source.hash, source.fileIndex) }
-            }
             source is MediaSource.TorrentItem -> {
-                val client = model.client ?: run {
-                    phase = Phase.Failed("No TorrServer configured. Set the server address in Settings.")
-                    return
+                // A torrent set to play online plays the same episode from its online version; where that
+                // hasn't got it (a source a few episodes behind), the torrent does.
+                var online: CatalogStream? = null
+                val torrent = model.torrent(source.hash)
+                if (torrent != null && model.usesOnline(torrent)) {
+                    try {
+                        online = model.onlineStream(torrent, request.fileName, source.fileIndex)
+                    } catch (e: Exception) {
+                        if (e is CancellationException) throw e
+                        if (e !is NotInCatalog || model.client == null) {
+                            phase = Phase.Failed(e.message ?: "Couldn't reach the catalog.")
+                            return
+                        }
+                        Toast.makeText(this, "Not online yet. Playing the torrent.", Toast.LENGTH_LONG).show()
+                    }
+                    if (isFinishing) return
                 }
-                url = client.streamUrl(source.hash, source.fileIndex, request.fileName)
-                headers = client.streamHeaders
-                pollServerStatus(client, source.hash)
+                if (online != null) {
+                    url = online.url
+                    headers = online.headers
+                    hls = online.hls
+                } else {
+                    val client = model.client ?: run {
+                        phase = Phase.Failed("No TorrServer configured. Set the server address in Settings.")
+                        return
+                    }
+                    url = client.streamUrl(source.hash, source.fileIndex, request.fileName)
+                    headers = client.streamHeaders
+                    pollServerStatus(client, source.hash)
+                }
                 next = request.next
                 if (next == null) lifecycleScope.launch { next = model.nextEpisode(source.hash, source.fileIndex) }
             }
