@@ -26,8 +26,17 @@ import androidx.media3.extractor.TrackOutput
 @UnstableApi
 class BaseLayerExtractorsFactory(private val flags: Int = 0) : ExtractorsFactory {
     override fun createExtractors(): Array<Extractor> =
-        (listOf(OpenDmlAviExtractor()) + DefaultExtractorsFactory().setMatroskaExtractorFlags(flags).createExtractors()).map { BaseLayerExtractor(it) as Extractor }.toTypedArray()
+        (listOf(OpenDmlAviExtractor()) + aviFirst(DefaultExtractorsFactory().setMatroskaExtractorFlags(flags).createExtractors().toList()))
+            .map { BaseLayerExtractor(it) as Extractor }.toTypedArray()
 }
+
+/**
+ * Media3 asks its MP3 reader before its AVI one, and an AVI whose sound is MP3 passes for an MP3: half a
+ * second of it played, the episode "ended" and the next one started. An AVI says what it is in its first
+ * bytes, so it's asked first.
+ */
+@UnstableApi
+internal fun aviFirst(extractors: List<Extractor>): List<Extractor> = extractors.sortedBy { it.underlyingImplementation !is AviExtractor }
 
 private const val MAX_RESYNC_BYTES = 256L * 1024 * 1024
 
@@ -36,7 +45,7 @@ internal class BaseLayerExtractor(private val inner: Extractor) : Extractor {
     private val isAvi = inner.underlyingImplementation is AviExtractor
     private val isMkv = inner.underlyingImplementation is MatroskaExtractor
     override fun sniff(input: ExtractorInput) = inner.sniff(input)
-    override fun init(output: ExtractorOutput) = inner.init(BaseLayerOutput(output))
+    override fun init(output: ExtractorOutput) = inner.init(BaseLayerOutput(output, avi = isAvi || inner is OpenDmlAviExtractor))
     override fun read(input: ExtractorInput, seekPosition: PositionHolder): Int {
         if (isAvi && skipRecordList(input)) return Extractor.RESULT_CONTINUE
         try {
@@ -105,10 +114,14 @@ internal fun skipRecordList(input: ExtractorInput): Boolean {
 }
 
 @UnstableApi
-private class BaseLayerOutput(private val inner: ExtractorOutput) : ExtractorOutput {
+private class BaseLayerOutput(private val inner: ExtractorOutput, private val avi: Boolean) : ExtractorOutput {
     override fun track(id: Int, type: Int): TrackOutput {
         val track = inner.track(id, type)
-        return if (type == C.TRACK_TYPE_VIDEO) BaseLayerTrack(track) else track
+        return when {
+            type == C.TRACK_TYPE_VIDEO -> BaseLayerTrack(track)
+            type == C.TRACK_TYPE_AUDIO && avi -> Mp3FrameTrack(track)
+            else -> track
+        }
     }
     override fun endTracks() = inner.endTracks()
     override fun seekMap(seekMap: SeekMap) = inner.seekMap(seekMap)
