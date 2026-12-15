@@ -61,6 +61,8 @@ public final class RemuxSession: @unchecked Sendable {
     private var audioInits: [Int: FragmentedMP4.InitSegment] = [:]
     private var audioTracks: [Int: TrackInfo] = [:]
     private var transcoders: [Int: AudioTranscoder] = [:]
+    /// Set for video Apple can't decode: its packets leave here as H.264.
+    private var videoTranscoder: VideoTranscoder?
     private var videoFrameDuration: Int64 = 1
     /// Picture subtitle packets of the segments built lately (demux queue only). Every track's are
     /// kept, so switching tracks works for what is already buffered.
@@ -93,7 +95,11 @@ public final class RemuxSession: @unchecked Sendable {
         server?.stop()
     }
 
-    deinit { close() }
+    deinit {
+        close()
+        var p: UnsafeMutablePointer<AVCodecParameters>? = transcodedParameters
+        avcodec_parameters_free(&p)
+    }
 
     // MARK: Demux queue
 
@@ -108,21 +114,40 @@ public final class RemuxSession: @unchecked Sendable {
         let d = try Demuxer(url: url.isFileURL ? url.path : url.absoluteString, headers: headers, abort: abort)
         demuxer = d
         let vst = d.stream(d.video.streamIndex)
-        let par = vst.pointee.codecpar!
-        let dv = DolbyVisionMode.detect(par)
+        var par = vst.pointee.codecpar!
+        var dv = DolbyVisionMode.detect(par)
+        var videoCodec = d.video.codecID
+        if d.video.transcode {
+            // The H.264 we'll produce is what the playlist and the init segment describe.
+            let vt = try VideoTranscoder(stream: vst)
+            videoTranscoder = vt
+            try vt.withCodecParameters { encoded in
+                let copy = avcodec_parameters_alloc()!
+                avcodec_parameters_copy(copy, encoded)
+                transcodedParameters = copy
+            }
+            par = transcodedParameters!
+            dv = .none
+            videoCodec = AV_CODEC_ID_H264
+        }
 
         let fr = vst.pointee.avg_frame_rate.num > 0 ? vst.pointee.avg_frame_rate : vst.pointee.r_frame_rate
         let frameRate = fr.num > 0 && fr.den > 0 ? Double(fr.num) / Double(fr.den) : nil
 
         // The first segment provides packets for every track's codec config.
-        let first = try d.readSegment(0)
+        var first = try d.readSegment(0)
+        if let vt = videoTranscoder {
+            let converted = try vt.convert(segmentStart: d.segments[0].start,
+                                           packets: first.filter { $0.streamIndex == d.video.streamIndex })
+            first = first.filter { $0.streamIndex != d.video.streamIndex } + converted
+        }
         let vPackets = first.filter { $0.streamIndex == d.video.streamIndex }
         guard !vPackets.isEmpty else { throw RemuxError.muxing("first segment has no video") }
 
         var dropDV = false
         if case .baseLayerOnly = dv { dropDV = true }
         videoInit = try FragmentedMP4.makeInitSegment(
-            source: vst, codecTag: CodecStrings.videoTag(d.video.codecID, dv: dv),
+            parameters: par, timeBase: d.video.timeBase, codecTag: CodecStrings.videoTag(videoCodec, dv: dv),
             dropDolbyVision: dropDV, firstPackets: vPackets)
         let ts = AVRational(num: 1, den: videoInit.timescale)
         videoFrameDuration = fr.num > 0 ? max(1, av_rescale_q(1, AVRational(num: fr.den, den: fr.num), ts)) : 1
@@ -166,7 +191,7 @@ public final class RemuxSession: @unchecked Sendable {
         for (i, t) in subtitleRenditions { subtitleTracks[i] = t }
 
         masterPlaylist = Playlists.master(video: d.video, par: par, dv: dv, frameRate: frameRate,
-                                          bitRate: d.ctx.pointee.bit_rate, audio: renditions,
+                                          bitRate: videoTranscoder == nil ? d.ctx.pointee.bit_rate : par.pointee.bit_rate * 2 + 400_000, audio: renditions,
                                           subtitles: subtitleRenditions)
         mediaPlaylist = Playlists.media(segments: d.segments)
         subtitlePlaylist = Playlists.media(segments: d.segments, subtitles: true)
@@ -179,7 +204,7 @@ public final class RemuxSession: @unchecked Sendable {
         let height = p.height
         let resolution = height >= 2000 ? "4K" : height >= 1000 ? "1080p" : height >= 700 ? "720p" : "\(p.width)×\(height)"
         summary = MediaSummary(
-            video: d.video.codecName.uppercased() + (d.video.profileName.map { " \($0)" } ?? ""),
+            video: d.video.codecName.uppercased() + (d.video.profileName.map { " \($0)" } ?? "") + (d.video.transcode ? " → H.264" : ""),
             resolution: resolution,
             dynamicRange: CodecStrings.videoRange(par, dv: dv).replacingOccurrences(of: "PQ", with: "HDR10"),
             dolbyVision: dv.label,
@@ -195,13 +220,20 @@ public final class RemuxSession: @unchecked Sendable {
     }
 
     private var firstSegment: [String: Data]?
+    /// The H.264 settings of converted video, kept for the playlist (freed with the session).
+    private var transcodedParameters: UnsafeMutablePointer<AVCodecParameters>?
 
     private func buildSegmentSync(_ i: Int) throws -> [String: Data] {
         if i == 0, let cached = firstSegment {
             firstSegment = nil
             return cached
         }
-        let packets = try demuxer.readSegment(i)
+        var packets = try demuxer.readSegment(i)
+        if let vt = videoTranscoder {
+            let converted = try vt.convert(segmentStart: demuxer.segments[i].start,
+                                           packets: packets.filter { $0.streamIndex == demuxer.video.streamIndex })
+            packets = packets.filter { $0.streamIndex != demuxer.video.streamIndex } + converted
+        }
         keepBitmapPackets(segment: i, packets: packets)
         return try makeFragments(segment: i, packets: packets)
     }

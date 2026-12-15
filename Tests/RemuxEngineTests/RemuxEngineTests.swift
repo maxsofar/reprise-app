@@ -86,6 +86,20 @@ struct RemuxIntegrationTests {
         try await playAndCheck(Self.sampleMKV, minDuration: 50)
     }
 
+    /// Old video (XviD in AVI, MP3 sound) is converted to H.264 + AC-3, so AVPlayer can play it.
+    /// PLAYER_OLD_SAMPLE=/path/or/url overrides the small generated sample.
+    static var oldSample: URL {
+        ProcessInfo.processInfo.environment["PLAYER_OLD_SAMPLE"].map { $0.hasPrefix("http") ? URL(string: $0)! : URL(fileURLWithPath: $0) }
+            ?? testMedia.appendingPathComponent("xvid-mp3.avi")
+    }
+
+    @Test(.enabled(if: FileManager.default.fileExists(atPath: oldSample.path) || oldSample.scheme == "http"))
+    func xvidAVIPlaysThroughAVPlayer() async throws {
+        let summary = try await playAndCheck(Self.oldSample, minDuration: 25)
+        #expect(summary.video.contains("H.264"), "\(summary.video)")
+        #expect(summary.audioTracks.count == 1, "\(summary.audioTracks)")
+    }
+
     @Test(.enabled(if: dvSample != nil))
     func dolbyVisionMKVPlaysThroughAVPlayer() async throws {
         let summary = try await playAndCheck(Self.dvSample!, minDuration: 30)
@@ -179,7 +193,8 @@ struct RemuxIntegrationTests {
                 guard let (ini, r) = try? await URLSession.shared.data(from: base.appendingPathComponent("\(track)/init.mp4")),
                       (r as? HTTPURLResponse)?.statusCode == 200 else { continue }
                 var file = ini
-                for i in 0..<4 {
+                let from = ProcessInfo.processInfo.environment["PLAYER_DUMP_FROM"].flatMap(Int.init) ?? 0
+                for i in from..<from + 4 {
                     file.append(try await URLSession.shared.data(from: base.appendingPathComponent("\(track)/seg\(i).m4s")).0)
                 }
                 try file.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(track).mp4"))
@@ -205,7 +220,8 @@ struct RemuxIntegrationTests {
         #expect(t1 > 1, "playback didn't advance: \(t1)")
 
         let target = duration * 0.6
-        _ = await player.seek(to: CMTime(seconds: target, preferredTimescale: 600))
+        // Frame-accurate, as the app seeks.
+        _ = await player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
         player.play()
         try await Task.sleep(for: .seconds(3))
         let t2 = player.currentTime().seconds

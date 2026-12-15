@@ -23,7 +23,12 @@ let package = Package(
         .target(
             name: "RemuxEngine",
             dependencies: ["CFFmpeg"],
-            linkerSettings: [.linkedLibrary("z")]
+            linkerSettings: [
+                .linkedLibrary("z"),
+                // FFmpeg's H.264 encoder (old video formats are converted for AVPlayer).
+                .linkedFramework("VideoToolbox"), .linkedFramework("CoreMedia"),
+                .linkedFramework("CoreVideo"), .linkedFramework("CoreFoundation"),
+            ]
         ),
 
         // App state and playback control shared by the Mac and iPad apps.

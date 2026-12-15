@@ -7,7 +7,9 @@
 # (init segments), HTTP/file input, a few parsers and audio decoders for stream probing, plus
 # DTS/TrueHD decoders, libswresample and the AC-3 encoder to convert audio Apple can't play, and
 # the PGS/VobSub decoders for picture subtitles (drawn over the video).
-# Video is never re-encoded. No GPL or non-free parts.
+# Video is never re-encoded, except old formats Apple can't decode (MPEG-4 ASP/XviD/DivX, MS-MPEG4,
+# WMV, MPEG-1/2): those are decoded in software and re-encoded as H.264 by VideoToolbox.
+# No GPL or non-free parts.
 #
 #   scripts/build-ffmpeg.sh [path/to/ffmpeg-X.Y.Z.tar.xz]
 set -euo pipefail
@@ -29,11 +31,13 @@ CONFIG=(
     --disable-avdevice --disable-avfilter --disable-swscale --enable-swresample
     --enable-network --enable-zlib
     --enable-protocol=file,http,tcp
-    --enable-demuxer=matroska,mov,avi,mpegts,flv
+    --enable-demuxer=matroska,mov,avi,mpegts,flv,asf,mpegps
     --enable-muxer=mp4,mov
-    --enable-parser=h264,hevc,av1,aac,ac3,mpegaudio,flac,vp9,dca,mlp
+    --enable-parser=h264,hevc,av1,aac,ac3,mpegaudio,flac,vp9,dca,mlp,mpeg4video,mpegvideo,h263,vc1
     --enable-decoder=aac,ac3,eac3,flac,alac,mp3,dca,truehd,mlp,pgssub,dvdsub
-    --enable-encoder=ac3
+    --enable-decoder=mpeg4,msmpeg4v1,msmpeg4v2,msmpeg4v3,h263,mpeg1video,mpeg2video,wmv1,wmv2,wmv3,vc1,wmav1,wmav2
+    --enable-encoder=ac3,h264_videotoolbox
+    --enable-videotoolbox
     --enable-bsf=extract_extradata
 )
 

@@ -118,6 +118,8 @@ final class Demuxer {
     /// Apple has no decoder for these; they're converted to AC-3 on the fly.
     static let transcodedAudio: Set<UInt32> = [
         AV_CODEC_ID_DTS.rawValue, AV_CODEC_ID_TRUEHD.rawValue, AV_CODEC_ID_MLP.rawValue,
+        // The sound of old files (AVI): AVPlayer doesn't take MP3 or WMA in fragmented MP4.
+        AV_CODEC_ID_MP3.rawValue, AV_CODEC_ID_MP2.rawValue, AV_CODEC_ID_WMAV1.rawValue, AV_CODEC_ID_WMAV2.rawValue,
     ]
 
     /// Set from any thread to abort blocking network reads (window closed).
@@ -175,9 +177,13 @@ final class Demuxer {
                 let par = st.pointee.codecpar.pointee
                 if par.codec_type == AVMEDIA_TYPE_VIDEO, video == nil,
                    st.pointee.disposition & cff_disposition_attached_pic() == 0 {
-                    let info = Self.trackInfo(st, kind: .video)
-                    guard Self.supportedVideo.contains(par.codec_id.rawValue) else {
-                        throw RemuxError.unsupportedVideo(info.codecName.uppercased())
+                    var info = Self.trackInfo(st, kind: .video)
+                    if !Self.supportedVideo.contains(par.codec_id.rawValue) {
+                        // Old formats Apple has no decoder for are converted to H.264.
+                        guard VideoTranscoder.canConvert(par.codec_id) else {
+                            throw RemuxError.unsupportedVideo(info.codecName.uppercased())
+                        }
+                        info.transcode = true
                     }
                     video = info
                 } else if par.codec_type == AVMEDIA_TYPE_AUDIO {
