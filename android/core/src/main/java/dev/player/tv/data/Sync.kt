@@ -168,10 +168,18 @@ class ProgressRepository(dir: File) {
     // from the main thread, and the player saves every ten seconds. (The push bookkeeping stays
     // on the caller's thread, as before.)
 
-    suspend fun save(progress: PlaybackProgress) {
+    private var lastPersist = 0L
+
+    /**
+     * [urgent] false for the saves every ten seconds while a video plays: the record is updated in memory and synced
+     * at once, but the file (all records, up to 2,000) is rewritten at most once a minute. A save on pause or
+     * leaving is urgent, so a kill mid-film loses a minute of position at worst.
+     */
+    suspend fun save(progress: PlaybackProgress, urgent: Boolean = true) {
         locked {
             records[progress.key] = PlaybackProgress.newest(records[progress.key], progress)!!
-            persistRecords()
+            val now = System.currentTimeMillis()
+            if (urgent || now - lastPersist >= 60_000) { persistRecords(); lastPersist = now }
             enqueue(progress.key)
         }
         pushSoon()

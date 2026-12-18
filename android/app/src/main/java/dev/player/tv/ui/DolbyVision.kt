@@ -56,7 +56,9 @@ internal class BaseLayerExtractor(private val inner: Extractor) : Extractor {
     private val isAvi = inner.underlyingImplementation is AviExtractor
     private val isMkv = inner.underlyingImplementation is MatroskaExtractor
     override fun sniff(input: ExtractorInput) = inner.sniff(input)
-    override fun init(output: ExtractorOutput) = inner.init(BaseLayerOutput(output, avi = isAvi || inner is OpenDmlAviExtractor))
+    private var output: BaseLayerOutput? = null
+    override fun init(output: ExtractorOutput) =
+        inner.init(BaseLayerOutput(output, avi = isAvi || inner is OpenDmlAviExtractor).also { this.output = it })
     override fun read(input: ExtractorInput, seekPosition: PositionHolder): Int {
         if (isAvi && skipRecordList(input)) return Extractor.RESULT_CONTINUE
         try {
@@ -99,7 +101,10 @@ internal class BaseLayerExtractor(private val inner: Extractor) : Extractor {
         }
         return false
     }
-    override fun seek(position: Long, timeUs: Long) = inner.seek(position, timeUs)
+    override fun seek(position: Long, timeUs: Long) {
+        output?.reset()
+        inner.seek(position, timeUs)
+    }
     override fun release() = inner.release()
     override fun getUnderlyingImplementation(): Extractor = inner.underlyingImplementation
 }
@@ -126,9 +131,15 @@ internal fun skipRecordList(input: ExtractorInput): Boolean {
 
 @UnstableApi
 private class BaseLayerOutput(private val inner: ExtractorOutput, private val avi: Boolean) : ExtractorOutput {
+    private val unpackers = mutableListOf<Mpeg4UnpackTrack>()
+
+    fun reset() = unpackers.forEach { it.reset() }
+
     override fun track(id: Int, type: Int): TrackOutput {
         val track = inner.track(id, type)
         return when {
+            // An AVI's XviD/DivX: packed B-frames split, and pictures timed in showing order (see Mpeg4UnpackTrack).
+            type == C.TRACK_TYPE_VIDEO && avi -> BaseLayerTrack(Mpeg4UnpackTrack(track).also { unpackers += it })
             type == C.TRACK_TYPE_VIDEO -> BaseLayerTrack(track)
             type == C.TRACK_TYPE_AUDIO && avi -> Mp3FrameTrack(track)
             else -> track

@@ -29,6 +29,15 @@ object ImageLoader {
     fun cached(url: String): Bitmap? = memory.get(url)
 
     /**
+     * While a video plays the posters aren't on screen: keep a quarter of them (what's in view when the player
+     * closes), and let the rest go back to the TV, which on a 2.4 GB set has little to spare.
+     */
+    fun shrinkForPlayback() = memory.trimToSize(memory.maxSize() / 4)
+
+    /** The system is short of memory, or the app is in the background: the disk cache has them all again. */
+    fun clear() = memory.evictAll()
+
+    /**
      * Decoding is the costly part (a 4K banner takes the TV a second or more), and the IO pool
      * would run dozens at once: at a cold start every poster, both banners and a logo for every
      * title decoded together, leaving the interface no core to draw on, and frames of several
@@ -50,12 +59,17 @@ object ImageLoader {
     suspend fun load(context: Context, url: String): Bitmap? {
         memory.get(url)?.let { return it }
         val lock = synchronized(locks) { locks.getOrPut(url) { Mutex() } }
-        return lock.withLock {
-            memory.get(url) ?: withContext(Dispatchers.IO) {
-                val file = File(File(context.cacheDir, "images").apply { mkdirs() }, sha1(url))
-                val bytes = if (file.exists()) file.readBytes() else download(url)?.also { file.writeBytes(it) }
-                bytes?.let { decoding.withPermit { decode(it, keepAlpha = url.endsWith(".png", ignoreCase = true)) } }
-            }?.also { memory.put(url, it) }
+        try {
+            return lock.withLock {
+                memory.get(url) ?: withContext(Dispatchers.IO) {
+                    val file = File(File(context.cacheDir, "images").apply { mkdirs() }, sha1(url))
+                    val bytes = if (file.exists()) file.readBytes() else download(url)?.also { file.writeBytes(it) }
+                    bytes?.let { decoding.withPermit { decode(it, keepAlpha = url.endsWith(".png", ignoreCase = true)) } }
+                }?.also { memory.put(url, it) }
+            }
+        } finally {
+            // One lock per address being fetched, not per address ever shown.
+            synchronized(locks) { if (!lock.isLocked) locks.remove(url) }
         }
     }
 

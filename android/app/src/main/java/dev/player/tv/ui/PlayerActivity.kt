@@ -274,6 +274,7 @@ class PlayerActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         request = requestFrom(intent) ?: run { finish(); return }
+        ImageLoader.shrinkForPlayback()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (touchMode) {
             // Landscape, with the system bars out of the way until swiped in.
@@ -989,7 +990,8 @@ class PlayerActivity : ComponentActivity() {
                 // Continue Watching offers a torrent's next episode; a folder's isn't one it can find.
                 next = next.takeIf { request.source is MediaSource.TorrentItem },
                 audio = audioPick, subtitles = subtitlePick,
-            )
+            ),
+            refreshRows = force,
         )
     }
 

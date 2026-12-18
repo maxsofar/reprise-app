@@ -1268,10 +1268,16 @@ class AppModel private constructor(context: Context) {
     }
 
     /** Called by the player. Runs in the app scope so a save made while the player closes still lands. */
-    fun saveProgress(progress: PlaybackProgress) {
+    /**
+     * [refreshRows] false for the saves every few seconds while a video plays: the record is kept (and synced), but
+     * Continue Watching and the TV home screen's row wait for the save on pause or leaving. Redoing them every ten
+     * seconds sorted up to 2,000 records and rewrote the home screen's cards throughout the film, work a TV with
+     * little memory to spare felt.
+     */
+    fun saveProgress(progress: PlaybackProgress, refreshRows: Boolean = true) {
         scope.launch {
-            store.save(progress)
-            refreshContinueWatching()
+            store.save(progress, urgent = refreshRows)
+            if (refreshRows) refreshContinueWatching()
         }
     }
 
